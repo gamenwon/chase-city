@@ -38,9 +38,12 @@ export const DESTROYER = Object.freeze({
   attackDamage: 17, // HP for a 100 HP car, before the car's resistance
   attackCap: 20, // (the damage window lets this one hit through whole)
   touchDamage: 2.5, // ordinary contact (not a charged ram), at most once a second
-  accel: 9,
-  topSpeed: 21,
-  attackTop: 25,
+  accel: 13,
+  // Faster than the police (22, 27.5 sprinting): it keeps up with any car
+  // on a straight, and far behind it drives harder still (catch-up).
+  topSpeed: 28,
+  catchUp: 5, // up to this much more when 20 m+ behind
+  attackTop: 32,
   turnRate: 2.3,
   attackTurn: 0.85, // it can only correct a little once it lunges
   grip: 4,
@@ -49,12 +52,13 @@ export const DESTROYER = Object.freeze({
   health: 3 * CONFIG.policeHealth,
   interruptHit: 14, // damage from one player hit that breaks the charge
   reward: { coins: 10, score: 750, heat: 25 }, // 5x a police car
-  spawnMin: 55,
-  spawnMax: 100,
+  spawnMin: 45,
+  spawnMax: 90,
 });
 
 const rand = (sim, [a, b]) => a + (b - a) * sim.random();
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const p0 = (sim) => sim.player;
 
 export function destroyerEnabled(sim) {
   return !!(sim.chaos || sim.destroyerOption) && sim.policeEnabled !== false;
@@ -81,13 +85,15 @@ function spawnPoint(sim) {
     const route = nav.findPath(n, p, CONFIG.policeRadius);
     if (route.length >= 2) return { n, route };
   }
-  return null;
+  // (No route found from any of them right now: the nearest clear one
+  // anyway; it routes again as it drives.)
+  return cands.length ? { n: cands[0], route: [] } : null;
 }
 function spawn(sim) {
   const s = spawnPoint(sim);
   if (!s) return null;
   const { n, route } = s;
-  const next = route[1];
+  const next = route[1] || p0(sim);
   const angle = Math.atan2(-(next.x - n.x), -(next.z - n.z));
   sim.destroyerStats.spawns++;
   const d = {
@@ -121,7 +127,10 @@ function setState(sim, d, state) {
 // knock-back carries it for a moment).
 function drive(d, tx, tz, want, accel, turn, dt) {
   const head = Math.atan2(-(tx - d.x), -(tz - d.z));
-  d.angle += clamp(angleDelta(head, d.angle), -turn * dt, turn * dt);
+  const err = angleDelta(head, d.angle);
+  d.angle += clamp(err, -turn * dt, turn * dt);
+  // (Brakes for a corner: a sharp turn ahead takes speed off.)
+  want *= clamp(1 - Math.abs(err) * 0.75, 0.3, 1);
   d.speed += clamp(want - d.speed, -accel * 1.6 * dt, accel * dt);
   const fx = -Math.sin(d.angle), fz = -Math.cos(d.angle), k = Math.min(1, DESTROYER.grip * dt);
   d.vx += (fx * d.speed - d.vx) * k;
@@ -189,7 +198,7 @@ export function updateDestroyer(sim, dt) {
     const t = chaseTarget(sim, d);
     const close = dist(d, p);
     // (Charging: keeps pace a few metres off rather than bumping early.)
-    const want = d.state === "charge" ? clamp(Math.hypot(p.vx || 0, p.vz || 0) + (close - 6) * 1.2, 2, D.topSpeed) : D.topSpeed;
+    const want = d.state === "charge" ? clamp(Math.hypot(p.vx || 0, p.vz || 0) + (close - 6) * 1.2, 2, D.topSpeed + D.catchUp) : D.topSpeed + D.catchUp * clamp((close - 20) / 30, 0, 1);
     drive(d, t.x, t.z, want, D.accel, D.turnRate, dt);
   } else if (d.state === "attack") {
     // Locked on its aim, a little correction toward the player.
@@ -228,7 +237,8 @@ export function updateDestroyer(sim, dt) {
     d.lastProgress.t = now - 0.8;
     d.unstick = (d.unstick || 0) + 1;
     const view = spawnView(sim.cameraRig?.camera);
-    if (d.unstick >= 4 && (!view || inspectSpawn(view, d, 0, 6).outside)) {
+    // (Out of sight: off the screen, or far beyond the chase camera's view.)
+    if (d.unstick >= 4 && (!view || dist(d, p) > 60 || inspectSpawn(view, d, 0, 6).outside)) {
       const s = spawnPoint(sim);
       if (s) {
         Object.assign(d, { x: s.n.x, z: s.n.z, vx: 0, vz: 0, speed: 0, route: s.route, routeAt: now, unstick: 0, state: "chase", charge: 0 });
