@@ -38,16 +38,17 @@ export const DESTROYER = Object.freeze({
   attackDamage: 17, // HP for a 100 HP car, before the car's resistance
   attackCap: 20, // (the damage window lets this one hit through whole)
   touchDamage: 2.5, // ordinary contact (not a charged ram), at most once a second
-  accel: 13,
-  // Faster than the police (22, 27.5 sprinting): it keeps up with any car
-  // on a straight, and far behind it drives harder still (catch-up).
+  // Pursuit (as the police drive, sharper): faster than a patrol car (22,
+  // 27.5 sprinting) but no catch-up boost; it wins by its route choice.
+  accel: 15,
   topSpeed: 28,
-  catchUp: 5, // up to this much more when 20 m+ behind
   attackTop: 32,
-  turnRate: 2.3,
+  turnRate: 3.8, // rad/s (as the police)
   attackTurn: 0.85, // it can only correct a little once it lunges
-  grip: 4,
-  radius: 1.6,
+  grip: 8, // how quickly its velocity follows its heading (police 7)
+  radius: 1.45, // its collider: the police routes' clearance fits it
+  lead: 1.3, // s: furthest it aims ahead of the player (intercept)
+  replan: 0.4, // s between route plans
   mass: 2.6,
   health: 3 * CONFIG.policeHealth,
   interruptHit: 14, // damage from one player hit that breaks the charge
@@ -61,13 +62,14 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const p0 = (sim) => sim.player;
 
 export function destroyerEnabled(sim) {
+  if (sim.destroyerOption === false) return false;
   return !!(sim.chaos || sim.destroyerOption) && sim.policeEnabled !== false;
 }
 export function resetDestroyer(sim) {
   sim.destroyer = null;
   sim.destroyerDueAt = null;
   sim.destroyerSerial = 0;
-  sim.destroyerStats = { spawns: 0, charges: 0, resets: 0, attacks: 0, hits: 0, misses: 0, interrupts: 0, playerHits: 0, damageToPlayer: 0, damageTaken: 0, kills: 0, recalls: 0 };
+  sim.destroyerStats = { spawns: 0, charges: 0, resets: 0, attacks: 0, hits: 0, misses: 0, interrupts: 0, playerHits: 0, damageToPlayer: 0, damageTaken: 0, kills: 0, recalls: 0, recoveries: 0, recovered: 0, replans: 0 };
 }
 
 // A road node out of sight, DESTROYER.spawnMin-spawnMax m from the player,
@@ -101,8 +103,7 @@ function spawn(sim) {
     x: n.x, z: n.z, y: 0, angle, vx: 0, vz: 0, speed: 0, level: 0,
     health: DESTROYER.health, maxHealth: DESTROYER.health,
     state: "chase", stateAt: sim.elapsed, charge: 0, route, routeAt: sim.elapsed,
-    stuck: 0, lastProgress: { x: n.x, z: n.z, t: sim.elapsed },
-    hitThisAttack: false, spawnedAt: sim.elapsed,
+    hitThisAttack: false, spawnedAt: sim.elapsed, isDestroyer: true,
   };
   sim.destroyer = d;
   chaosReward(sim, { text: "DESTROYER 출현!", kind: "destroyer" });
@@ -122,31 +123,82 @@ function setState(sim, d, state) {
   d.stateAt = sim.elapsed;
 }
 
-// Steering toward a point: heading turns at `turn` rad/s, speed eases to
-// `want`; the velocity follows the heading with some grip (so a shove or a
-// knock-back carries it for a moment).
-function drive(d, tx, tz, want, accel, turn, dt) {
+// Driving toward a point: heading turns at `turn` rad/s, braking for a
+// sharp turn; speed eases to `want` (negative: reversing); the velocity
+// follows the heading with grip (a shove or knock-back carries it a moment).
+function drive(d, tx, tz, want, accel, turn, dt, reverse = false) {
   const head = Math.atan2(-(tx - d.x), -(tz - d.z));
-  const err = angleDelta(head, d.angle);
+  // (Reversing: the tail swings toward the point, the nose away.)
+  const err = angleDelta(reverse ? head + Math.PI : head, d.angle);
   d.angle += clamp(err, -turn * dt, turn * dt);
-  // (Brakes for a corner: a sharp turn ahead takes speed off.)
-  want *= clamp(1 - Math.abs(err) * 0.75, 0.3, 1);
-  d.speed += clamp(want - d.speed, -accel * 1.6 * dt, accel * dt);
+  if (!reverse) want *= clamp(1 - Math.abs(err) * 0.55, 0.3, 1);
+  d.speed += clamp(want - d.speed, -accel * 1.8 * dt, accel * dt);
   const fx = -Math.sin(d.angle), fz = -Math.cos(d.angle), k = Math.min(1, DESTROYER.grip * dt);
   d.vx += (fx * d.speed - d.vx) * k;
   d.vz += (fz * d.speed - d.vz) * k;
 }
 
-function chaseTarget(sim, d) {
+// Where to head for: the point the player will be at by the time it gets
+// there (up to `lead` s ahead, walked back until it is on a road), on the
+// player's level.
+function interceptPoint(sim, d, maxLead) {
   const p = sim.player, nav = sim.navigation;
-  const sameLevel = (d.level || 0) === (p.level || 0);
-  if (sameLevel && dist(d, p) < 45 && nav.clear(d, p, 1.2)) return { x: p.x + (p.vx || 0) * 0.3, z: p.z + (p.vz || 0) * 0.3 };
-  if (!d.route?.length || sim.elapsed - d.routeAt > 0.7) {
-    d.route = nav.findPath(d, p, CONFIG.policeRadius);
-    d.routeAt = sim.elapsed;
+  const close = dist(d, p), pv = Math.hypot(p.vx || 0, p.vz || 0);
+  const lead = clamp(close / Math.max(10, DESTROYER.topSpeed - pv * 0.4), 0, maxLead);
+  let q = null;
+  for (let t = lead; t > 0.05 && !q; t -= 0.2) {
+    const a = { x: p.x + (p.vx || 0) * t, z: p.z + (p.vz || 0) * t };
+    if (nav.allowed(a) && (p.level || 0) === 0) q = a;
   }
-  while (d.route?.length > 1 && dist(d, d.route[0]) < 4.5) d.route.shift();
-  return d.route?.[0] || p;
+  q ??= { x: p.x, z: p.z };
+  if (p.level) Object.assign(q, { level: p.level, op: p.op });
+  return q;
+}
+
+// Next point to steer at: straight when the swept corridor to the target
+// is clear for its whole width; otherwise the road route (re-planned
+// often, at once when the map or the goal changes, round a spot where it
+// got stuck), skipping a waypoint only through a clear corridor.
+function steerPoint(sim, d, goal) {
+  const nav = sim.navigation, now = sim.elapsed, R = DESTROYER.radius;
+  const sameLevel = (d.level || 0) === (goal.level || 0);
+  if (sameLevel && dist(d, goal) < 30 && nav.clear(d, goal, R)) {
+    d.route = [];
+    d.direct = true;
+    return goal;
+  }
+  d.direct = false;
+  const node = nav.nearest(goal);
+  if (!d.route?.length || now - d.routeAt > DESTROYER.replan || d.goalId !== node?.id || d.navRev !== nav.revision) {
+    const avoid = d.avoid && now < d.avoid.until ? d.avoid : null;
+    d.route = nav.findPath(d, goal, undefined, avoid);
+    d.routeAt = now;
+    d.goalId = node?.id;
+    d.navRev = nav.revision;
+    sim.destroyerStats.replans++;
+  }
+  while (d.route.length > 1 && dist(d, d.route[0]) < 2.5) d.route.shift();
+  while (d.route.length > 1 && nav.clear(d, d.route[1], R)) d.route.shift();
+  if (d.route[0]) return d.route[0];
+  // No route from here (pushed off the road, boxed in by a wreck pile):
+  // back to the nearest road point it can see, never through a building.
+  const back = nav.nearest(d, d, R);
+  return back && dist(back, d) > 1 ? back : goal;
+}
+// Its own avoidance: when something solid is right ahead, the nearest
+// clear heading toward the target (or the target itself if clear).
+function avoidPoint(sim, d, t, speed) {
+  const nav = sim.navigation, R = DESTROYER.radius - 0.1;
+  const look = (a, k) => ({ x: d.x - Math.sin(a) * k, z: d.z - Math.cos(a) * k, level: d.level, op: d.op });
+  if (nav.clear(d, look(d.angle, Math.max(4, speed) * 0.4), R)) return null;
+  const toT = Math.atan2(-(t.x - d.x), -(t.z - d.z));
+  const side = angleDelta(toT, d.angle) >= 0 ? 1 : -1;
+  for (const off of [0.4, 0.8, 1.2, 1.6])
+    for (const sgn of [side, -side]) {
+      const q = look(d.angle + sgn * off, 4.5);
+      if (nav.clear(d, q, R)) return q;
+    }
+  return look(d.angle, 1);
 }
 
 export function updateDestroyer(sim, dt) {
@@ -194,11 +246,31 @@ export function updateDestroyer(sim, dt) {
   }
   // Driving.
   d.noRamp = !(p.level === 1 || d.route?.some((q) => q.level === 1));
-  if (d.state === "chase" || d.state === "charge") {
-    const t = chaseTarget(sim, d);
+  const pv = Math.hypot(p.vx || 0, p.vz || 0);
+  if (d.unstuck && now < d.unstuck.until) {
+    // Stuck recovery: back off, the tail swinging toward the way round,
+    // then plan again (round this spot).
+    drive(d, d.unstuck.tx, d.unstuck.tz, -7, D.accel, D.turnRate * 0.8, dt, true);
+  } else if (d.state === "chase" || d.state === "charge") {
+    if (d.unstuck) {
+      d.unstuck = null;
+      d.recoverCheck = { x: d.x, z: d.z, t: now };
+    }
     const close = dist(d, p);
-    // (Charging: keeps pace a few metres off rather than bumping early.)
-    const want = d.state === "charge" ? clamp(Math.hypot(p.vx || 0, p.vz || 0) + (close - 6) * 1.2, 2, D.topSpeed + D.catchUp) : D.topSpeed + D.catchUp * clamp((close - 20) / 30, 0, 1);
+    // Charging: it holds close (a little ahead of where the player goes),
+    // matching its pace; chasing: full speed toward the intercept point.
+    const goal = interceptPoint(sim, d, d.state === "charge" ? 0.45 : D.lead);
+    let t = steerPoint(sim, d, goal);
+    let want = d.state === "charge" ? clamp(pv + (close - 4.5) * 1.6, 0, D.topSpeed) : D.topSpeed;
+    // Look ahead: something solid right in front (a corner it is cutting,
+    // a crane foot, a wreck pile): ease off, steer for the nearest clear
+    // heading toward its target, and plan again, rather than hit it.
+    const av = avoidPoint(sim, d, t, Math.hypot(d.vx, d.vz));
+    if (av) {
+      want = Math.min(want, 7);
+      d.routeAt = -9;
+      t = av;
+    }
     drive(d, t.x, t.z, want, D.accel, D.turnRate, dt);
   } else if (d.state === "attack") {
     // Locked on its aim, a little correction toward the player.
@@ -212,9 +284,11 @@ export function updateDestroyer(sim, dt) {
       setState(sim, d, "recover");
     }
   } else if (d.state === "recover" || d.state === "stagger") {
-    // Rolls on and slows, turning away a little; harmless.
-    const fx = -Math.sin(d.angle), fz = -Math.cos(d.angle);
-    drive(d, d.x + fx * 10 + (d.x - p.x) * 0.3, d.z + fz * 10 + (d.z - p.z) * 0.3, 5, D.accel, D.turnRate * 0.6, dt);
+    // Harmless for a moment: it slows and turns back along the road toward
+    // the player (no charging), so the next round comes soon.
+    let t = steerPoint(sim, d, interceptPoint(sim, d, 0.3));
+    t = avoidPoint(sim, d, t, Math.hypot(d.vx, d.vz)) || t;
+    drive(d, t.x, t.z, d.state === "stagger" ? 3 : 9, D.accel, D.turnRate * 0.8, dt);
     if (now - d.stateAt > (d.state === "stagger" ? 1 : D.recoverSeconds)) setState(sim, d, "chase");
   }
   // Move (walls, levels, ramps, jumps, a broken deck: as every car).
@@ -227,25 +301,47 @@ export function updateDestroyer(sim, dt) {
     d.lastCause = "wall";
   }
   if (wall) d.speed *= 0.7;
-  // Stuck (pinned on a corner, a wreck pile): back off and turn; recalled
-  // off screen if it gets nowhere for long.
-  if (dist(d, d.lastProgress) > 3) d.lastProgress = { x: d.x, z: d.z, t: now };
-  else if (now - d.lastProgress.t > 2.2 && d.state !== "recover") {
-    d.angle += Math.PI * 0.6;
-    d.speed = -4;
-    d.route = null;
-    d.lastProgress.t = now - 0.8;
-    d.unstick = (d.unstick || 0) + 1;
+  // Stuck: hardly moving although it wants to (or hitting walls over and
+  // over): reverse a moment, the tail toward the open side, then plan a
+  // route round the spot. Only after several failed tries, and only out of
+  // sight, is it brought back in on a fresh road (never on screen).
+  const sp = Math.hypot(d.vx, d.vz);
+  const pushing = !d.unstuck && (d.state === "chase" || d.state === "charge") && dist(d, p) > 6;
+  if (wall) d.wallHits = (d.wallHits || []).filter((t) => now - t < 1.5).concat(now);
+  const grinding = (d.wallHits?.length || 0) >= 4;
+  d.slowFor = pushing && (sp < 2.2 || grinding) ? (d.slowFor || 0) + dt : 0;
+  if (d.slowFor > 0.6) {
+    d.slowFor = 0;
+    d.wallHits = [];
+    S.recoveries++;
+    d.tries = (d.tries || []).filter((t) => now - t < 10).concat(now);
+    // Back off toward the open side: straight back, back-left or
+    // back-right, whichever is clear (the tail swings that way).
+    const nav = sim.navigation;
+    let away = d.angle + Math.PI;
+    for (const off of [0, 0.5, -0.5, 1.0, -1.0]) {
+      const a = d.angle + Math.PI + off;
+      if (nav.clear(d, { x: d.x - Math.sin(a) * 4, z: d.z - Math.cos(a) * 4, level: d.level, op: d.op }, D.radius - 0.1)) { away = a; break; }
+    }
+    d.unstuck = { until: now + 0.75, tx: d.x - Math.sin(away) * 8, tz: d.z - Math.cos(away) * 8 };
+    d.speed = Math.min(d.speed, 0);
+    d.avoid = { x: d.x, z: d.z, radius: 7, penalty: 60, until: now + 5 };
+    d.routeAt = -9;
     const view = spawnView(sim.cameraRig?.camera);
-    // (Out of sight: off the screen, or far beyond the chase camera's view.)
-    if (d.unstick >= 4 && (!view || dist(d, p) > 60 || inspectSpawn(view, d, 0, 6).outside)) {
-      const s = spawnPoint(sim);
-      if (s) {
-        Object.assign(d, { x: s.n.x, z: s.n.z, vx: 0, vz: 0, speed: 0, route: s.route, routeAt: now, unstick: 0, state: "chase", charge: 0 });
-        d.lastProgress = { x: d.x, z: d.z, t: now };
+    if (d.tries.length >= 4 && (!view || dist(d, p) > 60 || inspectSpawn(view, d, 0, 6).outside)) {
+      const s2 = spawnPoint(sim);
+      if (s2) {
+        Object.assign(d, { x: s2.n.x, z: s2.n.z, vx: 0, vz: 0, speed: 0, route: s2.route, routeAt: now, state: "chase", charge: 0, unstuck: null, tries: [] });
         S.recalls++;
       }
     }
+  }
+  // A recovery counts as done once it has got 6 m away within 3 s.
+  if (d.recoverCheck) {
+    if (dist(d, d.recoverCheck) > 6) {
+      S.recovered++;
+      d.recoverCheck = null;
+    } else if (now - d.recoverCheck.t > 3) d.recoverCheck = null;
   }
   void before;
   contactPlayer(sim, d);
@@ -354,6 +450,22 @@ function contactOthers(sim, d, dt) {
     t.x += nx * over;
     t.z += nz * over;
   }
+  // Wrecks in its way: shoved aside along its push (never into anything
+  // solid).
+  let shoved = false;
+  for (const w of sim.wrecks) {
+    if (!w.solid || (d.level || 0) !== 0) continue;
+    const ox = Math.abs(w.x - d.x) - (w.w / 2 + DESTROYER.radius), oz = Math.abs(w.z - d.z) - (w.d / 2 + DESTROYER.radius);
+    if (ox >= 0 || oz >= 0) continue;
+    const dx = w.x - d.x, dz = w.z - d.z, dd = Math.hypot(dx, dz) || 1;
+    const step = Math.min(0.5, Math.max(0.1, Math.hypot(d.vx, d.vz) * dt * 0.6));
+    const nx = w.x + (dx / dd) * step, nz = w.z + (dz / dd) * step;
+    if (sim.nearSolids(nx, nz, 5).some((q) => q !== w && q.kind !== "barricade" && Math.abs(q.x - nx) < (q.w + w.w) / 2 - 0.05 && Math.abs(q.z - nz) < (q.d + w.d) / 2 - 0.05)) continue;
+    w.x = nx;
+    w.z = nz;
+    shoved = true;
+  }
+  if (shoved) sim.solidGridFor = null;
   if (sim.city && !d.level) hitProps(sim, sim.city, d, DESTROYER.radius, false, 1.4);
   void dt;
 }
@@ -405,7 +517,7 @@ export function placeDestroyer(sim, x, z, angle = 0) {
   sim.destroyer = {
     id: ++sim.destroyerSerial, x, z, y: 0, angle, vx: 0, vz: 0, speed: 0, level: 0,
     health: DESTROYER.health, maxHealth: DESTROYER.health, state: "chase", stateAt: sim.elapsed, charge: 0,
-    route: null, routeAt: -9, stuck: 0, lastProgress: { x, z, t: sim.elapsed }, hitThisAttack: false, spawnedAt: sim.elapsed,
+    route: null, routeAt: -9, hitThisAttack: false, spawnedAt: sim.elapsed, isDestroyer: true,
   };
   sim.destroyerDueAt = null;
   return sim.destroyer;

@@ -387,6 +387,9 @@ export class Simulation {
   passesBarricade(body, b, act = true) {
     // (MINI_GAP: how much of the carriageway next to the kerb is open to
     // the mini, render/road-events.js draws cones there.)
+    // (The DESTROYER, a heavy ram truck, ploughs through barricades and
+    // shoves wrecks aside: destroyer.js.)
+    if (body.isDestroyer && (b.kind === "barricade" || b.kind === "wreck")) return true;
     // (A mini passage between two buildings: only the mini fits.)
     if (b.kind === "minigap") return body === this.player && !!this.vehicle?.stats.slipsBarricade;
     if (b.kind !== "barricade" || body !== this.player) return false;
