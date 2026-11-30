@@ -25,6 +25,7 @@ import { spawnView, inspectSpawn } from "./spawning.js";
 import { updateJump } from "./jumps.js";
 import { chaosReward } from "./chaos.js";
 import { hitProps } from "./city.js";
+import { spillCoins } from "./coins.js";
 import { avoidPoint, watchStuck, recovering, avoidSpot, recoveredNow, clearFor } from "./npcnav.js";
 
 export const DESTROYER = Object.freeze({
@@ -51,9 +52,21 @@ export const DESTROYER = Object.freeze({
   lead: 1.3, // s: furthest it aims ahead of the player (intercept)
   replan: 0.4, // s between route plans
   mass: 2.6,
-  health: 3 * CONFIG.policeHealth,
+  // A boss: five police cars' worth, and armour that shrugs off most of
+  // what is not a clean hit (see the ram and resist values below).
+  health: 5 * CONFIG.policeHealth,
+  // A player ram: ramBase x speed (full at ramFull m/s over the threshold)
+  // x the car's punch (0.5 + 0.5 sqrt(mass x impact): a monster truck
+  // about twice a mini, not four times) x the side it was hit on. About 9
+  // clean hits with the strongest car, 18-20 with the lightest.
+  ramBase: 25.5,
+  ramMin: 5, // m/s into it: below this a touch, no damage
+  ramFull: 16, // m/s over ramMin for the full blow
+  hitGap: 0.6, // s between counted hits, and only on a fresh contact
+  resist: Object.freeze({ wall: 0.5, police: 0.25, blast: 0.35 }),
+  bossCoins: 12, // spilled on the street when it goes up (besides the reward)
   interruptHit: 14, // damage from one player hit that breaks the charge
-  reward: { coins: 10, score: 750, heat: 25 }, // 5x a police car
+  reward: { coins: 20, score: 2000, heat: 30 },
   spawnMin: 45,
   spawnMax: 90,
 });
@@ -280,7 +293,7 @@ export function updateDestroyer(sim, dt) {
   updateJump(sim, d, dt, D.mass);
   // (Its own scrapes along walls barely dent it; a real smash does.)
   if (wall && (d.lastImpact || 0) > 16) {
-    d.health -= (d.lastImpact - 16) * 0.8;
+    d.health -= (d.lastImpact - 16) * 0.8 * DESTROYER.resist.wall;
     d.lastCause = "wall";
   }
   if (wall) d.speed *= 0.7;
@@ -317,7 +330,10 @@ function contactPlayer(sim, d) {
   if ((d.level || 0) !== (p.level || 0) || p.falling || d.falling) return;
   const pr = sim.vehicle?.stats.radius || CONFIG.radius;
   const dx = p.x - d.x, dz = p.z - d.z, dd = Math.hypot(dx, dz), reach = pr + DESTROYER.radius;
+  if (dd >= reach + 0.25) d.touching = false; // (apart again: the next contact is a fresh hit)
   if (dd >= reach || dd < 1e-6) return;
+  const fresh = !d.touching;
+  d.touching = true;
   const nx = dx / dd, nz = dz / dd;
   const st = sim.vehicle?.stats || {};
   const pm = st.mass || 1, dm = DESTROYER.mass;
@@ -330,7 +346,10 @@ function contactPlayer(sim, d) {
   // Speeds along the line between them.
   const pv = (p.vx || 0) * nx + (p.vz || 0) * nz, dv = d.vx * nx + d.vz * nz;
   const closing = dv - pv;
-  if (closing <= 0) return;
+  if (closing <= 0) {
+    if (fresh) d.touching = false; // (a graze it drove away from)
+    return;
+  }
   // Momentum exchange (a little bounce).
   const j = (1.25 * closing) / (1 / pm + 1 / dm);
   p.vx += (nx * j) / pm;
@@ -361,14 +380,17 @@ function contactPlayer(sim, d) {
   }
   // The player's hit: speed into the truck, the car's mass and punch, more
   // from the side or the back than head-on into the ram.
-  // (One hit per contact: at most every half second.)
-  if (carHit > 4 && !(now - (d.lastHitAt ?? -9) < 0.5)) {
+  // (One hit per contact, and only a fresh one: pushing against it, or
+  // grinding along it, counts once; at most every hitGap s.)
+  const D = DESTROYER;
+  if (fresh && carHit > D.ramMin && !(now - (d.lastHitAt ?? -9) < D.hitGap)) {
     const fx = -Math.sin(d.angle), fz = -Math.cos(d.angle);
     const front = -(nx * fx + nz * fz); // 1: the car hit its nose
     const dir = front > 0.6 ? 0.6 : front < -0.4 ? 1.3 : 1.1;
-    // (Weight and punch count, but not linearly: a bulldozer hits about
-    // three times as hard as a coupe, not ten.)
-    const dmg = (carHit - 4) * 2.3 * Math.sqrt(pm * (st.impact || 1)) * dir;
+    // (Weight and punch count, compressed: the heaviest cars hit about
+    // twice as hard as the lightest.)
+    const punch = 0.5 + 0.5 * Math.sqrt(pm * (st.impact || 1));
+    const dmg = D.ramBase * Math.min(1, (carHit - D.ramMin) / D.ramFull) * punch * dir;
     d.health -= dmg;
     d.lastCause = "rammed";
     S.playerHits++;
@@ -402,7 +424,7 @@ function contactOthers(sim, d, dt) {
       c.destroyerHitAt = sim.elapsed;
       c.health -= closing * 3.2;
       c.lastDamageCause = "destroyer";
-      d.health -= closing * 0.4;
+      d.health -= closing * 0.4 * DESTROYER.resist.police;
       d.lastCause = "police";
       c.vx += nx * closing * 0.8;
       c.vz += nz * closing * 0.8;
@@ -458,13 +480,34 @@ export function blastDestroyer(sim, e, R, s, policeDamage) {
   if (!d || d.state === "wrecked") return;
   const dd = Math.hypot(d.x - e.x, d.z - e.z);
   if (dd >= R || e.cause === "destroyer") return;
+  // (Each blast once, however many times it is reported.)
+  d.blasts ??= new WeakSet();
+  if (d.blasts.has(e)) return;
+  d.blasts.add(e);
   const k = 1 - dd / R;
-  d.health -= policeDamage * k * s * 0.6;
+  const dmg = policeDamage * k * s * DESTROYER.resist.blast;
+  d.health -= dmg;
+  if (dmg >= 4) pushHitFx(sim, { kind: "destroyer", hp: dmg, env: true, x: d.x, z: d.z });
   d.lastCause = "blast";
   const push = (9 * k * Math.sqrt(s)) / DESTROYER.mass;
   d.vx += ((d.x - e.x) / (dd || 1)) * push;
   d.vz += ((d.z - e.z) / (dd || 1)) * push;
   if (d.health <= 0) wreckDestroyer(sim, d);
+}
+
+// A building landing on it, a deck span crushing it: heavy, once per source.
+export function hurtDestroyerEnv(sim, dmg, key, cause = "collapse") {
+  const d = sim.destroyer;
+  if (!d || d.state === "wrecked") return 0;
+  d.envKeys ??= new Set();
+  if (d.envKeys.has(key)) return 0;
+  d.envKeys.add(key);
+  d.health -= dmg;
+  d.lastCause = cause;
+  d.lastHitAt = sim.elapsed;
+  pushHitFx(sim, { kind: "destroyer", hp: dmg, env: true, x: d.x, z: d.z });
+  if (d.health <= 0) wreckDestroyer(sim, d);
+  return dmg;
 }
 
 export function wreckDestroyer(sim, d) {
@@ -479,7 +522,7 @@ export function wreckDestroyer(sim, d) {
   const p = sim.player;
   const byPlayer = d.lastCause === "rammed" || Math.hypot(p.x - d.x, p.z - d.z) < 45;
   addWreck(sim, d, 0);
-  sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "destroyer", strength: 1.8, byPlayerCar: d.lastCause === "rammed", x: d.x, z: d.z, angle: d.angle, time: sim.elapsed, delay: 0, chainDepth: 1, playerX: p.x, playerZ: p.z });
+  sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "destroyer", boss: true, strength: 2.6, byPlayerCar: d.lastCause === "rammed", x: d.x, z: d.z, angle: d.angle, time: sim.elapsed, delay: 0, chainDepth: 1, playerX: p.x, playerZ: p.z });
   if (sim.events.length > 64) sim.events.shift();
   sim.stats.explosions = (sim.stats.explosions || 0) + 1;
   // The reward, once.
@@ -487,6 +530,8 @@ export function wreckDestroyer(sim, d) {
     d.rewarded = true;
     const R = DESTROYER.reward;
     chaosReward(sim, { text: `DESTROYER DOWN! +${R.coins}`, kind: "destroyer", coins: R.coins, score: R.score, heat: R.heat, x: d.x, z: d.z });
+    // And a shower of coins on the street to drive through.
+    spillCoins(sim, d.x, d.z, DESTROYER.bossCoins);
   }
   sim.destroyerDueAt = sim.elapsed + rand(sim, DESTROYER.respawn);
   sim.refreshNavigation?.();

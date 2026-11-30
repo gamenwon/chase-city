@@ -28,6 +28,7 @@
 // deck stays where it fell (drivable rubble, a few solid chunks at the
 // sides). A car going up a ramp to the broken edge drops off it onto the
 // street below and drives on: never trapped.
+import { hurtDestroyerEnv } from "./destroyer.js";
 import { hurt } from "./durability.js";
 import { overpassHeight } from "../world/citygen.js";
 import { makePath, project, pointAt } from "./citygraph.js";
@@ -256,6 +257,8 @@ function landSpan(sim, op, g) {
   // goes up); the player is hurt and shoved out sideways.
   let crushed = 0;
   for (const c of sim.police) if (c.state === "active" && inside(c)) { c.health = 0; c.lastDamageCause = "collapse"; crushed++; }
+  // (The DESTROYER survives a span on it, badly hurt: 20% of its armour.)
+  if (sim.destroyer && sim.destroyer.state !== "wrecked" && inside(sim.destroyer)) hurtDestroyerEnv(sim, 100, `deck:${op.id}:${g.id}`, "collapse");
   for (const t of sim.city?.traffic || [])
     if (inside(t)) {
       // Crushed civilian cars catch fire; some go up a moment later.

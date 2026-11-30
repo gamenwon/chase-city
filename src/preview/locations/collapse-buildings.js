@@ -20,6 +20,7 @@
 // as before, so no route opens or closes; the rubble stays for the run.
 import * as THREE from "three";
 import { hurt } from "../../game/durability.js";
+import { hurtDestroyerEnv } from "../../game/destroyer.js";
 import { chaosDestroyed } from "../../game/chaos.js";
 
 export const COLLAPSE = Object.freeze({ crack: 8, base: 14, perMetre: 0.3, gap: 0.6 });
@@ -244,6 +245,11 @@ export class BuildingCollapse {
     }
     for (const c of sim.city?.traffic || []) if (c.state !== "wreck" && near(c)) c.health = (c.health ?? 100) - 75;
     if (sim.target?.state === "fleeing" && near(sim.target)) sim.target.health = Math.max(1, sim.target.health - 35);
+    // The DESTROYER: a building on it is a heavy blow (12% of its armour).
+    if (sim.destroyer && sim.destroyer.state !== "wrecked" && near(sim.destroyer)) {
+      hurtDestroyerEnv(sim, 60, `building:${a.i}`, "building");
+      shove(sim.destroyer, 2);
+    }
     if (near(sim.player)) {
       hurt(sim, "heavy", 6, `building:${a.i}`);
       shove(sim.player, 6);
