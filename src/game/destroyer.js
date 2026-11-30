@@ -25,7 +25,7 @@ import { spawnView, inspectSpawn } from "./spawning.js";
 import { updateJump } from "./jumps.js";
 import { chaosReward } from "./chaos.js";
 import { hitProps } from "./city.js";
-import { avoidPoint, watchStuck, recovering, avoidSpot, recoveredNow } from "./npcnav.js";
+import { avoidPoint, watchStuck, recovering, avoidSpot, recoveredNow, clearFor } from "./npcnav.js";
 
 export const DESTROYER = Object.freeze({
   max: 1,
@@ -61,6 +61,8 @@ export const DESTROYER = Object.freeze({
 const rand = (sim, [a, b]) => a + (b - a) * sim.random();
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const p0 = (sim) => sim.player;
+// What the DESTROYER drives through (smashing or shoving it): never a building.
+const destroyerPasses = (q) => q.kind === "barricade" || q.kind === "wreck";
 
 export function destroyerEnabled(sim) {
   if (sim.destroyerOption === false) return false;
@@ -104,7 +106,7 @@ function spawn(sim) {
     x: n.x, z: n.z, y: 0, angle, vx: 0, vz: 0, speed: 0, level: 0,
     health: DESTROYER.health, maxHealth: DESTROYER.health,
     state: "chase", stateAt: sim.elapsed, charge: 0, route, routeAt: sim.elapsed,
-    hitThisAttack: false, spawnedAt: sim.elapsed, isDestroyer: true,
+    hitThisAttack: false, spawnedAt: sim.elapsed, isDestroyer: true, passes: destroyerPasses,
   };
   sim.destroyer = d;
   chaosReward(sim, { text: "DESTROYER 출현!", kind: "destroyer" });
@@ -163,7 +165,7 @@ function interceptPoint(sim, d, maxLead) {
 function steerPoint(sim, d, goal) {
   const nav = sim.navigation, now = sim.elapsed, R = DESTROYER.radius;
   const sameLevel = (d.level || 0) === (goal.level || 0);
-  if (sameLevel && dist(d, goal) < 30 && nav.clear(d, goal, R)) {
+  if (sameLevel && dist(d, goal) < 30 && clearFor(sim, d, d, goal, R)) {
     d.route = [];
     d.direct = true;
     return goal;
@@ -179,7 +181,7 @@ function steerPoint(sim, d, goal) {
     sim.destroyerStats.replans++;
   }
   while (d.route.length > 1 && dist(d, d.route[0]) < 2.5) d.route.shift();
-  while (d.route.length > 1 && nav.clear(d, d.route[1], R)) d.route.shift();
+  while (d.route.length > 1 && clearFor(sim, d, d, d.route[1], R)) d.route.shift();
   if (d.route[0]) return d.route[0];
   // No route from here (pushed off the road, boxed in by a wreck pile):
   // back to the nearest road point it can see, never through a building.
@@ -430,6 +432,22 @@ function contactOthers(sim, d, dt) {
     shoved = true;
   }
   if (shoved) sim.solidGridFor = null;
+  // A police barricade in its way: smashed aside (it is gone, in a burst
+  // of dust and a crunch), the truck losing speed to it. Buildings stop it
+  // as they stop every car.
+  for (const b of [...(sim.barricades || [])]) {
+    if ((d.level || 0) !== 0) break;
+    if (Math.abs(b.x - d.x) >= b.w / 2 + DESTROYER.radius || Math.abs(b.z - d.z) >= b.d / 2 + DESTROYER.radius) continue;
+    sim.barricades.splice(sim.barricades.indexOf(b), 1);
+    sim.destroyerStats.barricadesSmashed = (sim.destroyerStats.barricadesSmashed || 0) + 1;
+    d.speed *= 0.55;
+    d.vx *= 0.6;
+    d.vz *= 0.6;
+    sim.events.push({ id: ++sim.eventId, type: "explosion", dust: true, strength: 0.9, x: d.x - Math.sin(d.angle) * 2, z: d.z - Math.cos(d.angle) * 2, angle: d.angle, time: sim.elapsed, delay: 0, chainDepth: 0, playerX: sim.player.x, playerZ: sim.player.z });
+    if (sim.events.length > 64) sim.events.shift();
+    sim.city?.events.push({ id: ++sim.city.eventId, type: "impact", x: d.x, z: d.z, strength: 13, sound: "collision" });
+    sim.refreshNavigation?.();
+  }
   if (sim.city && !d.level) hitProps(sim, sim.city, d, DESTROYER.radius, false, 1.4);
   void dt;
 }
@@ -481,7 +499,7 @@ export function placeDestroyer(sim, x, z, angle = 0) {
   sim.destroyer = {
     id: ++sim.destroyerSerial, x, z, y: 0, angle, vx: 0, vz: 0, speed: 0, level: 0,
     health: DESTROYER.health, maxHealth: DESTROYER.health, state: "chase", stateAt: sim.elapsed, charge: 0,
-    route: null, routeAt: -9, hitThisAttack: false, spawnedAt: sim.elapsed, isDestroyer: true,
+    route: null, routeAt: -9, hitThisAttack: false, spawnedAt: sim.elapsed, isDestroyer: true, passes: destroyerPasses,
   };
   sim.destroyerDueAt = null;
   return sim.destroyer;

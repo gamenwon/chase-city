@@ -23,6 +23,7 @@
 // car routes round (the DESTROYER alone shoves wrecks and ploughs through
 // barricades: simulation.passesBarricade).
 import { angleDelta } from "./config.js";
+import { clearSegment } from "./navigation.js";
 
 export const NPCNAV = Object.freeze({
   lookTime: 0.4, // s of travel checked ahead
@@ -38,10 +39,19 @@ export const NPCNAV = Object.freeze({
   grace: 1.4, // s after a recovery before slowness counts again (it has to pick up speed)
 });
 
+// Vehicle-specific traversal: `body.passes(solid)` names what this car
+// can drive through (the DESTROYER: barricades, wrecks); everything else
+// in the navigation's solids blocks it.
+export function clearFor(sim, body, a, b, radius) {
+  const nav = sim.navigation;
+  if (!body.passes || (a.level || 0) || (b.level || 0)) return nav.clear(a, b, radius);
+  if (!nav.allowed(a) || !nav.allowed(b)) return false;
+  return clearSegment(a, b, nav.solids.filter((q) => !body.passes(q)), radius);
+}
 const along = (body, a, k) => ({ x: body.x - Math.sin(a) * k, z: body.z - Math.cos(a) * k, level: body.level, op: body.op });
 
 export function aheadClear(sim, body, radius, speed) {
-  return sim.navigation.clear(body, along(body, body.angle, Math.max(NPCNAV.lookMin, speed * NPCNAV.lookTime)), radius - 0.1);
+  return clearFor(sim, body, body, along(body, body.angle, Math.max(NPCNAV.lookMin, speed * NPCNAV.lookTime)), radius - 0.1);
 }
 
 // When the way ahead is blocked: a point on the nearest clear heading
@@ -54,7 +64,7 @@ export function avoidPoint(sim, body, t, radius, speed) {
   for (const off of [0.4, 0.8, 1.2, 1.6])
     for (const sgn of [side, -side]) {
       const q = along(body, body.angle + sgn * off, 4.5);
-      if (nav.clear(body, q, radius - 0.1)) return q;
+      if (clearFor(sim, body, body, q, radius - 0.1)) return q;
     }
   return along(body, body.angle, 1);
 }
@@ -88,7 +98,7 @@ export function watchStuck(sim, body, { pushing, wall, radius, dt }) {
   let away = body.angle + Math.PI;
   for (const off of [0, 0.5, -0.5, 1.0, -1.0]) {
     const a = body.angle + Math.PI + off;
-    if (nav.clear(body, along(body, a, 4), radius - 0.1)) {
+    if (clearFor(sim, body, body, along(body, a, 4), radius - 0.1)) {
       away = a;
       break;
     }

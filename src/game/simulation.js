@@ -390,8 +390,6 @@ export class Simulation {
     // (The DESTROYER, a heavy ram truck, ploughs through barricades and
     // shoves wrecks aside: destroyer.js.)
     if (body.isDestroyer && (b.kind === "barricade" || b.kind === "wreck")) return true;
-    // (The coin carrier / target is not who a roadblock is for: through.)
-    if (body.isTarget && b.kind === "barricade") return true;
     // (A mini passage between two buildings: only the mini fits.)
     if (b.kind === "minigap") return body === this.player && !!this.vehicle?.stats.slipsBarricade;
     if (b.kind !== "barricade" || body !== this.player) return false;

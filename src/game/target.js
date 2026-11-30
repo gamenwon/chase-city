@@ -169,7 +169,6 @@ export function createTarget(sim, opts = {}) {
     speed: TARGET.cruise,
     health: TARGET.health,
     state: "waiting", // waiting | fleeing | wrecked
-    isTarget: true, // (drives through police barricades: simulation.passesBarricade)
     from: pick.from,
     to: pick.to,
     next: null,
@@ -195,12 +194,28 @@ export function createTarget(sim, opts = {}) {
   };
 }
 
+// Is the lane from a to b clear for the van (barricades, standing wrecks,
+// fallen trees: the navigation's solids)? Checked in a few steps.
+function laneOpen(sim, a, b) {
+  const L = segLength(a, b), nav = sim.navigation;
+  let prev = lanePoint(a, b, Math.min(6, L * 0.2));
+  for (const f of [0.45, 0.7, 0.92]) {
+    const q = lanePoint(a, b, L * f);
+    if (!nav.clear(prev, q, TARGET.radius - 0.15)) return false;
+    prev = q;
+  }
+  return true;
+}
 // The next junction after `cur`, coming from `prev`.
 function chooseNext(sim, t, cur, prev) {
   const p = sim.player;
-  const open = (n) => !((t.blocked.get(segKey(cur, n)) ?? -1) > sim.elapsed);
+  // A road is open unless found blocked, and its lane is clear for the
+  // van's width: a police barricade or a big wreck across it means another
+  // road (it never drives over or through them).
+  const open = (n) => !((t.blocked.get(segKey(cur, n)) ?? -1) > sim.elapsed) && laneOpen(sim, cur, n);
   let options = neighboursOf(cur).filter((n) => (!prev || key(n) !== key(prev)) && open(n));
   if (!options.length) options = neighboursOf(cur).filter(open);
+  if (!options.length) options = neighboursOf(cur).filter((n) => !((t.blocked.get(segKey(cur, n)) ?? -1) > sim.elapsed));
   if (!options.length) options = neighboursOf(cur);
   const toPlayer = { x: p.x - cur.x, z: p.z - cur.z };
   const dp = Math.hypot(toPlayer.x, toPlayer.z) || 1;
@@ -331,24 +346,17 @@ export function updateTarget(sim, dt) {
   if (recoveredNow(sim, t)) t.recovered++;
   if (watchStuck(sim, t, { pushing: t.reverse <= 0, wall, radius: TARGET.radius, dt })) {
     t.recoveries++;
-    t.replans++;
-    // That road is blocked for a while: take another, and get back onto
-    // the roads along a real route (round benches, wrecks, fallen trees).
-    t.blocked.set(segKey(t.from, t.to), sim.elapsed + 25);
-    t.blocked.set(segKey(t.to, t.from), sim.elapsed + 25);
-    const here = nearestOf(t.x, t.z);
-    t.from = here;
-    t.to = chooseNext(sim, t, here, null);
-    // (Not a road whose way in is itself blocked: a wreck, a fallen tree.)
-    const blockedAt = (q) => sim.nearSolids(q.x, q.z, 3).some((b) => b.kind !== "barricade" && Math.abs(b.x - q.x) < b.w / 2 + TARGET.radius && Math.abs(b.z - q.z) < b.d / 2 + TARGET.radius);
-    for (let k = 0; k < 3 && blockedAt(lanePoint(t.from, t.to, 6)); k++) {
-      t.blocked.set(segKey(t.from, t.to), sim.elapsed + 25);
-      t.to = chooseNext(sim, t, here, null);
+    replanTarget(sim, t);
+  }
+  // A police barricade across the road ahead: that road is shut; another
+  // way, at once (before it ever reaches it).
+  if (!t.detour.length && sim.elapsed - (t.barrierCheckAt ?? -9) > 0.4) {
+    t.barrierCheckAt = sim.elapsed;
+    const ax = t.x - Math.sin(t.angle) * 9, az = t.z - Math.cos(t.angle) * 9;
+    if ((sim.barricades || []).some((b) => Math.abs(b.x - ax) < b.w / 2 + 2 && Math.abs(b.z - az) < b.d / 2 + 2)) {
+      t.barrierTurns = (t.barrierTurns || 0) + 1;
+      replanTarget(sim, t);
     }
-    t.next = null;
-    const back = lanePoint(t.from, t.to, 6);
-    t.detour = sim.navigation.findPath(t, back, TARGET.radius).slice(1);
-    t.detour.push(back);
   }
   // Civilian cars in the way get shoved (it does not stop for them).
   for (const c of sim.city?.traffic || []) {
@@ -360,6 +368,29 @@ export function updateTarget(sim, dt) {
     t.x -= (dx / dist) * push * 0.4;
     t.z -= (dz / dist) * push * 0.4;
   }
+}
+
+// The road it was on is blocked (a stall, a barricade ahead): block it for
+// a while (both ways), pick another road from the nearest junction whose
+// way in is clear, and get there along a real route round the obstacle.
+function replanTarget(sim, t) {
+  t.replans++;
+  t.blocked.set(segKey(t.from, t.to), sim.elapsed + 25);
+  t.blocked.set(segKey(t.to, t.from), sim.elapsed + 25);
+  const here = nearestOf(t.x, t.z);
+  t.from = here;
+  t.to = chooseNext(sim, t, here, null);
+  // (Not a road whose way in is itself blocked: a barricade, a wreck, a
+  // fallen tree.)
+  const blockedAt = (q) => sim.nearSolids(q.x, q.z, 3).some((b) => Math.abs(b.x - q.x) < b.w / 2 + TARGET.radius && Math.abs(b.z - q.z) < b.d / 2 + TARGET.radius);
+  for (let k = 0; k < 3 && blockedAt(lanePoint(t.from, t.to, 6)); k++) {
+    t.blocked.set(segKey(t.from, t.to), sim.elapsed + 25);
+    t.to = chooseNext(sim, t, here, null);
+  }
+  t.next = null;
+  const back = lanePoint(t.from, t.to, 6);
+  t.detour = sim.navigation.findPath(t, back, TARGET.radius).slice(1);
+  t.detour.push(back);
 }
 
 // The player rams the target: box contact, damage by closing speed.
