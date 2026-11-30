@@ -3,16 +3,15 @@ import { SoundSystem } from "./audio/sound.js";
 const audio = new SoundSystem();
 import { Simulation } from "./game/simulation.js";
 import { getMission } from "./game/missions.js";
-import { missionOrder, nextMission } from "./game/catalog.js";
+import { missionOrder, nextMission, TRAINING_ORDER } from "./game/catalog.js";
 import { PLAYER_LINEUP } from "./game/vehicles.js";
 import { Progress } from "./game/progress.js";
-import { getMap, mapLayout } from "./world/maps.js";
-import { generateCity } from "./world/citygen.js";
+import { getMap, mapLayout, mapGenerator } from "./world/maps.js";
 import { installAdBridge, PLACEMENTS } from "./platform/ads.js";
 import { Input } from "./game/input.js";
 import { CityRenderer } from "./render/scene.js";
 import { Interface } from "./ui/interface.js";
-import { Menus, homeMissions } from "./ui/menus.js";
+import { Menus, homeMissions, trainingMissions } from "./ui/menus.js";
 import { cityBudget } from "./game/city.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
 // the mobile budget (fewer pedestrians/cars, lighter rendering).
@@ -26,6 +25,8 @@ const progress = new Progress();
 if (!PLAYER_LINEUP.includes(progress.selectedVehicle)) progress.selectVehicle("starter");
 const ads = installAdBridge(window);
 const order = missionOrder();
+// Every mission the player can pick: the main stages and Training Mode.
+const playable = [...order, ...TRAINING_ORDER];
 // Company evaluation preset (?eval): CITY CHAOS on a fixed city (seed 3
 // unless ?seed is given), ?tod=day|night allowed, and a faster wanted
 // level so heavy police and the helicopter show up in a short demo. The
@@ -37,9 +38,9 @@ const evalMode = params.has("eval");
 const missionParam = params.get("mission");
 const firstMission = evalMode
   ? "cityChaos"
-  : order.includes(progress.data.lastMission)
+  : playable.includes(progress.data.lastMission)
     ? progress.data.lastMission
-    : missionParam && order.includes(missionParam)
+    : missionParam && playable.includes(missionParam)
       ? missionParam
       : order[0];
 // Every map built so far is downtown; a mission on another map would need
@@ -64,7 +65,8 @@ const
     // Development only: ?tod=day or ?tod=night fixes the time of day.
     timeOfDay: import.meta.env.DEV || evalMode ? params.get("tod") : null,
     // V2.1: a new generated city every run; ?seed=N replays one city.
-    cityGenerator: generateCity,
+    // (Each mission's own map: downtown, or the training ground.)
+    cityGenerator: mapGenerator,
     seed: seedParam() ?? (evalMode ? 3 : undefined),
     chaosPace: evalMode ? 2 : 1,
     // (Testing: ?destroyerAt=N brings the DESTROYER in after N s.)
@@ -133,6 +135,7 @@ try {
   console.error(error);
 }
 function missionNumber(id = sim.missionId) {
+  if (TRAINING_ORDER.includes(id)) return TRAINING_ORDER.indexOf(id) + 1;
   return order.indexOf(id) + 1 || 1;
 }
 // The main screen: missions (the current one highlighted), coins, the car.
@@ -140,7 +143,13 @@ function briefing() {
   ui.setMissionHud(sim, missionNumber());
   ui.setWallet(progress.credits);
   ui.overlay.hidden = true;
-  menus.showHome({ missions: homeMissions(order), current: sim.missionId, coins: progress.credits, vehicleId: progress.selectedVehicle });
+  menus.showHome({
+    missions: homeMissions(order),
+    training: trainingMissions(TRAINING_ORDER, (id) => progress.missionRecord(id)),
+    current: sim.missionId,
+    coins: progress.credits,
+    vehicleId: progress.selectedVehicle,
+  });
 }
 // Switch to (or restart) a mission and show its briefing. Never while a run
 // is being played.
@@ -379,7 +388,10 @@ function payCoins() {
 // A run just ended: pay the reward once, record it, show the result.
 function finishRun() {
   const success = sim.result === "success";
-  const base = success ? sim.credits : 0;
+  // (Training: the lesson's reward is paid on its first clear only; it
+  // stays replayable, coins picked up are paid every time.)
+  const cleared = (progress.missionRecord(sim.missionId)?.clears || 0) > 0;
+  const base = success && !(sim.mission.definition.training && cleared && recordedRun !== runKey()) ? sim.credits : 0;
   const coins = payCoins();
   const earned = progress.pay(runKey(), "base", base) + coins;
   progress.recordRun(sim.missionId, {

@@ -133,7 +133,8 @@ export class Interface {
 #target-hud span{font:700 9px monospace;letter-spacing:2px;color:#ff6b7a}
 #target-hud .bar{flex:1;min-width:110px;height:8px;background:#ffffff26;border:1px solid #ff4b5c;border-radius:2px;overflow:hidden}
 #target-hud i{display:block;height:100%;background:linear-gradient(90deg,#ff4b5c,#ffb03a);transition:width .15s}
-#target-hud.hit .bar{box-shadow:0 0 0 2px #fff6}`;
+#target-hud.hit .bar{box-shadow:0 0 0 2px #fff6}
+#target-hud[hidden]{display:none}`;
       document.head.append(style);
       this.targetFill = box.querySelector("i");
       this.lastTargetHits = 0;
@@ -238,7 +239,7 @@ export class Interface {
     const def = sim.mission.definition,
       map = MAPS[def.mapId];
     this.elements["mission-number"].textContent =
-      def.type === "chaos" ? "CITY CHAOS" : `MISSION / ${String(number).padStart(2, "0")}`;
+      def.type === "chaos" ? "CITY CHAOS" : `${def.training ? "TRAINING" : "MISSION"} / ${String(number).padStart(2, "0")}`;
     this.elements["time-label"].textContent =
       def.type === "chase" ? "도주 시간" : "주행 시간";
     document.body.classList.toggle("no-police", !sim.policeEnabled);

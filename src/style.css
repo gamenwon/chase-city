@@ -1787,3 +1787,17 @@ body.in-menu #chaos-pop { visibility: hidden; }
   .gc-card strong { font-size: 11px; }
   .gc-card small { font-size: 8px; }
 }
+
+/* Training Mode (phase 1): main stages / training tabs on the main screen */
+.home-tabs { display: flex; gap: 6px; margin: 0 0 8px; }
+.home-tabs button {
+  flex: 0 0 auto; margin: 0; padding: 6px 14px; border-radius: 6px;
+  border: 2px solid #34505a; background: #10262d; color: #b9cfca;
+  font: 800 12px/1.2 "Barlow Condensed", Impact, sans-serif; letter-spacing: 1px; cursor: pointer;
+}
+.home-tabs button[aria-selected="true"] { background: #ffcf19; border-color: #ffcf19; color: #102a32; }
+.hm-card.done .hm-num::after { content: "✓"; display: block; font-size: 0.6em; color: #3fd07a; line-height: 1; }
+.hm-card.done[aria-current="true"] .hm-num::after { color: #102a32; }
+@media (min-height: 520px) and (min-width: 900px) {
+  .home-tabs button { font-size: clamp(12px, 2vh, 16px); padding: clamp(6px, 1.2vh, 10px) 16px; }
+}

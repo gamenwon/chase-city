@@ -49,16 +49,36 @@ export class Menus {
     });
     for (const kind of ["bgm", "sfx"])
       $(`opt-${kind}`).addEventListener("click", () => this.cb.onSound(kind, $(`opt-${kind}`).getAttribute("aria-pressed") !== "true"));
+    // Main stages / Training Mode: which list the main screen shows.
+    this.tab = "main";
+    for (const t of ["main", "training"])
+      $(`tab-${t}`).addEventListener("click", () => {
+        this.tab = t;
+        if (this.lastHome) this.renderMissions();
+      });
     $("dev-close")?.addEventListener("click", () => this.toggleDev(false));
     $("dev-open")?.addEventListener("click", () => this.toggleDev(true));
   }
 
   // ---- main screen ----
-  // missions: [{ id, number, enabled, title?, tag?, meta? }]
-  showHome({ missions, current, coins, vehicleId }) {
+  // missions: [{ id, number, enabled, title?, tag?, meta? }] (main stages)
+  // training: the same for Training Mode (done: cleared once)
+  showHome({ missions, training = [], current, coins, vehicleId }) {
     this.home.hidden = false;
     document.body.classList.add("in-menu");
     $("home-coins").textContent = Math.round(coins).toLocaleString("ko-KR");
+    // (The tab of the mission in play, when the screen opens.)
+    if (!this.lastHome || this.lastHome.current !== current) this.tab = training.some((m) => m.id === current) ? "training" : "main";
+    this.lastHome = { missions, training, current };
+    this.renderMissions();
+    this.setHomeVehicle(vehicleId);
+    focus($("start"));
+  }
+  renderMissions() {
+    const { missions: main, training, current } = this.lastHome;
+    const missions = this.tab === "training" ? training : main;
+    for (const t of ["main", "training"]) $(`tab-${t}`).setAttribute("aria-selected", String(this.tab === t));
+    this.home.classList.toggle("training-tab", this.tab === "training");
     const list = $("home-missions");
     list.replaceChildren(
       ...missions.map((m) => {
@@ -75,6 +95,7 @@ export class Menus {
         b.querySelector("small").textContent = tag;
         b.querySelector("strong").textContent = title;
         b.querySelector("em").textContent = m.enabled ? meta : "준비 중";
+        if (m.done) b.classList.add("done");
         if (!m.enabled) {
           b.disabled = true;
           b.setAttribute("aria-disabled", "true");
@@ -90,8 +111,6 @@ export class Menus {
         return li;
       }),
     );
-    this.setHomeVehicle(vehicleId);
-    focus($("start"));
   }
   setHomeVehicle(id) {
     const v = getVehicle(id);
@@ -192,6 +211,16 @@ export class Menus {
   toggleDev(open = this.dev.hidden) {
     this.dev.hidden = !open;
   }
+}
+
+// Training Mode entries: the lessons in order, each marked once cleared
+// (all always open: optional, replayable).
+export function trainingMissions(order, record = () => null) {
+  return order.map((id, i) => {
+    const def = MISSIONS[id], done = (record(id)?.clears || 0) > 0;
+    const rules = def.rules.police ? "경찰 추격" : def.type === "hunt" ? "타깃 추격" : "경찰·시간 제한 없음";
+    return { id, number: i + 1, enabled: true, done, tag: `LESSON ${i + 1}`, meta: done ? `완료 · ${rules}` : `${rules} · 첫 완료 ${def.reward.amount} 코인` };
+  });
 }
 
 // The main screen's mission entries: the catalog's missions (enabled), then
