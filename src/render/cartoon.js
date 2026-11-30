@@ -797,48 +797,56 @@ export function armoredTruck() {
   const hz0 = zf + 0.24, hz1 = zb - 0.04;
   box(g, W, top - hy, hz1 - hz0, BLK, 0, hy, (hz0 + hz1) / 2);
   box(g, W + 0.04, 0.06, hz1 - hz0 + 0.02, CH, 0, top - 0.03, (hz0 + hz1) / 2); // the step to the cabin
-  // Cabin: tall box, the front leaning back into a big sloped windshield.
-  const cy0 = top, cy1 = 3.15, cf0 = zf + 0.3, cf1 = zf + 1.12, cb = zb - 0.12, w0 = W - 0.14;
-  hexa(g, [v3(-w0 / 2, cy0, cf0), v3(w0 / 2, cy0, cf0), v3(w0 / 2, cy0, cb), v3(-w0 / 2, cy0, cb), v3(-w0 / 2, cy1, cf1), v3(w0 / 2, cy1, cf1), v3(w0 / 2, cy1, cb), v3(-w0 / 2, cy1, cb)], BLK);
-  const inside = v3(0, (cy0 + cy1) / 2, (cf1 + cb) / 2);
-  const front = [v3(-w0 / 2, cy0, cf0), v3(w0 / 2, cy0, cf0), v3(w0 / 2, cy1, cf1), v3(-w0 / 2, cy1, cf1)];
-  const left = [v3(-w0 / 2, cy0, cb), v3(-w0 / 2, cy0, cf0), v3(-w0 / 2, cy1, cf1), v3(-w0 / 2, cy1, cb)];
-  const right = [v3(w0 / 2, cy0, cf0), v3(w0 / 2, cy0, cb), v3(w0 / 2, cy1, cb), v3(w0 / 2, cy1, cf1)];
-  // Windshield and its mesh grille.
-  glass(g, subQuad(front, 0.07, 0.93, 0.1, 0.93), inside);
-  for (let i = 0; i <= 10; i++) panel(g, subQuad(front, 0.07 + i * 0.086 - 0.006, 0.07 + i * 0.086 + 0.006, 0.1, 0.93), 0.06, MESH, inside);
-  for (let j = 0; j <= 9; j++) panel(g, subQuad(front, 0.07, 0.93, 0.1 + j * 0.0922 - 0.007, 0.1 + j * 0.0922 + 0.007), 0.065, MESH, inside);
-  // Side windows (the door and one behind it), meshed.
-  // (Big cartoon windows: from the middle of the cabin almost to the roof.)
-  const V0 = 0.4, V1 = 0.95;
-  for (const [q, u0, u1] of [[left, 0.53, 0.92], [left, 0.05, 0.47], [right, 0.08, 0.47], [right, 0.53, 0.95]]) {
-    glass(g, subQuad(q, u0, u1, V0, V1), inside);
-    for (let i = 0; i <= 6; i++) panel(g, subQuad(q, u0 + (i * (u1 - u0)) / 6 - 0.005, u0 + (i * (u1 - u0)) / 6 + 0.005, V0, V1), 0.05, MESH, inside);
-    for (let j = 0; j <= 8; j++) panel(g, subQuad(q, u0, u1, V0 + (j * (V1 - V0)) / 8 - 0.006, V0 + (j * (V1 - V0)) / 8 + 0.006), 0.055, MESH, inside);
+  // Cabin, as in the reference: a tall block with a flat bonnet at
+  // mid-height, a modest sloped windshield above it, small square side
+  // windows up near the roof, dark glass behind mesh, mostly black body.
+  const cy0 = top, hoodY = 2.1, cy1 = 3.0, w0 = W - 0.14;
+  const cf0 = zf + 0.3, cfh = zf + 0.88, cf1 = zf + 1.22, cb = zb - 0.12;
+  const DARK = { tint: 0x1a2028 };
+  // Lower block (bonnet height) and the upper cabin with its sloped front.
+  box(g, w0, hoodY - cy0, cb - cf0, BLK, 0, cy0, (cf0 + cb) / 2);
+  hexa(g, [v3(-w0 / 2, hoodY, cfh), v3(w0 / 2, hoodY, cfh), v3(w0 / 2, hoodY, cb), v3(-w0 / 2, hoodY, cb), v3(-w0 / 2, cy1, cf1), v3(w0 / 2, cy1, cf1), v3(w0 / 2, cy1, cb), v3(-w0 / 2, cy1, cb)], BLK);
+  box(g, w0 + 0.04, 0.05, cfh - cf0 + 0.04, CH, 0, hoodY - 0.02, (cf0 + cfh) / 2); // the bonnet
+  const inside = v3(0, (hoodY + cy1) / 2, (cf1 + cb) / 2);
+  const front = [v3(-w0 / 2, hoodY, cfh), v3(w0 / 2, hoodY, cfh), v3(w0 / 2, cy1, cf1), v3(-w0 / 2, cy1, cf1)];
+  const left = [v3(-w0 / 2, hoodY, cb), v3(-w0 / 2, hoodY, cfh), v3(-w0 / 2, cy1, cf1), v3(-w0 / 2, cy1, cb)];
+  const right = [v3(w0 / 2, hoodY, cfh), v3(w0 / 2, hoodY, cb), v3(w0 / 2, cy1, cb), v3(w0 / 2, cy1, cf1)];
+  // Windshield behind its mesh grille (inside a black frame).
+  glass(g, subQuad(front, 0.08, 0.92, 0.12, 0.9), inside, DARK);
+  for (let i = 0; i <= 9; i++) panel(g, subQuad(front, 0.08 + i * 0.0933 - 0.005, 0.08 + i * 0.0933 + 0.005, 0.12, 0.9), 0.06, MESH, inside);
+  for (let j = 0; j <= 5; j++) panel(g, subQuad(front, 0.08, 0.92, 0.12 + j * 0.156 - 0.008, 0.12 + j * 0.156 + 0.008), 0.065, MESH, inside);
+  // Small square side windows: one behind the windshield, one on the
+  // rear door; meshed.
+  const V0 = 0.1, V1 = 0.82;
+  for (const [q, u0, u1] of [[left, 0.6, 0.9], [left, 0.06, 0.38], [right, 0.1, 0.4], [right, 0.62, 0.94]]) {
+    glass(g, subQuad(q, u0, u1, V0, V1), inside, DARK);
+    for (let i = 0; i <= 5; i++) panel(g, subQuad(q, u0 + (i * (u1 - u0)) / 5 - 0.005, u0 + (i * (u1 - u0)) / 5 + 0.005, V0, V1), 0.05, MESH, inside);
+    for (let j = 0; j <= 5; j++) panel(g, subQuad(q, u0, u1, V0 + (j * (V1 - V0)) / 5 - 0.007, V0 + (j * (V1 - V0)) / 5 + 0.007), 0.055, MESH, inside);
   }
   // Door seams and a handle.
   for (const sx of [-1, 1]) {
-    box(g, 0.02, 1.35, 0.03, 0x111114, sx * (w0 / 2 + 0.005), cy0 + 0.05, cf1 + 0.55);
-    box(g, 0.04, 0.05, 0.22, MESH, sx * (w0 / 2 + 0.02), cy0 + 0.75, cf1 + 0.75);
+    box(g, 0.02, cy1 - cy0 - 0.1, 0.03, 0x111114, sx * (w0 / 2 + 0.005), cy0 + 0.05, 0.05);
+    box(g, 0.04, 0.05, 0.22, MESH, sx * (w0 / 2 + 0.02), hoodY - 0.25, -0.15);
   }
   // Ribbed roof.
   box(g, w0 + 0.04, 0.08, cb - cf1 + 0.06, CH, 0, cy1, (cf1 + cb) / 2);
   for (let i = 0; i < 7; i++) box(g, 0.05, 0.06, cb - cf1 - 0.1, 0x3a3a42, -w0 / 2 + 0.25 + i * ((w0 - 0.5) / 6), cy1 + 0.08, (cf1 + cb) / 2);
-  // Front face below the windshield: lamps, plate, bumper, cage.
+  // The tall front face under the bonnet: lamps, the yellow tab.
   const ff = zf + 0.26;
-  box(g, W - 0.04, top - hy, 0.06, CH, 0, hy, ff - 0.03);
+  box(g, W - 0.04, hoodY - hy, 0.06, CH, 0, hy, ff - 0.03);
+  const lampY = 1.2, ambY = 1.62;
   for (const sx of [-1, 1]) {
-    const bez = add(g, ni(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 16)), 0x8a8a92, sx * 0.66, hy + 0.3, ff - 0.06, { metalness: 0.6, roughness: 0.35 });
+    const bez = add(g, ni(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 16)), 0x8a8a92, sx * 0.66, lampY, ff - 0.06, { metalness: 0.6, roughness: 0.35 });
     bez.rotation.x = Math.PI / 2;
-    const big = add(g, ni(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 16)), 0xfffbe8, sx * 0.66, hy + 0.3, ff - 0.12, { emissive: 0xfff2c0, emissiveIntensity: 1.3 });
+    const big = add(g, ni(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 16)), 0xfffbe8, sx * 0.66, lampY, ff - 0.12, { emissive: 0xfff2c0, emissiveIntensity: 1.3 });
     big.rotation.x = Math.PI / 2;
-    const bez2 = add(g, ni(new THREE.CylinderGeometry(0.14, 0.14, 0.1, 14)), 0x8a8a92, sx * 0.66, hy + 0.6, ff - 0.06, { metalness: 0.6, roughness: 0.35 });
+    const bez2 = add(g, ni(new THREE.CylinderGeometry(0.14, 0.14, 0.1, 14)), 0x8a8a92, sx * 0.66, ambY, ff - 0.06, { metalness: 0.6, roughness: 0.35 });
     bez2.rotation.x = Math.PI / 2;
-    const small = add(g, ni(new THREE.CylinderGeometry(0.105, 0.105, 0.08, 14)), 0xffc23a, sx * 0.66, hy + 0.6, ff - 0.12, { emissive: 0xffa820, emissiveIntensity: 1.1 });
+    const small = add(g, ni(new THREE.CylinderGeometry(0.105, 0.105, 0.08, 14)), 0xffc23a, sx * 0.66, ambY, ff - 0.12, { emissive: 0xffa820, emissiveIntensity: 1.1 });
     small.rotation.x = Math.PI / 2;
   }
-  box(g, 0.32, 0.1, 0.04, YEL, 0, hy + 0.58, ff - 0.08); // yellow front tab
-  g.userData.lamps = { head: [0.66, hy + 0.3, ff - 0.16], tail: [0.8, hy + 0.42, zb + 0.03] };
+  box(g, 0.34, 0.11, 0.04, YEL, 0, ambY - 0.05, ff - 0.08); // yellow front tab
+  g.userData.lamps = { head: [0.66, lampY, ff - 0.16], tail: [0.8, hy + 0.42, zb + 0.03] };
   // Heavy bumper, tow hitch, front plate "05".
   box(g, W - 0.1, 0.36, 0.34, CH, 0, 0.24, zf - 0.05);
   box(g, W - 0.08, 0.06, 0.36, 0x3a3a42, 0, 0.58, zf - 0.05);
@@ -848,31 +856,31 @@ export function armoredTruck() {
   plate.position.set(W / 2 - 0.4, 0.42, zf - 0.225);
   plate.rotation.y = Math.PI;
   g.add(plate);
-  // Tubular cage: posts from the bumper up the windshield's sides, a top bar,
-  // a push bar across the lamps.
+  // Tubular cage: posts from the bumper up past the bonnet and in front of
+  // the windshield to the roof, bars across; a push bar over the lamps.
   for (const sx of [-1, 1]) {
     const x = sx * (W / 2 - 0.02);
-    rod(g, v3(x, 0.62, zf - 0.02), v3(x, cy0 + 0.05, cf0 - 0.18), 0.045, MESH);
-    rod(g, v3(x, cy0 + 0.05, cf0 - 0.18), v3(x, cy1 - 0.05, cf1 - 0.16), 0.045, MESH);
+    rod(g, v3(x, 0.62, zf - 0.02), v3(x, hoodY + 0.05, ff - 0.16), 0.045, MESH);
+    rod(g, v3(x, hoodY + 0.05, ff - 0.16), v3(x, cy1 + 0.04, cf1 - 0.12), 0.045, MESH);
   }
-  rod(g, v3(-W / 2 + 0.02, cy1 - 0.05, cf1 - 0.16), v3(W / 2 - 0.02, cy1 - 0.05, cf1 - 0.16), 0.045, MESH);
-  rod(g, v3(-W / 2 + 0.02, cy0 + 0.05, cf0 - 0.18), v3(W / 2 - 0.02, cy0 + 0.05, cf0 - 0.18), 0.04, MESH);
-  rod(g, v3(-W / 2 + 0.1, hy + 0.46, zf + 0.06), v3(W / 2 - 0.1, hy + 0.46, zf + 0.06), 0.04, MESH);
+  rod(g, v3(-W / 2 + 0.02, cy1 + 0.04, cf1 - 0.12), v3(W / 2 - 0.02, cy1 + 0.04, cf1 - 0.12), 0.045, MESH);
+  rod(g, v3(-W / 2 + 0.02, hoodY + 0.05, ff - 0.16), v3(W / 2 - 0.02, hoodY + 0.05, ff - 0.16), 0.04, MESH);
+  rod(g, v3(-W / 2 + 0.1, (lampY + ambY) / 2, ff - 0.2), v3(W / 2 - 0.1, (lampY + ambY) / 2, ff - 0.2), 0.04, MESH);
   // Mirrors.
-  for (const sx of [-1, 1]) box(g, 0.1, 0.32, 0.22, 0x111114, sx * (w0 / 2 + 0.12), cy0 + 0.55, cf0 + 0.35);
+  for (const sx of [-1, 1]) box(g, 0.1, 0.32, 0.22, 0x111114, sx * (w0 / 2 + 0.12), hoodY + 0.05, cfh + 0.1);
   // Yellow graphics: the big side "05", stripes and plate, a lower stripe.
   const gr = armorGraphic();
-  gr.scale.setScalar(0.84);
-  sideDecal(g, gr, w0 / 2 + 0.03, cy0 + 0.36, (cf1 + cb) / 2 + 0.15);
+  gr.scale.setScalar(1.08);
+  sideDecal(g, gr, w0 / 2 + 0.03, hoodY - 0.3, 0.62);
   for (const sx of [-1, 1]) box(g, 0.02, 0.07, L - 0.7, YEL, sx * (W / 2 + 0.005), hy + 0.5, 0.25);
   // Rear: twin doors (meshed windows, handles), a ladder, yellow chevrons,
   // tail lamps, a rear "05".
   const back = [v3(w0 / 2, cy0, cb), v3(-w0 / 2, cy0, cb), v3(-w0 / 2, cy1, cb), v3(w0 / 2, cy1, cb)];
   for (const [u0, u1] of [[0.07, 0.48], [0.52, 0.93]]) {
     panel(g, subQuad(back, u0, u1, 0.06, 0.94), 0.04, CH, inside);
-    glass(g, subQuad(back, u0 + 0.05, u1 - 0.05, 0.44, 0.93), inside);
-    for (let i = 0; i <= 5; i++) panel(g, subQuad(back, u0 + 0.05 + (i * (u1 - u0 - 0.1)) / 5 - 0.005, u0 + 0.05 + (i * (u1 - u0 - 0.1)) / 5 + 0.005, 0.44, 0.93), 0.07, MESH, inside);
-    for (let j = 0; j <= 6; j++) panel(g, subQuad(back, u0 + 0.05, u1 - 0.05, 0.44 + (j * 0.49) / 6 - 0.007, 0.44 + (j * 0.49) / 6 + 0.007), 0.075, MESH, inside);
+    glass(g, subQuad(back, u0 + 0.09, u1 - 0.09, 0.62, 0.88), inside, DARK);
+    for (let i = 0; i <= 4; i++) panel(g, subQuad(back, u0 + 0.09 + (i * (u1 - u0 - 0.18)) / 4 - 0.005, u0 + 0.09 + (i * (u1 - u0 - 0.18)) / 4 + 0.005, 0.62, 0.88), 0.07, MESH, inside);
+    for (let j = 0; j <= 3; j++) panel(g, subQuad(back, u0 + 0.09, u1 - 0.09, 0.62 + (j * 0.26) / 3 - 0.007, 0.62 + (j * 0.26) / 3 + 0.007), 0.075, MESH, inside);
   }
   for (const sx of [-1, 1]) box(g, 0.05, 0.05, 0.12, MESH, sx * 0.12, cy0 + 0.7, cb + 0.08);
   for (const x of [-0.82, -0.58]) rod(g, v3(x, hy + 0.85, zb + 0.06), v3(x, cy1 + 0.05, zb + 0.06), 0.03, MESH);
