@@ -23,8 +23,10 @@
 import { crossedExit } from "./escape.js";
 import { createTarget, TARGET } from "./target.js";
 import { createChaos, updateChaos } from "./chaos.js";
+import { TRAINING_PLACEMENTS as TP } from "../world/training.js";
 
 const SURVIVAL_SECONDS = 60;
+const TRAINING_SURVIVAL = 40;
 
 export const MISSIONS = Object.freeze({
   // CITY CHAOS (chaos.js): every activity at once in one city, no clock,
@@ -168,7 +170,177 @@ export const MISSIONS = Object.freeze({
       return `타깃 내구도 ${Math.ceil(t.health)}% · ${d} m`;
     },
   }),
+
+  // ---- Training Mode (phase 1): the four single missions on the training
+  // ground (world/training.js), easiest first. Optional and replayable;
+  // placements come from the map's data, the logic is the missions'.
+
+  // 1. Package collection, the first lesson: no police, no clock, no
+  // damage. One parcel at a time (the next one shows when one is picked
+  // up) along a route with left and right turns.
+  trainParcels: Object.freeze({
+    id: "trainParcels",
+    type: "collect",
+    training: true,
+    title: "택배 수거",
+    objective: "기본 조작 연습 · 화살표를 따라 택배 7개를 차례로 수거하세요. 경찰·제한 시간·차량 손상이 없습니다.",
+    mapId: "training",
+    durationClass: "short",
+    timeLimit: null,
+    target: TP.parcels.length,
+    reward: Object.freeze({ type: "credits", amount: 100 }),
+    rules: Object.freeze({ police: false, damage: false }),
+    failOn: Object.freeze([]),
+    continueOn: Object.freeze([]),
+    progressLabel: "수거",
+    unit: "개",
+    pickupRadius: 4.5,
+    progress: (sim) => sim.pickups.filter((p) => p.taken).length,
+    setup(sim) {
+      sim.pickups = TP.parcels.map((p, i) => ({ id: i, x: p.x, z: p.z, taken: false, locked: i > 0 }));
+    },
+    update(sim) {
+      const next = sim.pickups.find((p) => !p.taken);
+      if (next && Math.hypot(next.x - sim.player.x, next.z - sim.player.z) < this.pickupRadius) {
+        next.taken = true;
+        next.takenAt = sim.elapsed;
+        sim.events.push({ id: ++sim.eventId, type: "pickup", x: next.x, z: next.z, time: sim.elapsed });
+      }
+      const after = sim.pickups.find((p) => !p.taken);
+      if (after) after.locked = false;
+      else {
+        sim.mission.progress = sim.pickups.length;
+        completeMission(sim);
+      }
+    },
+    hud: (sim) => `수거 ${sim.mission.progress} / ${TP.parcels.length}`,
+  }),
+
+  // 2. Coin collection: a figure of eight of coins on the roads, both ways
+  // round; collect them all. No police, no clock, no damage.
+  trainCoins: Object.freeze({
+    id: "trainCoins",
+    type: "collect",
+    training: true,
+    title: "코인 수집",
+    objective: "도로 위 코인 길을 따라 달리며 코인을 모두 모으세요. 좌회전·우회전이 번갈아 나옵니다. 경찰·제한 시간·차량 손상이 없습니다.",
+    mapId: "training",
+    durationClass: "short",
+    timeLimit: null,
+    target: 0, // (set by the route: see setup)
+    reward: Object.freeze({ type: "credits", amount: 100 }),
+    rules: Object.freeze({ police: false, damage: false }),
+    failOn: Object.freeze([]),
+    continueOn: Object.freeze([]),
+    progressLabel: "코인",
+    unit: "개",
+    progress: (sim) => (sim.coins || []).filter((c) => c.route && c.taken).length,
+    setup(sim) {
+      sim.coins = coinRoute(TP.coinRoute, TP.coinStep).map((p, i) => ({ id: i, x: p.x, z: p.z, y: 1, kind: "road", value: 1, taken: false, route: i, reach: 1.2 }));
+    },
+    update(sim) {
+      const route = sim.coins.filter((c) => c.route != null);
+      if (route.length && route.every((c) => c.taken)) {
+        sim.mission.progress = route.length;
+        completeMission(sim);
+      }
+    },
+    // The arrow: the first coin of the route still out there.
+    guide: (sim) => {
+      const c = sim.coins.find((q) => q.route != null && !q.taken);
+      return c ? { x: c.x, z: c.z, name: "코인" } : null;
+    },
+    hud: (sim) => `코인 ${sim.mission.progress} / ${sim.coins.filter((c) => c.route != null).length}`,
+  }),
+
+  // 3. Target chase: TARGET HUNT on the training ground (the target car
+  // starts closer). No police, no clock.
+  trainHunt: Object.freeze({
+    id: "trainHunt",
+    type: "hunt",
+    training: true,
+    title: "타깃 추격",
+    objective: "도망치는 타깃 차량을 쫓아가 들이받아 파괴하세요. 세게 부딪힐수록 큰 피해를 줍니다. 경찰은 나오지 않습니다.",
+    mapId: "training",
+    durationClass: "short",
+    timeLimit: null,
+    target: 100,
+    reward: Object.freeze({ type: "credits", amount: 150 }),
+    rules: Object.freeze({ police: false }),
+    failOn: Object.freeze(["destroyed"]),
+    continueOn: Object.freeze(["destroyed"]),
+    progressLabel: "타깃 손상",
+    unit: "%",
+    progress: (sim) => (sim.target ? Math.round(TARGET.health - sim.target.health) : 0),
+    setup(sim) {
+      sim.target = createTarget(sim, TP.target);
+    },
+    update(sim) {
+      const t = sim.target;
+      if (t?.state === "wrecked" && sim.elapsed - t.wreckedAt >= TARGET.winDelay) completeMission(sim);
+    },
+    hud: (sim) => MISSIONS.targetHunt.hud(sim),
+  }),
+
+  // 4. City escape: the police chase (first time in the training). Survive
+  // 40 s, then out through the open gate. Two police cars to start.
+  trainEscape: Object.freeze({
+    id: "trainEscape",
+    type: "chase",
+    training: true,
+    title: "도시 탈출",
+    objective: `경찰 추격 연습 · ${TRAINING_SURVIVAL}초간 붙잡히지 않고 버틴 뒤 열린 게이트로 빠져나가세요.`,
+    mapId: "training",
+    durationClass: "short",
+    timeLimit: null,
+    target: TRAINING_SURVIVAL,
+    reward: Object.freeze({ type: "credits", amount: 200 }),
+    // (The police themselves as in the city; fewer of them on the small
+    // ground: two to start, one more every 15 s, four at most.)
+    rules: Object.freeze({ police: true, policeCount: 2, fleet: Object.freeze({ start: 2, every: 15, max: 4 }) }),
+    failOn: Object.freeze(["arrested", "destroyed"]),
+    continueOn: Object.freeze(["arrested", "destroyed"]),
+    progressLabel: "생존",
+    unit: "초",
+    progress: (sim) => Math.min(sim.elapsed, TRAINING_SURVIVAL),
+    update(sim) {
+      const m = sim.mission;
+      if (sim.elapsed + 1e-7 >= TRAINING_SURVIVAL && sim.escape.phase === "locked") {
+        sim.openEscape();
+        m.status = "escape";
+        return;
+      }
+      if (sim.escape.phase === "open" && crossedExit(sim.previousPlayer, sim.player, sim.escape.exit)) {
+        sim.escape.phase = "escaped";
+        completeMission(sim);
+      }
+    },
+    hud: (sim) =>
+      sim.escape.phase === "locked"
+        ? `생존 ${Math.floor(sim.mission.progress)} / ${TRAINING_SURVIVAL}초`
+        : "탈출 · 열린 게이트로 이동",
+  }),
 });
+
+// Coins every `step` m along a route of road points: none in the last 5 m
+// before a turn (a car turning cuts the corner) or the first 11 m after
+// one (a car straightening up swings wide), none twice in one place.
+export function coinRoute(route, step) {
+  const out = [];
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1], b = route[i], L = Math.hypot(b.x - a.x, b.z - a.z);
+    const turn = (k) => {
+      if (k <= 0 || k >= route.length - 1) return false;
+      const p = route[k - 1], q = route[k], r = route[k + 1];
+      return Math.abs((q.x - p.x) * (r.z - q.z) - (q.z - p.z) * (r.x - q.x)) > 1e-6;
+    };
+    for (let s = turn(i - 1) ? 11 : 0; s <= L - (turn(i) ? 5 : 0) + 1e-6; s += step) {
+      const p = { x: a.x + ((b.x - a.x) * s) / L, z: a.z + ((b.z - a.z) * s) / L };
+      if (out.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > step * 0.6)) out.push(p);
+    }
+  }
+  return out;
+}
 
 export const timeLeft = (sim) =>
   sim.mission.definition.timeLimit === null

@@ -175,7 +175,9 @@ export function placeCoins(sim) {
 }
 
 export function resetCoins(sim) {
-  sim.coins = sim.layout ? placeCoins(sim) : [];
+  // (A map can say no coins lie about: the training ground's missions
+  // place their own.)
+  sim.coins = sim.layout && sim.layout.coins !== false ? placeCoins(sim) : [];
   sim.runCoins = 0;
   sim.coinStats = { picked: 0, pickedValue: 0, byKind: {}, destruction: 0, chain: 0, rewards: 0 };
   sim.coinKeys = new Set();
@@ -251,7 +253,9 @@ export function updateCoins(sim) {
   for (const c of sim.coins) {
     if (c.taken) continue;
     if (c.born != null && sim.elapsed - c.born < SPILL.flight) continue; // (still flying out)
-    const r = c.size ? R + SPILL.reach : R;
+    // (reach: extra pickup distance a mission gives its coins, e.g. the
+    // training coin trail.)
+    const r = c.size ? R + SPILL.reach : R + (c.reach || 0);
     if (Math.abs(c.x - p.x) > r || Math.abs(c.z - p.z) > r) continue;
     if (Math.hypot(c.x - p.x, c.z - p.z) > r || Math.abs(c.y - py) > COINS.height) continue;
     c.taken = true;

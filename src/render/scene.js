@@ -58,7 +58,7 @@ export class CityRenderer {
     this.scene.fog = new THREE.Fog(theme.sky, theme.fogNear, theme.fogFar);
     this.cameraRig = new ChaseCamera(innerWidth, innerHeight);
     // (Phones: the view stops at the city edge plus a strip of outskirts.)
-    if (layout.generated !== false) this.cameraRig.bounds = CITY_HALF + 8;
+    if (layout.generated !== false) this.cameraRig.bounds = (layout.raster?.half ?? CITY_HALF) + 8;
     this.camera = this.cameraRig.camera;
     // Clear, warm sun with readable shadows; neutral fill.
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x5f5a58, 1.35);
@@ -287,6 +287,8 @@ export class CityRenderer {
     this.world = new GeneratedWorld(this.scene, layout, this.theme);
     this.buildings = this.world.entries;
     this.patchWorld();
+    // (The view stops at this map's edge plus a strip of outskirts.)
+    if (this.cameraRig.bounds) this.cameraRig.bounds = (layout.raster?.half ?? CITY_HALF) + 8;
     this.occlusion = new BuildingOcclusion(this.buildings);
     this.night.setLayout(layout);
     this.overpass.setLayout(layout);

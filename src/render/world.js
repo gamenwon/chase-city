@@ -149,10 +149,12 @@ export class GeneratedWorld {
     const flat = [], raised = [], props = [];
     // Grass outside, pavement under the whole city.
     // Grass only round the city (not under it: no hidden overdraw).
-    for (const [x, z, w, d] of [[0, -154, 400, 92], [0, 154, 400, 92], [-154, 0, 92, 216], [154, 0, 92, 216]]) cbox(flat, x, -0.7, z, w, 1, d, theme.grass);
+    // (H: the map's half size, from its raster; downtown 108.)
+    const H = L.raster?.half ?? 108;
+    for (const [x, z, w, d] of [[0, -(H + 46), 2 * H + 184, 92], [0, H + 46, 2 * H + 184, 92], [-(H + 46), 0, 92, 2 * H], [H + 46, 0, 92, 2 * H]]) cbox(flat, x, -0.7, z, w, 1, d, theme.grass);
     // Asphalt under the whole city: whatever the raised pavement does not
     // cover is road, so junctions are road right up to their kerbs.
-    cbox(flat, 0, -0.12, 0, 216, 0.3, 216, theme.road);
+    cbox(flat, 0, -0.12, 0, 2 * H, 0.3, 2 * H, theme.road);
     // Roads, alleys, exit roads; junction discs.
     for (const e of L.graph.edges) {
       if (e.kind === "exit") {

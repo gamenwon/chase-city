@@ -8,7 +8,7 @@ import { Simulation } from "../src/game/simulation.js";
 import { createLayout, resolveBuilding } from "../src/world/layout.js";
 import { TARGET, resolveTargetContact } from "../src/game/target.js";
 import { MISSIONS } from "../src/game/missions.js";
-import { missionOrder } from "../src/game/catalog.js";
+import { missionOrder, TRAINING_ORDER } from "../src/game/catalog.js";
 import { random } from "../scripts/autoplay.js";
 
 const layout = createLayout();
@@ -17,8 +17,9 @@ const hunt = (seed = 1) => {
   return s;
 };
 
-test("TARGET HUNT is listed after the existing missions (CITY CHAOS first), no police, no clock", () => {
-  assert.deepEqual(missionOrder(), ["cityChaos", "survival60", "parcels", "targetHunt"]);
+test("TARGET HUNT (now a Training Mode lesson on its own map; the city version stays defined), no police, no clock", () => {
+  assert.deepEqual(missionOrder(), ["cityChaos"]);
+  assert.ok(TRAINING_ORDER.includes("trainHunt"));
   const def = MISSIONS.targetHunt;
   assert.equal(def.rules.police, false);
   assert.equal(def.timeLimit, null);

@@ -57,25 +57,28 @@ export function exitCoordinates(point, exit) {
 export function crossedExit(previous, player, exit) {
   const a = exitCoordinates(previous, exit),
     b = exitCoordinates(player, exit);
-  return a.forward < 140 && b.forward >= 140 && Math.abs(b.lateral) <= 7.1;
+  const gate = exit.gate ?? 140; // (a map's own gate distance; downtown 140)
+  return a.forward < gate && b.forward >= gate && Math.abs(b.lateral) <= 7.1;
 }
 export function constrainToWorld(body, escape, previous = null) {
   const e = escape?.phase === "open" ? escape.exit : null;
   if (e) {
-    const coords = exitCoordinates(body, e);
+    const g = e.gate ?? 140, coords = exitCoordinates(body, e);
     if (
-      (coords.forward >= 94 && Math.abs(coords.lateral) <= 9.5) ||
-      (coords.forward > 106 &&
+      (coords.forward >= g - 46 && Math.abs(coords.lateral) <= 9.5) ||
+      (coords.forward > g - 34 &&
         previous &&
-        exitCoordinates(previous, e).forward > 106)
+        exitCoordinates(previous, e).forward > g - 34)
     ) {
-      const forward = Math.max(94, Math.min(154, coords.forward));
+      const forward = Math.max(g - 46, Math.min(g + 14, coords.forward));
       const lateral = Math.max(-8, Math.min(8, coords.lateral));
       body.x = e.dx * forward + e.dz * lateral + (e.dx === 0 ? e.x : 0);
       body.z = e.dz * forward - e.dx * lateral + (e.dz === 0 ? e.z : 0);
       return;
     }
   }
-  body.x = Math.max(-106, Math.min(106, body.x));
-  body.z = Math.max(-106, Math.min(106, body.z));
+  // (The map's own bound: escape.bound; downtown 106.)
+  const B = escape?.bound ?? 106;
+  body.x = Math.max(-B, Math.min(B, body.x));
+  body.z = Math.max(-B, Math.min(B, body.z));
 }

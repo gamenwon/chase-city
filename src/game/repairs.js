@@ -34,7 +34,7 @@ export function placeRepairs(sim) {
   return out;
 }
 export function resetRepairs(sim) {
-  sim.repairs = sim.layout ? placeRepairs(sim) : [];
+  sim.repairs = sim.layout && sim.layout.repairs !== false ? placeRepairs(sim) : [];
   sim.repairFx = [];
 }
 export function updateRepairs(sim) {

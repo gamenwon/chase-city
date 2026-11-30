@@ -68,8 +68,11 @@ export function resample(pts, step) {
 export class RoadNavigation {
   // graph: a generated city's road graph (world/citygen.js): nodes along
   // every road, alley and exit stub. Without it, the downtown grid.
-  constructor(solids, graph = null) {
+  // frame: the map's frame ({ bound, gate }; downtown 106 / 140 when left
+  // out): where a car may be, and how far out an exit road's gate is.
+  constructor(solids, graph = null, frame = null) {
     this.solids = solids;
+    this.bound = frame?.bound ?? 106;
     this.nodes = [];
     this.map = new Map();
     this.searches = 0;
@@ -231,7 +234,8 @@ export class RoadNavigation {
   addExit(exit) {
     this.stripBypasses();
     this.exit = exit;
-    for (let forward = 100; forward <= 150; forward += 10) {
+    const gate = exit.gate ?? 140;
+    for (let forward = gate - 40; forward <= gate + 10; forward += 10) {
       const x = exit.dx ? exit.dx * forward : exit.x,
         z = exit.dz ? exit.dz * forward : exit.z,
         key = `${x},${z}`;
@@ -250,12 +254,13 @@ export class RoadNavigation {
     this.revision++;
   }
   allowed(point) {
-    if (Math.abs(point.x) <= 106 && Math.abs(point.z) <= 106) return true;
+    if (Math.abs(point.x) <= this.bound && Math.abs(point.z) <= this.bound) return true;
     if (!this.exit) return false;
     const e = this.exit,
+      gate = e.gate ?? 140,
       forward = point.x * e.dx + point.z * e.dz,
       lateral = (point.x - e.x) * e.dz - (point.z - e.z) * e.dx;
-    return forward >= 94 && forward <= 154 && Math.abs(lateral) <= 8;
+    return forward >= gate - 46 && forward <= gate + 14 && Math.abs(lateral) <= 8;
   }
   // V2.1: the overpass came down: its deck leaves the network.
   killOverpass(id) {

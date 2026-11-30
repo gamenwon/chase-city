@@ -118,13 +118,18 @@ export class Simulation {
     if (this.cityGenerator) {
       // A fresh city each run (the seed drawn with Math.random, never the
       // game's own random source), or the fixed replay seed.
+      // (Each mission says its map: the generator builds that map, e.g.
+      // the fixed training ground or a fresh downtown.)
       const seed = this.fixedSeed ?? ((Math.random() * 2 ** 31) >>> 0);
-      this.setLayout(this.cityGenerator(seed));
+      const layout = this.cityGenerator(seed, getMission(missionId).mapId);
+      if (layout !== this.layout) this.setLayout(layout);
     }
     this.timeOfDay = this.fixedTimeOfDay ?? (Math.random() < 0.5 ? "day" : "night");
     this.missionId = missionId;
     this.vehicleId = vehicleId;
     const missionRules = getMission(missionId).rules;
+    // Practice missions can switch the player's damage off (training).
+    this.noDamage = missionRules.damage === false;
     // Police (chase, cordon, roadblocks, barricades, reinforcements) only in
     // missions that use them.
     this.policeEnabled = missionRules.police !== false;
@@ -178,13 +183,14 @@ export class Simulation {
     this.navigation = new RoadNavigation([
       ...this.solids,
       ...(this.city?.navObstacles || []),
-    ], this.layout.graph || null);
+    ], this.layout.graph || null, this.layout.frame || null);
     // Gold coins for this run (coins.js).
     resetCoins(this);
     resetRepairs(this);
     const exit = chooseExit(this.staticSolids, this.random, this.lastExitId, this.layout.exits || undefined);
     this.lastExitId = exit.id;
-    this.escape = { phase: "locked", exit, openedAt: null };
+    // (bound: how far out the car may go on this map; downtown 106.)
+    this.escape = { phase: "locked", exit, openedAt: null, bound: this.layout.frame?.bound ?? 106 };
     const start = this.layout.start || { x: 0, z: 8, angle: 0 };
     this.previousPlayer = { x: start.x, z: start.z };
     this.player = {
@@ -229,7 +235,7 @@ export class Simulation {
     };
 
     this.police = this.policeEnabled
-      ? Array.from({ length: this.chaosMode ? CHAOS.startPolice : CONFIG.policeCount }, (_, i) => makePolice(i))
+      ? Array.from({ length: this.chaosMode ? CHAOS.startPolice : missionRules.policeCount ?? CONFIG.policeCount }, (_, i) => makePolice(i))
       : [];
     if (this.layout.start) this.placeStartPolice();
     this.mission.definition.setup?.(this);
@@ -1032,9 +1038,14 @@ export class Simulation {
         (1 - Math.exp(-dt / 1.2));
     this.cameraRig.update(p, dt);
     // (CITY CHAOS: the fleet follows the wanted level.)
+    // (A mission can set its own fleet: the training escape starts with
+    // two cars and adds one every 15 s up to four.)
+    const fleet = this.mission.definition.rules.fleet;
     const desiredFleet = this.chaos
       ? Math.min(CONFIG.maxPolice, chaosFleet(this))
-      : Math.min(CONFIG.maxPolice, 4 + Math.floor((this.elapsed + 1e-7) / 10));
+      : fleet
+        ? Math.min(CONFIG.maxPolice, fleet.max, fleet.start + Math.floor((this.elapsed + 1e-7) / fleet.every))
+        : Math.min(CONFIG.maxPolice, 4 + Math.floor((this.elapsed + 1e-7) / 10));
     while (
       this.reinforcementsEnabled &&
       this.policeEnabled &&

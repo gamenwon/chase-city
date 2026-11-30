@@ -58,7 +58,7 @@ export function resetDurability(sim) {
 // cap: a window cap of its own (a DESTROYER's charged ram hits through
 // whole).
 export function hurt(sim, kind, base, key = null, cap = DAMAGE.windowCap) {
-  if (!sim.hp || sim.result || !(base > 0)) return 0;
+  if (!sim.hp || sim.result || !(base > 0) || sim.noDamage) return 0;
   const now = sim.elapsed;
   if (key != null) {
     const last = sim.damageKeys.get(key);

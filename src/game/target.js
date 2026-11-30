@@ -232,7 +232,8 @@ function chooseNext(sim, t, cur, prev) {
     // Mostly keeps going, but turns are fine (no long predictable runs).
     if (straight && dx * straight.x + dz * straight.z > 0) s += 5;
     // Not into the map's edge corners (fewer ways out there).
-    if (Math.abs(n.x) === 90 && Math.abs(n.z) === 90) s -= 12;
+    const ring = sim.layout?.frame?.ring ?? 90;
+    if (Math.abs(n.x) === ring && Math.abs(n.z) === ring) s -= 12;
     s += sim.random() * 22; // not predictable
     scored.push({ n, s });
   }

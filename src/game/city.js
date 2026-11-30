@@ -202,6 +202,8 @@ export function createCity(layout, options = {}) {
     nextId: 1,
     random: rng(options.seed ?? 9031),
     budget: options.budget || cityBudget(options.profile),
+    // A map's own cap on street life (the training ground: none).
+    life: layout.life || null,
     stats: {
       propHits: 0,
       propsBroken: 0,
@@ -714,10 +716,11 @@ function updatePedestrians(sim, city, dt) {
   city.pedestrians = city.pedestrians.filter(
     (q) => Math.hypot(q.x - p.x, q.z - p.z) < budget.range + 20,
   );
-  if (city.pedestrians.length < budget.peds) spawnPedestrian(sim, city);
+  const peds = Math.min(budget.peds, city.life?.peds ?? Infinity);
+  if (city.pedestrians.length < peds) spawnPedestrian(sim, city);
   // Over budget (the frame-rate governor lowered it): drop the person
   // furthest from the player, never one in the middle of the action.
-  while (city.pedestrians.length > budget.peds) {
+  while (city.pedestrians.length > peds) {
     const far = city.pedestrians.reduce((a, b) =>
       Math.hypot(b.x - p.x, b.z - p.z) > Math.hypot(a.x - p.x, a.z - p.z)
         ? b
@@ -1365,8 +1368,9 @@ function updateTraffic(sim, city, dt) {
     return false;
   });
   const moving = city.traffic.filter((t) => !t.parked);
-  if (moving.length < budget.traffic) spawnTraffic(sim, city);
-  else if (moving.length > budget.traffic) {
+  const traffic = Math.min(budget.traffic, city.life?.traffic ?? Infinity);
+  if (moving.length < traffic) spawnTraffic(sim, city);
+  else if (moving.length > traffic) {
     // Over budget: the car furthest from the player goes.
     const far = moving.reduce((a, b) =>
       Math.hypot(b.x - p.x, b.z - p.z) > Math.hypot(a.x - p.x, a.z - p.z)

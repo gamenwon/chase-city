@@ -144,7 +144,7 @@ export function steerPolice(
   }
   prediction ??= navigation.allowed(player)
     ? { x: player.x, z: player.z }
-    : { x: clamp(player.x, -95, 95), z: clamp(player.z, -95, 95) };
+    : { x: clamp(player.x, -(navigation.bound ?? 106) + 11, (navigation.bound ?? 106) - 11), z: clamp(player.z, -(navigation.bound ?? 106) + 11, (navigation.bound ?? 106) - 11) };
   let chaseTarget = player;
   if (c.role === "flank") {
     // Ride alongside and squeeze in. The first flanker keeps the side it is

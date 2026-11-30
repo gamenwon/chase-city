@@ -32,7 +32,9 @@ test("every mission carries its own goal, limit, conditions, reward and map", ()
     assert.equal(m.reward.type, "credits");
     // (CITY CHAOS pays by score and coins, not a fixed reward.)
     assert.ok(m.reward.amount > 0 || m.type === "chaos");
-    assert.ok(m.failOn.length > 0 && m.failOn.includes("destroyed"));
+    // (Training's collection lessons switch damage off: nothing to fail.)
+    if (m.rules.damage === false) assert.deepEqual([...m.failOn], []);
+    else assert.ok(m.failOn.length > 0 && m.failOn.includes("destroyed"));
     assert.equal(typeof m.update, "function");
     assert.equal(typeof m.hud, "function");
   }

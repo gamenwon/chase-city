@@ -55,19 +55,22 @@ export class PickupRenderer {
     const list = sim.pickups || [];
     this.items.forEach((g, i) => {
       const item = list[i];
-      g.visible = !!item && !item.taken;
+      // (Training: a parcel waiting its turn is not shown yet.)
+      g.visible = !!item && !item.taken && !item.locked;
       if (!g.visible) return;
       g.position.set(item.x, 0, item.z);
       g.userData.parcel.rotation.y = sim.elapsed * 1.6 + i;
       g.userData.parcel.position.y = 1.2 + 0.25 * Math.sin(sim.elapsed * 3 + i);
       g.userData.ring.scale.setScalar(1 + 0.08 * Math.sin(sim.elapsed * 4 + i));
     });
-    // Arrow to the nearest parcel still out there.
+    // Arrow to the nearest parcel still out there (or where the mission
+    // says: training coins, the next coin of the route).
     const p = sim.player;
-    let best = null;
+    let best = sim.mission?.definition.guide?.(sim) || null;
     for (const item of list)
       if (
         !item.taken &&
+        !item.locked &&
         (!best ||
           Math.hypot(item.x - p.x, item.z - p.z) <
             Math.hypot(best.x - p.x, best.z - p.z))
@@ -88,7 +91,7 @@ export class PickupRenderer {
     this.view = {
       angle: (Math.atan2(dx, dy) * 180) / Math.PI,
       distance: Math.hypot(best.x - p.x, best.z - p.z),
-      name: "택배",
+      name: best.name || "택배",
     };
   }
   reset() {

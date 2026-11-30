@@ -15,7 +15,8 @@ export function planBarricade(player, navigation, solids, active, fleet, id) {
   const candidates = [];
   const graph = navigation.graph;
   for (const node of navigation.nodes) {
-    if (Math.abs(node.x) > 90 || Math.abs(node.z) > 90) continue;
+    const edge = (navigation.bound ?? 106) - 16; // (downtown 90)
+    if (Math.abs(node.x) > edge || Math.abs(node.z) > edge) continue;
     let vertical = node.x % 30 === 0 && node.z % 30 !== 0,
       horizontal = node.z % 30 === 0 && node.x % 30 !== 0,
       across = 11.2;

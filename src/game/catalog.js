@@ -6,7 +6,12 @@
 // hidden). Without it the default order below is used.
 import { MISSIONS } from "./missions.js";
 
-export const DEFAULT_MISSION_ORDER = Object.freeze(["cityChaos", "survival60", "parcels", "targetHunt"]);
+// (Training Mode, phase 1: the single missions moved to the training
+// ground; the main list is the city stages. survival60 / parcels /
+// targetHunt stay defined (links, tests) but are not listed.)
+export const DEFAULT_MISSION_ORDER = Object.freeze(["cityChaos"]);
+// Training Mode, easiest first.
+export const TRAINING_ORDER = Object.freeze(["trainParcels", "trainCoins", "trainHunt", "trainEscape"]);
 
 export function missionOrder(config = globalThis.CHASE_CITY_CONFIG) {
   const wanted = Array.isArray(config?.missionOrder)
@@ -19,6 +24,8 @@ export function missionOrder(config = globalThis.CHASE_CITY_CONFIG) {
 // The mission after `id` in the order (wraps to the first), or null if there
 // is only one.
 export function nextMission(id, order = missionOrder()) {
+  // (A training mission: the next lesson, none after the last.)
+  if (TRAINING_ORDER.includes(id)) return TRAINING_ORDER[TRAINING_ORDER.indexOf(id) + 1] || null;
   if (order.length < 2) return null;
   const i = order.indexOf(id);
   return order[(i + 1) % order.length];
