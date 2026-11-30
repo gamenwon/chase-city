@@ -4,7 +4,7 @@ const audio = new SoundSystem();
 import { Simulation } from "./game/simulation.js";
 import { getMission } from "./game/missions.js";
 import { missionOrder, nextMission } from "./game/catalog.js";
-import { getVehicle, VEHICLES, PLAYER_LINEUP, vehicleRatings, VEHICLE_ROLES } from "./game/vehicles.js";
+import { PLAYER_LINEUP } from "./game/vehicles.js";
 import { Progress } from "./game/progress.js";
 import { getMap, mapLayout } from "./world/maps.js";
 import { generateCity } from "./world/citygen.js";
@@ -12,6 +12,7 @@ import { installAdBridge, PLACEMENTS } from "./platform/ads.js";
 import { Input } from "./game/input.js";
 import { CityRenderer } from "./render/scene.js";
 import { Interface } from "./ui/interface.js";
+import { Menus, homeMissions } from "./ui/menus.js";
 import { cityBudget } from "./game/city.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
 // the mobile budget (fewer pedestrians/cars, lighter rendering).
@@ -44,7 +45,17 @@ const firstMission = evalMode
 // Every map built so far is downtown; a mission on another map would need
 // its own renderer (see world/maps.js).
 const startMap = getMap(getMission(firstMission).mapId);
-const ui = new Interface(),
+const ui = new Interface();
+const menus = new Menus({
+  onMission: (id) => chooseMission(id),
+  onStart: () => startGame(),
+  onOpenGarage: () => openGarage(),
+  onConfirmVehicle: (id) => confirmVehicle(id),
+  onResume: () => resume(),
+  onExitToMain: () => exitToMain(),
+  onSound: (kind, on) => setSound(kind, on),
+});
+const
   sim = new Simulation(mapLayout(startMap.id), {
     city: startMap.city,
     cityProfile: profile,
@@ -80,18 +91,24 @@ let result = null; // { earned, base, doubled } for the run on screen
 let recordedRun = null;
 let renderer,
   state = "ready";
+// Options popup (in game): while it is open the run is paused: the
+// simulation (NPCs, physics, timers, the DESTROYER's gauge) does not step;
+// RESUME or X carries on exactly where it was.
 function pause() {
   if (state === "running") {
     state = "paused";
     input.clear();
     audio.setRunning(false);
-    ui.showPause();
-  } else if (state === "paused") {
-    state = "running";
-    audio.unlock();
-    audio.setRunning(true);
-    ui.hide();
-  }
+    menus.showOptions(sound);
+  } else if (state === "paused") resume();
+}
+function resume() {
+  if (state !== "paused") return;
+  menus.hideOptions();
+  state = "running";
+  input.clear();
+  audio.unlock();
+  audio.setRunning(true);
 }
 const input = new Input(pause);
 try {
@@ -111,18 +128,19 @@ try {
   document.querySelector("#message").textContent =
     "3D 그래픽을 시작할 수 없습니다. WebGL을 지원하는 브라우저에서 다시 시도하세요.";
   ui.start.disabled = true;
+  document.querySelector("#start").disabled = true;
+  ui.overlay.hidden = false;
   console.error(error);
 }
 function missionNumber(id = sim.missionId) {
   return order.indexOf(id) + 1 || 1;
 }
+// The main screen: missions (the current one highlighted), coins, the car.
 function briefing() {
   ui.setMissionHud(sim, missionNumber());
   ui.setWallet(progress.credits);
-  ui.showMission(sim, {
-    vehicle: getVehicle(progress.selectedVehicle),
-    number: missionNumber(),
-  });
+  ui.overlay.hidden = true;
+  menus.showHome({ missions: homeMissions(order), current: sim.missionId, coins: progress.credits, vehicleId: progress.selectedVehicle });
 }
 // Switch to (or restart) a mission and show its briefing. Never while a run
 // is being played.
@@ -140,7 +158,6 @@ function chooseMission(id) {
   result = null;
   input.clear();
   progress.setLastMission(id);
-  ui.hideSelect();
   briefing();
 }
 // Fullscreen (phones): the Fullscreen API where the browser has it
@@ -221,7 +238,7 @@ function fullscreenOnStart() {
   } catch {}
   if (pref !== "off") enterFullscreen();
 }
-ui.start.addEventListener("click", () => {
+function startGame() {
   fullscreenOnStart();
   if (!renderer) return;
   document.body.classList.remove("busted");
@@ -245,66 +262,45 @@ ui.start.addEventListener("click", () => {
   audio.setRunning(true);
   state = "running";
   input.clear();
+  menus.hideHome();
+  menus.hideGarage();
   ui.hide();
-});
-// Developer vehicle selection: any car of the collection (or the classic
-// car), only between runs (never while one is being played); the mission
-// restarts with it.
-// (Also from the CITY CHAOS result screen.)
-document.querySelector("#result-vehicle")?.addEventListener("click", () => document.querySelector("#pick-vehicle")?.click());
-document.querySelector("#pick-vehicle")?.addEventListener("click", () => {
-  if (state !== "ready" && state !== "over") return; // (not from a paused run)
-  const list = PLAYER_LINEUP.map((id) => ({ id, name: VEHICLES[id].name, role: VEHICLE_ROLES[id], ratings: vehicleRatings(VEHICLES[id]) }));
-  ui.showVehiclePicker(list, progress.selectedVehicle, (id) => {
-    if (state !== "ready" && state !== "over") return;
+}
+ui.start.addEventListener("click", startGame); // (RETRY on the result screen)
+// Vehicle select page: from the main screen (or a result screen), never
+// during a run. CONFIRM saves the car and goes back to the main screen
+// (the city is rebuilt for it); it never starts a run by itself.
+function openGarage() {
+  if (state !== "ready" && state !== "over") return;
+  menus.showGarage(progress.selectedVehicle);
+}
+function confirmVehicle(id) {
+  if (state !== "ready" && state !== "over") return;
+  menus.hideGarage();
+  if (id !== progress.selectedVehicle || state === "over") {
     progress.selectVehicle(id);
-    const missionId = sim.missionId;
     state = "ready";
-    chooseMission(missionId);
-  });
-});
-// Pause popup: MISSION SELECT ends the run (after a confirmation) and goes
-// to the mission list. CANCEL goes back to the pause popup (still paused).
-document.querySelector("#pause-exit").addEventListener("click", () => {
-  if (state === "paused") ui.confirmExit(true);
-});
-document.querySelector("#exit-cancel").addEventListener("click", () => {
-  ui.confirmExit(false);
-  ui.start.focus({ preventScroll: true });
-});
-document.querySelector("#exit-ok").addEventListener("click", () => {
+    chooseMission(sim.missionId);
+  } else briefing();
+}
+document.querySelector("#result-vehicle")?.addEventListener("click", openGarage);
+// Options popup: back to the main screen (after the confirmation): the
+// run ends, coins picked up so far are kept, no run is recorded.
+function exitToMain() {
   if (state !== "paused") return;
-  ui.confirmExit(false);
-  // The same clean switch as choosing a mission: coins picked up so far are
-  // paid once, the simulation, AI, timers and gameplay audio stop and the
-  // city is rebuilt for the briefing; no run is recorded.
+  menus.hideOptions();
   audio.setRunning(false);
   chooseMission(sim.missionId);
-  document.querySelector("#open-select").click();
-});
+}
 document.querySelector("#next-mission").addEventListener("click", () => {
   const next = nextMission(sim.missionId, order);
   if (next) chooseMission(next);
 });
+// Result screen: back to the main screen.
 document.querySelector("#open-select").addEventListener("click", () => {
   if (state === "running") return;
-  ui.showSelect(
-    order.map((id, i) => ({
-      id,
-      number: i + 1,
-      record: progress.missionRecord(id),
-    })),
-    sim.missionId,
-    (id) => {
-      // The same mission while its briefing is up: just close the list.
-      if (id === sim.missionId && state === "ready") ui.hideSelect();
-      else chooseMission(id);
-    },
-  );
-});
-document.querySelector("#close-select").addEventListener("click", () => {
-  ui.hideSelect();
-  ui.start.focus({ preventScroll: true });
+  if (state === "over") chooseMission(sim.missionId);
+  else briefing();
 });
 // ---- rewarded ads (only through the host's ad system) ----
 function adState(placement, allowed) {
@@ -405,13 +401,29 @@ function finishRun() {
   refreshAds();
 }
 document.querySelector("#pause").addEventListener("click", pause);
-const mute = document.querySelector("#mute");
-mute.addEventListener("click", () => {
-  audio.setMuted(!audio.muted);
-  if (!audio.muted && state === "running") audio.unlock();
-  mute.textContent = audio.muted ? "소리 OFF" : "소리 ON";
-  mute.setAttribute("aria-pressed", String(audio.muted));
-});
+// BGM and SFX: separate switches (options popup), each remembered.
+const soundKeys = { bgm: "chase-city-bgm", sfx: "chase-city-sfx" };
+const readSound = (k) => {
+  try {
+    return localStorage.getItem(soundKeys[k]) !== "off";
+  } catch {
+    return true;
+  }
+};
+const sound = { bgm: readSound("bgm"), sfx: readSound("sfx") };
+function applySound() {
+  audio.setMusic(sound.bgm);
+  audio.setMuted(!sound.sfx);
+  menus.setSound(sound);
+}
+function setSound(kind, on) {
+  sound[kind] = on;
+  try {
+    localStorage.setItem(soundKeys[kind], on ? "on" : "off");
+  } catch {}
+  applySound();
+}
+applySound();
 // V1.8 driver's-view PIP: on by default on desktop, off on phones and
 // touch screens (small screen, battery). The viewer's choice is remembered.
 const pipToggle = document.querySelector("#pip-toggle");
@@ -435,7 +447,16 @@ function setPip(enabled, remember = false) {
 }
 setPip(readPipChoice());
 pipToggle.addEventListener("click", () => setPip(!renderer?.pipEnabled, true));
+// Developer settings (FPS, PIP, materials, weather, fullscreen): a panel
+// of their own, opened with ?dev (a DEV button on the main screen) or the
+// ` key; never on the player's screens.
+if (params.has("dev")) document.querySelector("#dev-open").hidden = false;
 window.addEventListener("keydown", (e) => {
+  if (e.code === "Backquote" && !e.repeat) menus.toggleDev();
+  if (e.code === "Escape" && !e.repeat) {
+    if (state === "paused") resume();
+    else if (!menus.garage.hidden) menus.hideGarage();
+  }
   if (e.code === "KeyV" && !e.repeat) setPip(!renderer?.pipEnabled, true);
   if (e.code === "KeyG" && !e.repeat && renderer) toggleGfx();
 });
@@ -642,6 +663,7 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has("debug"))
     progress,
     ads,
     ui,
+    menus,
     chooseMission,
     get state() {
       return state;

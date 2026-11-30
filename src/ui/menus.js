@@ -1,0 +1,204 @@
+// Player-facing menus (UI/UX restructure): the main screen, the vehicle
+// select page, the in-game options popup and its confirmation, and the
+// hidden developer panel. Plain DOM, flat style (style.css "menus"),
+// built from index.html's empty containers; main.js wires the callbacks.
+//
+//   main screen     title, coin balance, mission list (enabled / disabled,
+//                   the current one highlighted), vehicle button, GAME START
+//   vehicle page    the five cars (direct pick), a large picture of the
+//                   chosen one, its figures from the vehicle config, what
+//                   only it does; CONFIRM (back to the main screen) or X
+//   options popup   BGM / SFX on-off (saved), main screen (asks first),
+//                   resume, X
+//   developer panel fullscreen, PIP, materials, FPS, weather (?dev or the
+//                   ` key; never on the player's screens)
+import { MISSIONS } from "../game/missions.js";
+import { MAPS } from "../world/maps.js";
+import { getVehicle, vehicleSpecs, PLAYER_LINEUP } from "../game/vehicles.js";
+
+const $ = (id) => document.getElementById(id);
+const TYPE_TAGS = { chaos: "FREE PLAY", chase: "CHASE", collect: "COLLECT", carry: "CARRY", hunt: "HUNT", stealth: "STEALTH", evade: "EVADE" };
+// The five cars' class names on the cards (the cars' own names below).
+export const VEHICLE_CLASS = Object.freeze({ starter: "BASIC", super: "SPEED", mini: "MINI", monster: "MONSTER", armored: "ARMORED" });
+// (Keyboard focus for keyboards only: on a touch screen it draws a ring.)
+const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ preventScroll: true });
+const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
+
+export class Menus {
+  constructor({ onMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound }) {
+    this.cb = { onMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound };
+    this.home = $("home");
+    this.garage = $("garage");
+    this.options = $("options");
+    this.confirmBox = $("main-confirm");
+    this.dev = $("dev-panel");
+    this.picked = null;
+    $("start").addEventListener("click", () => this.cb.onStart());
+    $("home-vehicle").addEventListener("click", () => this.cb.onOpenGarage());
+    $("garage-close").addEventListener("click", () => this.hideGarage());
+    $("garage-ok").addEventListener("click", () => {
+      if (this.picked) this.cb.onConfirmVehicle(this.picked);
+    });
+    $("opt-close").addEventListener("click", () => this.cb.onResume());
+    $("opt-resume").addEventListener("click", () => this.cb.onResume());
+    $("opt-main").addEventListener("click", () => this.confirm(true));
+    $("confirm-cancel").addEventListener("click", () => this.confirm(false));
+    $("confirm-ok").addEventListener("click", () => {
+      this.confirm(false);
+      this.cb.onExitToMain();
+    });
+    for (const kind of ["bgm", "sfx"])
+      $(`opt-${kind}`).addEventListener("click", () => this.cb.onSound(kind, $(`opt-${kind}`).getAttribute("aria-pressed") !== "true"));
+    $("dev-close")?.addEventListener("click", () => this.toggleDev(false));
+    $("dev-open")?.addEventListener("click", () => this.toggleDev(true));
+  }
+
+  // ---- main screen ----
+  // missions: [{ id, number, enabled, title?, tag?, meta? }]
+  showHome({ missions, current, coins, vehicleId }) {
+    this.home.hidden = false;
+    document.body.classList.add("in-menu");
+    $("home-coins").textContent = Math.round(coins).toLocaleString("ko-KR");
+    const list = $("home-missions");
+    list.replaceChildren(
+      ...missions.map((m) => {
+        const def = MISSIONS[m.id];
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "hm-card";
+        b.dataset.mission = m.id;
+        const title = m.title || def?.title || m.id;
+        const tag = m.tag || (def ? TYPE_TAGS[def.type] || def.type.toUpperCase() : "");
+        const meta = m.meta || (def ? (def.type === "chaos" ? "점수 도전 · 제한 없음" : `보상 ${def.reward.amount} 코인`) : "");
+        b.innerHTML = `<span class="hm-num">${String(m.number).padStart(2, "0")}</span><span class="hm-text"><small></small><strong></strong><em></em></span>`;
+        b.querySelector("small").textContent = tag;
+        b.querySelector("strong").textContent = title;
+        b.querySelector("em").textContent = m.enabled ? meta : "준비 중";
+        if (!m.enabled) {
+          b.disabled = true;
+          b.setAttribute("aria-disabled", "true");
+          b.classList.add("locked");
+        } else {
+          if (m.id === current) b.setAttribute("aria-current", "true");
+          b.addEventListener("click", () => {
+            if (m.id === current) return;
+            this.cb.onMission(m.id);
+          });
+        }
+        li.append(b);
+        return li;
+      }),
+    );
+    this.setHomeVehicle(vehicleId);
+    focus($("start"));
+  }
+  setHomeVehicle(id) {
+    const v = getVehicle(id);
+    $("home-vehicle-name").textContent = v.name;
+    $("home-vehicle-class").textContent = VEHICLE_CLASS[id] || "";
+    $("home-vehicle-img").src = thumb(id);
+  }
+  setHomeCoins(coins) {
+    $("home-coins").textContent = Math.round(coins).toLocaleString("ko-KR");
+  }
+  hideHome() {
+    this.home.hidden = true;
+    if (this.garage.hidden) document.body.classList.remove("in-menu");
+  }
+
+  // ---- vehicle select page ----
+  showGarage(currentId) {
+    this.picked = currentId;
+    const strip = $("garage-cars");
+    strip.replaceChildren(
+      ...PLAYER_LINEUP.map((id) => {
+        const v = getVehicle(id);
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "gc-card";
+        b.dataset.vehicle = id;
+        b.setAttribute("role", "option");
+        b.innerHTML = `<img alt="" width="96" height="60" decoding="async"><small></small><strong></strong>`;
+        b.querySelector("img").src = thumb(id);
+        b.querySelector("small").textContent = VEHICLE_CLASS[id] || "";
+        b.querySelector("strong").textContent = v.name;
+        b.addEventListener("click", () => this.pickVehicle(id));
+        return b;
+      }),
+    );
+    this.pickVehicle(currentId);
+    this.garage.hidden = false;
+    document.body.classList.add("in-menu");
+    focus($("garage-ok"));
+  }
+  pickVehicle(id) {
+    this.picked = id;
+    const v = getVehicle(id), spec = vehicleSpecs(v);
+    for (const b of $("garage-cars").children) {
+      const on = b.dataset.vehicle === id;
+      b.classList.toggle("current", on);
+      b.setAttribute("aria-selected", String(on));
+    }
+    $("gp-img").src = thumb(id);
+    $("gp-class").textContent = VEHICLE_CLASS[id] || "";
+    $("gp-name").textContent = v.name;
+    $("gp-desc").textContent = spec.description;
+    $("gp-stats").replaceChildren(
+      ...spec.rows.map((r) => {
+        const row = document.createElement("div");
+        row.className = "gs-row";
+        row.dataset.key = r.key;
+        row.innerHTML = `<span class="gs-label"></span><span class="gs-bar">${"<b></b>".repeat(r.bar)}${"<u></u>".repeat(5 - r.bar)}</span><span class="gs-value"></span>`;
+        row.querySelector(".gs-label").textContent = r.label;
+        row.querySelector(".gs-value").textContent = r.value;
+        return row;
+      }),
+    );
+    $("gp-traits").replaceChildren(
+      ...spec.traits.map((t) => Object.assign(document.createElement("li"), { textContent: t })),
+    );
+  }
+  hideGarage() {
+    this.garage.hidden = true;
+    if (this.home.hidden) document.body.classList.remove("in-menu");
+  }
+
+  // ---- in-game options popup ----
+  showOptions(sound) {
+    this.setSound(sound);
+    this.confirm(false);
+    this.options.hidden = false;
+    focus($("opt-resume"));
+  }
+  hideOptions() {
+    this.confirm(false);
+    this.options.hidden = true;
+  }
+  setSound({ bgm, sfx }) {
+    for (const [kind, on] of [["bgm", bgm], ["sfx", sfx]]) {
+      const b = $(`opt-${kind}`);
+      b.setAttribute("aria-pressed", String(on));
+      b.querySelector("b").textContent = on ? "ON" : "OFF";
+    }
+  }
+  confirm(open) {
+    this.confirmBox.hidden = !open;
+    this.options.classList.toggle("confirming", open);
+    if (open) focus($("confirm-cancel"));
+  }
+
+  // ---- developer panel ----
+  toggleDev(open = this.dev.hidden) {
+    this.dev.hidden = !open;
+  }
+}
+
+// The main screen's mission entries: the catalog's missions (enabled), then
+// the maps that are announced but not built yet (shown, never selectable).
+export function homeMissions(order, maps = MAPS) {
+  const list = order.map((id, i) => ({ id, number: i + 1, enabled: true }));
+  for (const m of Object.values(maps))
+    if (!m.ready) list.push({ id: `map:${m.id}`, number: list.length + 1, enabled: false, title: m.name, tag: m.label });
+  return list;
+}

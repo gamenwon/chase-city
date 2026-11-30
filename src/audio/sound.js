@@ -71,7 +71,8 @@ export class SoundSystem {
   ) {
     this.factory = factory;
     this.context = null;
-    this.muted = false;
+    this.muted = false; // sound effects off (the options popup's SFX)
+    this.musicOff = false; // music off (BGM), independent of the effects
     this.running = false;
     this.available = true;
     this.voices = new Set();
@@ -115,14 +116,18 @@ export class SoundSystem {
   build() {
     const c = this.context;
     this.master = c.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.45;
+    this.master.gain.value = 0.45;
     this.compressor = c.createDynamicsCompressor();
     Object.assign(this.compressor.threshold, { value: -12 });
     this.compressor.knee.value = 0;
     this.compressor.ratio.value = 12;
     this.compressor.attack.value = 0.003;
     this.compressor.release.value = 0.2;
-    this.compressor.connect(this.master);
+    // Effects bus (SFX switch) and music bus (BGM switch) meet at the master.
+    this.sfxBus = c.createGain();
+    this.sfxBus.gain.value = this.muted ? 0 : 1;
+    this.compressor.connect(this.sfxBus);
+    this.sfxBus.connect(this.master);
     this.master.connect(c.destination);
     // Music bus: straight to the master (not squeezed by the effects'
     // compressor, which would pump it under every crash).
@@ -293,10 +298,16 @@ export class SoundSystem {
   parameter(param, value, time = 0.04) {
     param.setTargetAtTime(value, this.context.currentTime, time);
   }
+  // Sound effects on/off (the music is not touched).
   setMuted(value) {
     this.muted = value;
-    if (this.master) this.parameter(this.master.gain, value ? 0 : 0.45, 0.015);
+    if (this.sfxBus) this.parameter(this.sfxBus.gain, value ? 0 : 1, 0.015);
     if (value) this.stopVoices();
+  }
+  // Music on/off (the effects are not touched).
+  setMusic(on) {
+    this.musicOff = !on;
+    this.musicLevel(0.3);
   }
   // Fetch, decode and start the music loop once (after a user gesture).
   startMusic() {
@@ -338,12 +349,12 @@ export class SoundSystem {
   musicLevel(time = 0.6) {
     const m = this.music;
     if (!m.gain || !this.context) return;
-    this.parameter(m.gain.gain, this.running ? MUSIC.playing : MUSIC.idle, time);
+    this.parameter(m.gain.gain, this.musicOff ? 0 : this.running ? MUSIC.playing : MUSIC.idle, time);
   }
   // Briefly lower the music under a big sound.
   duck(depth = 0.45, hold = 0.25) {
     const m = this.music;
-    if (!m.gain || m.state !== "playing" || !this.running) return;
+    if (!m.gain || m.state !== "playing" || !this.running || this.musicOff) return;
     const g = m.gain.gain, now = this.context.currentTime;
     g.cancelScheduledValues(now);
     g.setValueAtTime(g.value, now);

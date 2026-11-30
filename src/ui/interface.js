@@ -1,5 +1,4 @@
 import { CONFIG } from "../game/config.js";
-import { MISSIONS } from "../game/missions.js";
 import { tallyRows } from "../game/tally.js";
 import { MAPS } from "../world/maps.js";
 export const formatTime = (t) =>
@@ -9,19 +8,10 @@ export const formatTime = (t) =>
     .toString()
     .padStart(2, "0")}`;
 const credits = (n) => `${Math.round(n).toLocaleString("ko-KR")} 코인`;
-const TYPE_TAGS = {
-  chase: "CHASE · 추격",
-  collect: "COLLECT · 수집",
-  carry: "CARRY · 운반",
-  stealth: "STEALTH · 잠입",
-  evade: "EVADE · 회피",
-};
-const limitText = (m) =>
-  m.timeLimit === null ? "없음" : `${m.timeLimit}초`;
 export class Interface {
   constructor() {
     this.overlay = document.querySelector("#overlay");
-    this.start = document.querySelector("#start");
+    this.start = document.querySelector("#restart"); // (the result screen's RETRY)
     this.best = 0;
     this.elements = Object.fromEntries(
       [
@@ -37,7 +27,6 @@ export class Interface {
         "eyebrow",
         "title",
         "message",
-        "mission-details",
         "result-details",
         "result-time",
         "result-destroyed",
@@ -49,8 +38,6 @@ export class Interface {
         "ad-note",
         "next-mission",
         "open-select",
-        "mission-select",
-        "mission-list",
         "chaos-result",
         "result-vehicle",
       ].map((id) => [id, document.getElementById(id)]),
@@ -265,90 +252,18 @@ export class Interface {
     this.elements.eyebrow.textContent = eyebrow;
     this.elements.title.textContent = title;
     this.elements.message.textContent = message;
-    this.elements["mission-details"].hidden = true;
     this.elements["result-details"].hidden = true;
     this.elements["ad-actions"].hidden = true;
     this.elements["next-mission"].hidden = true;
     this.elements["open-select"].hidden = true;
     this.elements["chaos-result"].hidden = true;
     this.elements["result-vehicle"].hidden = true;
-    document.getElementById("pause-exit").hidden = true;
-    // Settings (fullscreen, sound, PIP, materials, FPS): briefing and pause.
-    const settings = document.getElementById("settings");
-    if (settings) settings.hidden = true;
-    this.confirmExit(false);
     this.start.textContent = button;
     this.start.focus({ preventScroll: true });
   }
-  showMission(sim, { vehicle, number = 1 } = {}) {
-    const mission = sim.mission.definition;
-    this.show(
-      `MISSION ${String(number).padStart(2, "0")} · ${MAPS[mission.mapId].name}`,
-      mission.title,
-      mission.objective,
-      "START →",
-    );
-    this.elements["mission-details"].hidden = false;
-    this.elements["open-select"].hidden = false;
-    document.getElementById("settings").hidden = false;
-    document.querySelector("#mission-goal").textContent = mission.objective;
-    document.querySelector("#mission-limit").textContent = limitText(mission);
-    document.querySelector("#mission-reward").textContent =
-      mission.type === "chaos" ? "점수 · 코인(수집·파괴·타깃)" : `${mission.reward.amount} 코인`;
-    if (vehicle)
-      document.querySelector("#mission-vehicle").textContent = vehicle.name;
-  }
-  // Developer vehicle picker (briefing only): a card per car with its
-  // design ratings; onPick(id) is called with the chosen car.
-  showVehiclePicker(list, current, onPick) {
-    const box = document.querySelector("#vehicle-picker"), grid = document.querySelector("#vehicle-grid");
-    if (!box || !grid) return;
-    const labels = [["speed", "속도"], ["accel", "가속"], ["handling", "조향"], ["mass", "중량"], ["destroy", "파괴"], ["durability", "내구"]];
-    grid.innerHTML = "";
-    for (const v of list) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "vp-card" + (v.id === current ? " current" : "");
-      b.setAttribute("role", "option");
-      b.setAttribute("aria-selected", String(v.id === current));
-      const bars = labels
-        .map(([k, n]) => `<span class="vp-row"><small>${n}</small><i>${"<b></b>".repeat(v.ratings[k])}${"<u></u>".repeat(5 - v.ratings[k])}</i></span>`)
-        .join("");
-      // The car's picture (pre-rendered from its real model,
-      // scripts/thumbs.cjs), name, what it is good at, its ratings.
-      b.innerHTML = `<img src="${import.meta.env.BASE_URL}vehicles/${v.id}.webp" alt="" width="240" height="150" loading="lazy" decoding="async"><strong>${v.name}</strong><em>${v.role || ""}</em>${bars}`;
-      b.addEventListener("click", () => onPick(v.id));
-      grid.appendChild(b);
-    }
-    box.hidden = false;
-  }
-  hideVehiclePicker() {
-    const box = document.querySelector("#vehicle-picker");
-    if (box) box.hidden = true;
-  }
   hide() {
-    this.hideVehiclePicker();
     this.overlay.hidden = true;
     document.body.classList.add("playing");
-  }
-  showPause() {
-    this.show(
-      "TAKE A BREATHER",
-      "잠시 정차 중.",
-      "준비되면 다시 도시로 돌아가세요.",
-      "계속 달리기 →",
-    );
-    // Leave the run for the mission select (after a confirmation).
-    document.getElementById("pause-exit").hidden = false;
-    document.getElementById("settings").hidden = false;
-  }
-  // The "Return to Mission Select?" confirmation over the pause popup.
-  confirmExit(open) {
-    const box = document.getElementById("exit-confirm");
-    if (!box) return;
-    box.hidden = !open;
-    this.overlay.classList.toggle("confirming", open);
-    if (open) document.getElementById("exit-cancel").focus({ preventScroll: true });
   }
   // Result screen. `info`: { earned, hasNext, ads: { continue, double } }
   // where each ad state is "hidden", "disabled" or "ready".
@@ -468,48 +383,5 @@ export class Interface {
       e["ad-continue"].firstChild.textContent = "광고 미연동 · 이어하기 ";
     e["ad-actions"].hidden = cont === "hidden" && dbl === "hidden";
     e["ad-note"].textContent = note;
-  }
-  // Mission select list. `entries`: [{ id, number, record }] in display
-  // order; `onPick(id)` when one is chosen.
-  showSelect(entries, currentId, onPick) {
-    const list = this.elements["mission-list"];
-    list.replaceChildren(
-      ...entries.map(({ id, number, record }) => {
-        const m = MISSIONS[id];
-        const li = document.createElement("li");
-        const b = document.createElement("button");
-        b.className = "mission-card";
-        b.dataset.mission = id;
-        if (id === currentId) b.setAttribute("aria-current", "true");
-        const tag = document.createElement("span");
-        tag.className = "tag";
-        tag.textContent = `${String(number).padStart(2, "0")} · ${TYPE_TAGS[m.type] || m.type.toUpperCase()}`;
-        const title = document.createElement("strong");
-        title.textContent = m.title;
-        const reward = document.createElement("span");
-        reward.className = "reward";
-        reward.textContent = `+${m.reward.amount}`;
-        const meta = document.createElement("span");
-        meta.className = "meta";
-        meta.textContent = [
-          MAPS[m.mapId].name,
-          `제한 시간 ${limitText(m)}`,
-          record?.clears
-            ? `클리어 ${record.clears}회`
-            : record?.plays
-              ? `도전 ${record.plays}회`
-              : "처음 도전",
-        ].join(" · ");
-        b.append(tag, reward, title, meta);
-        b.addEventListener("click", () => onPick(id));
-        li.append(b);
-        return li;
-      }),
-    );
-    this.elements["mission-select"].hidden = false;
-    list.querySelector("[aria-current]")?.focus({ preventScroll: true });
-  }
-  hideSelect() {
-    this.elements["mission-select"].hidden = true;
   }
 }

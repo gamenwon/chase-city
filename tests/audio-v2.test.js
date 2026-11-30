@@ -52,7 +52,7 @@ test("gas-station explosions use the big explosion; car explosions the ordinary 
   assert.deepEqual(played, ["explosion", "bigExplosion"]);
 });
 
-test("music: loaded only after a user gesture, loops exactly, quieter when not playing, muted with everything", async () => {
+test("music: loaded only after a user gesture, loops exactly, quieter when not playing, BGM and SFX switched separately", async () => {
   const param = (v = 0) => ({
     value: v,
     setTargetAtTime(x) { this.value = x; },
@@ -103,8 +103,19 @@ test("music: loaded only after a user gesture, loops exactly, quieter when not p
     assert.ok(MUSIC.playing < 0.3);
     s.duck(0.6, 0.6);
     assert.ok(s.music.gain.gain.value <= MUSIC.playing); // dips, then recovers
+    // SFX off: the effects bus is silent, the music plays on.
     s.setMuted(true);
-    assert.equal(s.master.gain.value, 0); // music goes through the master
+    assert.equal(s.sfxBus.gain.value, 0);
+    assert.equal(s.music.gain.gain.value, MUSIC.playing);
+    // BGM off: the music is silent, whatever the effects do; back on, back up.
+    s.setMuted(false);
+    s.setMusic(false);
+    assert.equal(s.music.gain.gain.value, 0);
+    assert.equal(s.sfxBus.gain.value, 1);
+    s.duck(0.6, 0.6);
+    assert.equal(s.music.gain.gain.value, 0); // (no ducking back up while off)
+    s.setMusic(true);
+    assert.equal(s.music.gain.gain.value, MUSIC.playing);
     await s.unlock(); // a second gesture never loads or starts it twice
     assert.equal(fetched, 1);
     assert.equal(sources.filter((x) => x.loop).length, 1);
