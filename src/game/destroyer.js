@@ -19,12 +19,13 @@
 // a big explosion, a wreck left in the street, a coin reward (once), and
 // a new one later. At most one at a time. Every number is in DESTROYER.
 import { CONFIG, clamp, angleDelta } from "./config.js";
-import { hurt } from "./durability.js";
+import { hurt, pushHitFx } from "./durability.js";
 import { addWreck } from "./wrecks.js";
 import { spawnView, inspectSpawn } from "./spawning.js";
 import { updateJump } from "./jumps.js";
 import { chaosReward } from "./chaos.js";
 import { hitProps } from "./city.js";
+import { avoidPoint, watchStuck, recovering, avoidSpot, recoveredNow } from "./npcnav.js";
 
 export const DESTROYER = Object.freeze({
   max: 1,
@@ -170,7 +171,7 @@ function steerPoint(sim, d, goal) {
   d.direct = false;
   const node = nav.nearest(goal);
   if (!d.route?.length || now - d.routeAt > DESTROYER.replan || d.goalId !== node?.id || d.navRev !== nav.revision) {
-    const avoid = d.avoid && now < d.avoid.until ? d.avoid : null;
+    const avoid = avoidSpot(sim, d);
     d.route = nav.findPath(d, goal, undefined, avoid);
     d.routeAt = now;
     d.goalId = node?.id;
@@ -185,22 +186,6 @@ function steerPoint(sim, d, goal) {
   const back = nav.nearest(d, d, R);
   return back && dist(back, d) > 1 ? back : goal;
 }
-// Its own avoidance: when something solid is right ahead, the nearest
-// clear heading toward the target (or the target itself if clear).
-function avoidPoint(sim, d, t, speed) {
-  const nav = sim.navigation, R = DESTROYER.radius - 0.1;
-  const look = (a, k) => ({ x: d.x - Math.sin(a) * k, z: d.z - Math.cos(a) * k, level: d.level, op: d.op });
-  if (nav.clear(d, look(d.angle, Math.max(4, speed) * 0.4), R)) return null;
-  const toT = Math.atan2(-(t.x - d.x), -(t.z - d.z));
-  const side = angleDelta(toT, d.angle) >= 0 ? 1 : -1;
-  for (const off of [0.4, 0.8, 1.2, 1.6])
-    for (const sgn of [side, -side]) {
-      const q = look(d.angle + sgn * off, 4.5);
-      if (nav.clear(d, q, R)) return q;
-    }
-  return look(d.angle, 1);
-}
-
 export function updateDestroyer(sim, dt) {
   if (!sim.destroyerStats) resetDestroyer(sim);
   if (!destroyerEnabled(sim) || sim.result) return;
@@ -247,15 +232,11 @@ export function updateDestroyer(sim, dt) {
   // Driving.
   d.noRamp = !(p.level === 1 || d.route?.some((q) => q.level === 1));
   const pv = Math.hypot(p.vx || 0, p.vz || 0);
-  if (d.unstuck && now < d.unstuck.until) {
+  if (recovering(sim, d)) {
     // Stuck recovery: back off, the tail swinging toward the way round,
     // then plan again (round this spot).
-    drive(d, d.unstuck.tx, d.unstuck.tz, -7, D.accel, D.turnRate * 0.8, dt, true);
+    drive(d, d.recovery.tx, d.recovery.tz, -7, D.accel, D.turnRate * 0.8, dt, true);
   } else if (d.state === "chase" || d.state === "charge") {
-    if (d.unstuck) {
-      d.unstuck = null;
-      d.recoverCheck = { x: d.x, z: d.z, t: now };
-    }
     const close = dist(d, p);
     // Charging: it holds close (a little ahead of where the player goes),
     // matching its pace; chasing: full speed toward the intercept point.
@@ -265,7 +246,7 @@ export function updateDestroyer(sim, dt) {
     // Look ahead: something solid right in front (a corner it is cutting,
     // a crane foot, a wreck pile): ease off, steer for the nearest clear
     // heading toward its target, and plan again, rather than hit it.
-    const av = avoidPoint(sim, d, t, Math.hypot(d.vx, d.vz));
+    const av = avoidPoint(sim, d, t, D.radius, Math.hypot(d.vx, d.vz));
     if (av) {
       want = Math.min(want, 7);
       d.routeAt = -9;
@@ -287,7 +268,7 @@ export function updateDestroyer(sim, dt) {
     // Harmless for a moment: it slows and turns back along the road toward
     // the player (no charging), so the next round comes soon.
     let t = steerPoint(sim, d, interceptPoint(sim, d, 0.3));
-    t = avoidPoint(sim, d, t, Math.hypot(d.vx, d.vz)) || t;
+    t = avoidPoint(sim, d, t, D.radius, Math.hypot(d.vx, d.vz)) || t;
     drive(d, t.x, t.z, d.state === "stagger" ? 3 : 9, D.accel, D.turnRate * 0.8, dt);
     if (now - d.stateAt > (d.state === "stagger" ? 1 : D.recoverSeconds)) setState(sim, d, "chase");
   }
@@ -305,44 +286,21 @@ export function updateDestroyer(sim, dt) {
   // over): reverse a moment, the tail toward the open side, then plan a
   // route round the spot. Only after several failed tries, and only out of
   // sight, is it brought back in on a fresh road (never on screen).
-  const sp = Math.hypot(d.vx, d.vz);
-  const pushing = !d.unstuck && (d.state === "chase" || d.state === "charge") && dist(d, p) > 6;
-  if (wall) d.wallHits = (d.wallHits || []).filter((t) => now - t < 1.5).concat(now);
-  const grinding = (d.wallHits?.length || 0) >= 4;
-  d.slowFor = pushing && (sp < 2.2 || grinding) ? (d.slowFor || 0) + dt : 0;
-  if (d.slowFor > 0.6) {
-    d.slowFor = 0;
-    d.wallHits = [];
+  const pushing = (d.state === "chase" || d.state === "charge") && dist(d, p) > 6;
+  if (watchStuck(sim, d, { pushing, wall, radius: D.radius, dt })) {
     S.recoveries++;
-    d.tries = (d.tries || []).filter((t) => now - t < 10).concat(now);
-    // Back off toward the open side: straight back, back-left or
-    // back-right, whichever is clear (the tail swings that way).
-    const nav = sim.navigation;
-    let away = d.angle + Math.PI;
-    for (const off of [0, 0.5, -0.5, 1.0, -1.0]) {
-      const a = d.angle + Math.PI + off;
-      if (nav.clear(d, { x: d.x - Math.sin(a) * 4, z: d.z - Math.cos(a) * 4, level: d.level, op: d.op }, D.radius - 0.1)) { away = a; break; }
-    }
-    d.unstuck = { until: now + 0.75, tx: d.x - Math.sin(away) * 8, tz: d.z - Math.cos(away) * 8 };
     d.speed = Math.min(d.speed, 0);
-    d.avoid = { x: d.x, z: d.z, radius: 7, penalty: 60, until: now + 5 };
     d.routeAt = -9;
     const view = spawnView(sim.cameraRig?.camera);
-    if (d.tries.length >= 4 && (!view || dist(d, p) > 60 || inspectSpawn(view, d, 0, 6).outside)) {
+    if (d.recoveryTries.length >= 4 && (!view || dist(d, p) > 60 || inspectSpawn(view, d, 0, 6).outside)) {
       const s2 = spawnPoint(sim);
       if (s2) {
-        Object.assign(d, { x: s2.n.x, z: s2.n.z, vx: 0, vz: 0, speed: 0, route: s2.route, routeAt: now, state: "chase", charge: 0, unstuck: null, tries: [] });
+        Object.assign(d, { x: s2.n.x, z: s2.n.z, vx: 0, vz: 0, speed: 0, route: s2.route, routeAt: now, state: "chase", charge: 0, recovery: null, recoveryTries: [] });
         S.recalls++;
       }
     }
   }
-  // A recovery counts as done once it has got 6 m away within 3 s.
-  if (d.recoverCheck) {
-    if (dist(d, d.recoverCheck) > 6) {
-      S.recovered++;
-      d.recoverCheck = null;
-    } else if (now - d.recoverCheck.t > 3) d.recoverCheck = null;
-  }
+  if (recoveredNow(sim, d)) S.recovered++;
   void before;
   contactPlayer(sim, d);
   contactOthers(sim, d, dt);
@@ -388,8 +346,13 @@ function contactPlayer(sim, d) {
     S.hits++;
     S.damageToPlayer += hp;
     d.lastRamHp = hp;
-    sim.cameraKick = Math.max(sim.cameraKick || 0, 0.55);
-    sim.city?.events.push({ id: ++sim.city.eventId, type: "jump", action: "land", x: p.x, z: p.z, strength: 15, sound: "thud" });
+    if (hp > 0) {
+      // A heavy blow: thrown along the hit, a big crunch.
+      p.vx += nx * 7 / Math.max(0.8, pm);
+      p.vz += nz * 7 / Math.max(0.8, pm);
+      sim.city?.events.push({ id: ++sim.city.eventId, type: "jump", action: "land", x: p.x, z: p.z, strength: 15, sound: "thud" });
+      sim.city?.events.push({ id: ++sim.city.eventId, type: "impact", x: p.x, z: p.z, strength: 15, sound: "collision" });
+    }
   } else if (truckHit > 6 && d.state !== "recover") {
     const hp = hurt(sim, "destroyer", DESTROYER.touchDamage, `destroyer:${d.id}:touch`);
     S.damageToPlayer += hp;
@@ -410,6 +373,7 @@ function contactPlayer(sim, d) {
     S.damageTaken += dmg;
     d.lastHitAt = now;
     d.lastHitDamage = dmg;
+    pushHitFx(sim, { kind: "destroyer", hp: dmg, x: (p.x + d.x) / 2, z: (p.z + d.z) / 2 });
     if (dmg >= DESTROYER.interruptHit && (d.state === "charge" || d.state === "attack")) {
       d.charge = 0;
       S.interrupts++;
@@ -521,4 +485,21 @@ export function placeDestroyer(sim, x, z, angle = 0) {
   };
   sim.destroyerDueAt = null;
   return sim.destroyer;
+}
+
+// Future missions (planning hook, not used yet): a mission could send the
+// DESTROYER in as a penalty, e.g. when its deadline passes with deliveries
+// still to make. The mission stays active; the truck simply joins the
+// city (outside CITY CHAOS too) and beating it stays optional:
+//   summonDestroyer(sim, { reason: "timeout", in: 3 })
+// brings one in `in` s (out of sight, by the usual spawn rules), unless one
+// is already about. Nothing here changes any mission's own timeout rules.
+export function summonDestroyer(sim, { reason = "mission", in: delay = 0 } = {}) {
+  if (!sim.destroyerStats) resetDestroyer(sim);
+  sim.destroyerOption = true;
+  sim.destroyerReason = reason;
+  const d = sim.destroyer;
+  if (d && d.state !== "wrecked") return d;
+  sim.destroyerDueAt = sim.elapsed + delay;
+  return null;
 }

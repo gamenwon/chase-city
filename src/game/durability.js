@@ -49,6 +49,8 @@ export function resetDurability(sim) {
   sim.damageLog = []; // { t, base } within the window
   sim.damageKeys = new Map(); // source -> last time
   sim.damageStats = { taken: 0, byKind: {}, blocked: 0, repairs: 0, repaired: 0 };
+  sim.hitFx = []; // hit feedback for the renderer (render/hitfx.js)
+  sim.hitFxId = 0;
 }
 
 // Hurt the player: kind (see above), base HP for a 100 HP car, key: the
@@ -85,6 +87,9 @@ export function hurt(sim, kind, base, key = null, cap = DAMAGE.windowCap) {
   sim.lastHitAt = now;
   sim.damageStats.taken += hp;
   sim.damageStats.byKind[kind] = (sim.damageStats.byKind[kind] || 0) + hp;
+  // Feedback only for damage actually taken (after resistance): a red
+  // flash and the HP lost; a DESTROYER ram is the big version.
+  if (hp > 0.05) pushHitFx(sim, { kind: "player", hp, special: kind === "destroyer" && base >= 10, x: sim.player.x, z: sim.player.z });
   return hp;
 }
 // Impact-based categories: below the threshold nothing happens.
@@ -100,6 +105,13 @@ export function hurtPolice(sim, closing, ownHit, key, scale = 1) {
   let base = ownHit >= 20 ? 5 + Math.min(3, (ownHit - 20) / 5) : DAMAGE.base.police(closing);
   if (ownHit < closing * 0.5) base *= DAMAGE.received;
   return hurt(sim, "police", base * scale, key);
+}
+// Hit feedback queue (render/hitfx.js reads it): player damage, the
+// player's own hits on the DESTROYER, the coin carrier, police cars.
+export function pushHitFx(sim, fx) {
+  if (!sim.hitFx) (sim.hitFx = []), (sim.hitFxId = 0);
+  sim.hitFx.push({ ...fx, id: ++sim.hitFxId, t: sim.elapsed });
+  if (sim.hitFx.length > 24) sim.hitFx.shift();
 }
 export function heal(sim, share) {
   const before = sim.hp;

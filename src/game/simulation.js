@@ -1,4 +1,4 @@
-import { resetDurability, hurt, hurtImpact, hurtPolice } from "./durability.js";
+import { resetDurability, hurt, hurtImpact, hurtPolice, pushHitFx } from "./durability.js";
 import { ChaseCamera } from "../render/camera.js";
 import { CONFIG, clamp, angleDelta } from "./config.js";
 import { RoadNavigation, distance } from "./navigation.js";
@@ -390,6 +390,8 @@ export class Simulation {
     // (The DESTROYER, a heavy ram truck, ploughs through barricades and
     // shoves wrecks aside: destroyer.js.)
     if (body.isDestroyer && (b.kind === "barricade" || b.kind === "wreck")) return true;
+    // (The coin carrier / target is not who a roadblock is for: through.)
+    if (body.isTarget && b.kind === "barricade") return true;
     // (A mini passage between two buildings: only the mini fits.)
     if (b.kind === "minigap") return body === this.player && !!this.vehicle?.stats.slipsBarricade;
     if (b.kind !== "barricade" || body !== this.player) return false;
@@ -924,6 +926,7 @@ export class Simulation {
         if (ownHit > 8 && closing > 8 && (car.impact || 1) > 1 && c.mode !== "contain" && this.elapsed - (c.playerHitAt ?? -9) > 0.4) {
           c.playerHitAt = this.elapsed;
           c.health -= ((Math.min(closing, ownHit) - 8) * 2.6 * Math.max(0, (car.impact || 1) - 1)) / cm;
+          pushHitFx(this, { kind: "police", x: (p.x + c.x) / 2, z: (p.z + c.z) / 2 });
           if (c.health <= 0) c.lastDamageCause = "rammed";
         }
         // Only a real hit hurts: a car pressed nose-first against a parked
