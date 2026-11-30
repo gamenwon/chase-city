@@ -708,34 +708,182 @@ export function monsterTruck() {
   bake(g);
   return scaled(g);
 }
-// Armored truck (player): gray armour, van-tall windshield over a very
-// short nose, riveted angular plates, a heavy bumper, roof lamps; no
-// police markings (a yellow hazard band instead).
+// Armored truck (player): a compact tracked box after the reference
+// design: a tall matte-black cabin, short and wide, on continuous tracks
+// (road wheels and toothed sprockets that spin), a big sloped windshield
+// behind a mesh grille and a tubular cage, meshed side windows, a ribbed
+// roof, a heavy bumper with a tow hitch, four round headlamps (two big
+// white, two small amber), bold yellow "05", stripes and a plate. No
+// weapons. Clearly not the bulldozer (yellow) or the DESTROYER (red).
+function armorGraphic() {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 256;
+  const g = c.getContext("2d");
+  const Y = "#f5c01a";
+  g.fillStyle = Y;
+  g.font = '900 170px "Arial Black", Impact, sans-serif';
+  g.textBaseline = "middle";
+  g.fillText("05", 250, 104);
+  for (let i = 0; i < 4; i++) g.fillRect(40, 70 + i * 34, 150, 20);
+  g.strokeStyle = Y;
+  g.lineWidth = 6;
+  g.strokeRect(232, 190, 268, 46);
+  g.font = '900 25px "Arial Black", Impact, sans-serif';
+  g.textAlign = "center";
+  g.fillText("WORLD CLASS TANK", 366, 214, 250);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.85), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+}
+function rod(p, a, b, r, color) {
+  const len = a.distanceTo(b);
+  const m = add(p, ni(new THREE.CylinderGeometry(r, r, len, 6)), color, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  m.quaternion.setFromUnitVectors(v3(0, 1, 0), b.clone().sub(a).normalize());
+  return m;
+}
 export function armoredTruck() {
-  const GY = 0x8f969f, PL = 0x7c838d, D = 0x2b2a30;
-  const s = shell({ body: GY, cabin: GY, roof: PL, W: 2.14, L: 3.35, clear: 0.42, belt: 1.32, hood: 0.36, tail: 0.04, cabH: 1.66, lean: 0.34, backLean: 0.02, taper: 0.88, noseDrop: 0.06, r: 0.5, wheelW: 0.48, rim: 0x55535c });
-  faceKit(s, { bumper: D, grille: 0x6a717b, lampW: 0.34, lampH: 0.22, bumperH: 0.42 });
-  const { g, o, faces, inside, zf, cf, cb, top } = s;
-  for (const sx of [-1, 1]) box(g, 0.14, 0.62, 0.14, D, sx * 0.6, o.clear - 0.1, zf - 0.22);
-  box(g, 1.3, 0.12, 0.14, D, 0, o.clear + 0.44, zf - 0.22);
-  for (const side of ["left", "right"]) {
-    const q = faces[side];
-    panel(g, subQuad(q, 0.03, 0.97, 0.0, 0.07), 0.05, PL, inside);
-    for (let i = 0; i < 6; i++) for (const v of [0.03, 0.95]) panel(g, subQuad(q, 0.08 + i * 0.165, 0.11 + i * 0.165, v, v + 0.03), 0.08, 0xb8bec6, inside);
-  }
+  const BLK = 0x1b1b1f, CH = 0x2c2c32, MESH = 0x55535c, RUB = 0x151418, YEL = 0xf5c01a;
+  const g = new THREE.Group();
+  const W = 2.4, L = 3.2, TW = 0.46, TH = 0.86, tx = W / 2 - TW / 2 - 0.03;
+  const zf = -L / 2, zb = L / 2;
+  // Tracks: a rounded belt each side, five road wheels, sprockets, top rollers.
+  const shape = new THREE.Shape();
+  const R0 = TH / 2, l = L / 2 - R0;
+  shape.moveTo(-l, 0.04);
+  shape.lineTo(l, 0.04);
+  shape.absarc(l, R0, R0 - 0.04, -Math.PI / 2, Math.PI / 2, false);
+  shape.lineTo(-l, TH - 0.04);
+  shape.absarc(-l, R0, R0 - 0.04, Math.PI / 2, (3 * Math.PI) / 2, false);
+  const wheels = [];
   for (const sx of [-1, 1]) {
-    for (let i = 0; i < 5; i++) box(g, 0.05, 0.05, 0.05, 0xb8bec6, sx * (o.W / 2 + 0.02), o.clear + 0.68, zf + 0.35 + i * 0.6);
-    box(g, 0.05, 0.5, o.L - 0.5, PL, sx * (o.W / 2 + 0.02), o.clear + 0.1, 0.1);
-    // A yellow hazard band (no police markings on the player's truck).
-    for (let i = 0; i < 6; i++) box(g, 0.03, 0.14, 0.18, i % 2 ? D : 0xf5c01a, sx * (o.W / 2 + 0.04), o.belt - 0.3, cb - 1.2 + i * 0.18);
+    const belt = new THREE.ExtrudeGeometry(shape, { depth: TW, bevelEnabled: false, curveSegments: 8 });
+    belt.rotateY(Math.PI / 2);
+    belt.translate(sx * tx - TW / 2, 0, 0);
+    add(g, ni(belt), RUB, 0, 0, 0);
+    // Tread lugs along the top and the ground run.
+    for (let i = 0; i < 9; i++) {
+      const z = -l + (i * 2 * l) / 8;
+      box(g, TW + 0.04, 0.05, 0.1, 0x26252b, sx * tx, TH - 0.04, z);
+      box(g, TW + 0.04, 0.05, 0.1, 0x26252b, sx * tx, 0.0, z);
+    }
+    // Spinning wheels (each nested at z = 0 so the renderer never steers them).
+    const spin = (z, r, teeth) => {
+      const holder = new THREE.Group();
+      holder.position.set(0, 0, z);
+      g.add(holder);
+      const w = new THREE.Group();
+      w.position.set(sx * (tx + TW / 2 + 0.01), R0, 0);
+      holder.add(w);
+      const c1 = add(w, ni(new THREE.CylinderGeometry(r, r, 0.08, 12)), CH, 0, 0, 0);
+      c1.rotation.z = Math.PI / 2;
+      const hub = add(w, ni(new THREE.CylinderGeometry(r * 0.38, r * 0.38, 0.12, 8)), 0x6a6a72, sx * 0.03, 0, 0);
+      hub.rotation.z = Math.PI / 2;
+      for (let k = 0; k < (teeth ? 8 : 3); k++) {
+        const a = (k / (teeth ? 8 : 3)) * Math.PI * 2;
+        box(w, 0.1, teeth ? 0.12 : 0.06, teeth ? 0.1 : r * 1.4, 0x3a3a42, sx * 0.02, teeth ? r - 0.04 : -0.03, 0).rotation.x = a;
+      }
+      wheels.push(w);
+    };
+    spin(-l, R0 - 0.15, true);
+    spin(l, R0 - 0.15, true);
+    for (let i = 1; i <= 3; i++) spin(-l + (i * 2 * l) / 4, 0.3, false);
   }
-  // Roof: hatch and four lamps.
-  box(g, 0.8, 0.14, 0.7, D, 0, top + 0.1, cb - 0.6);
-  box(g, 1.4, 0.08, 0.16, D, 0, top + 0.1, cf + o.lean + 0.18);
-  for (const x of [-0.48, -0.16, 0.16, 0.48]) {
-    const m = add(g, ni(new THREE.CylinderGeometry(0.13, 0.13, 0.12, 10)), 0xffe58a, x, top + 0.3, cf + o.lean + 0.14, LAMP);
-    m.rotation.x = Math.PI / 2;
+  g.userData.wheels = wheels;
+  // Hull between the tracks.
+  // The hull is as wide as the tracks: they tuck in under it, only their
+  // lower half showing (no wheel sticks out of the body).
+  const hy = 0.56, top = 1.32;
+  const hz0 = zf + 0.24, hz1 = zb - 0.04;
+  box(g, W, top - hy, hz1 - hz0, BLK, 0, hy, (hz0 + hz1) / 2);
+  box(g, W + 0.04, 0.06, hz1 - hz0 + 0.02, CH, 0, top - 0.03, (hz0 + hz1) / 2); // the step to the cabin
+  // Cabin: tall box, the front leaning back into a big sloped windshield.
+  const cy0 = top, cy1 = 3.15, cf0 = zf + 0.3, cf1 = zf + 1.12, cb = zb - 0.12, w0 = W - 0.14;
+  hexa(g, [v3(-w0 / 2, cy0, cf0), v3(w0 / 2, cy0, cf0), v3(w0 / 2, cy0, cb), v3(-w0 / 2, cy0, cb), v3(-w0 / 2, cy1, cf1), v3(w0 / 2, cy1, cf1), v3(w0 / 2, cy1, cb), v3(-w0 / 2, cy1, cb)], BLK);
+  const inside = v3(0, (cy0 + cy1) / 2, (cf1 + cb) / 2);
+  const front = [v3(-w0 / 2, cy0, cf0), v3(w0 / 2, cy0, cf0), v3(w0 / 2, cy1, cf1), v3(-w0 / 2, cy1, cf1)];
+  const left = [v3(-w0 / 2, cy0, cb), v3(-w0 / 2, cy0, cf0), v3(-w0 / 2, cy1, cf1), v3(-w0 / 2, cy1, cb)];
+  const right = [v3(w0 / 2, cy0, cf0), v3(w0 / 2, cy0, cb), v3(w0 / 2, cy1, cb), v3(w0 / 2, cy1, cf1)];
+  // Windshield and its mesh grille.
+  glass(g, subQuad(front, 0.07, 0.93, 0.1, 0.93), inside);
+  for (let i = 0; i <= 10; i++) panel(g, subQuad(front, 0.07 + i * 0.086 - 0.006, 0.07 + i * 0.086 + 0.006, 0.1, 0.93), 0.06, MESH, inside);
+  for (let j = 0; j <= 9; j++) panel(g, subQuad(front, 0.07, 0.93, 0.1 + j * 0.0922 - 0.007, 0.1 + j * 0.0922 + 0.007), 0.065, MESH, inside);
+  // Side windows (the door and one behind it), meshed.
+  for (const [q, u0, u1] of [[left, 0.52, 0.86], [left, 0.1, 0.4], [right, 0.14, 0.48], [right, 0.6, 0.9]]) {
+    glass(g, subQuad(q, u0, u1, 0.5, 0.92), inside);
+    for (let i = 0; i <= 5; i++) panel(g, subQuad(q, u0 + (i * (u1 - u0)) / 5 - 0.005, u0 + (i * (u1 - u0)) / 5 + 0.005, 0.5, 0.92), 0.05, MESH, inside);
+    for (let j = 0; j <= 6; j++) panel(g, subQuad(q, u0, u1, 0.5 + j * 0.07 - 0.007, 0.5 + j * 0.07 + 0.007), 0.055, MESH, inside);
   }
+  // Door seams and a handle.
+  for (const sx of [-1, 1]) {
+    box(g, 0.02, 1.35, 0.03, 0x111114, sx * (w0 / 2 + 0.005), cy0 + 0.05, cf1 + 0.55);
+    box(g, 0.04, 0.05, 0.22, MESH, sx * (w0 / 2 + 0.02), cy0 + 0.75, cf1 + 0.75);
+  }
+  // Ribbed roof.
+  box(g, w0 + 0.04, 0.08, cb - cf1 + 0.06, CH, 0, cy1, (cf1 + cb) / 2);
+  for (let i = 0; i < 7; i++) box(g, 0.05, 0.06, cb - cf1 - 0.1, 0x3a3a42, -w0 / 2 + 0.25 + i * ((w0 - 0.5) / 6), cy1 + 0.08, (cf1 + cb) / 2);
+  // Front face below the windshield: lamps, plate, bumper, cage.
+  const ff = zf + 0.26;
+  box(g, W - 0.04, top - hy, 0.06, CH, 0, hy, ff - 0.03);
+  for (const sx of [-1, 1]) {
+    const bez = add(g, ni(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 16)), 0x8a8a92, sx * 0.66, hy + 0.3, ff - 0.06, { metalness: 0.6, roughness: 0.35 });
+    bez.rotation.x = Math.PI / 2;
+    const big = add(g, ni(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 16)), 0xfffbe8, sx * 0.66, hy + 0.3, ff - 0.12, { emissive: 0xfff2c0, emissiveIntensity: 1.3 });
+    big.rotation.x = Math.PI / 2;
+    const bez2 = add(g, ni(new THREE.CylinderGeometry(0.14, 0.14, 0.1, 14)), 0x8a8a92, sx * 0.66, hy + 0.6, ff - 0.06, { metalness: 0.6, roughness: 0.35 });
+    bez2.rotation.x = Math.PI / 2;
+    const small = add(g, ni(new THREE.CylinderGeometry(0.105, 0.105, 0.08, 14)), 0xffc23a, sx * 0.66, hy + 0.6, ff - 0.12, { emissive: 0xffa820, emissiveIntensity: 1.1 });
+    small.rotation.x = Math.PI / 2;
+  }
+  box(g, 0.32, 0.1, 0.04, YEL, 0, hy + 0.58, ff - 0.08); // yellow front tab
+  g.userData.lamps = { head: [0.66, hy + 0.3, ff - 0.16], tail: [0.8, hy + 0.42, zb + 0.03] };
+  // Heavy bumper, tow hitch, front plate "05".
+  box(g, W - 0.1, 0.36, 0.34, CH, 0, 0.24, zf - 0.05);
+  box(g, W - 0.08, 0.06, 0.36, 0x3a3a42, 0, 0.58, zf - 0.05);
+  const hitch = add(g, ni(new THREE.CylinderGeometry(0.09, 0.09, 0.28, 10)), 0x3a3a42, 0, 0.38, zf - 0.28);
+  hitch.rotation.x = Math.PI / 2;
+  const plate = decal("05", "#1b1b1f", "#f5c01a", 0.3, 0.22);
+  plate.position.set(W / 2 - 0.4, 0.42, zf - 0.225);
+  plate.rotation.y = Math.PI;
+  g.add(plate);
+  // Tubular cage: posts from the bumper up the windshield's sides, a top bar,
+  // a push bar across the lamps.
+  for (const sx of [-1, 1]) {
+    const x = sx * (W / 2 - 0.02);
+    rod(g, v3(x, 0.62, zf - 0.02), v3(x, cy0 + 0.05, cf0 - 0.18), 0.045, MESH);
+    rod(g, v3(x, cy0 + 0.05, cf0 - 0.18), v3(x, cy1 - 0.05, cf1 - 0.16), 0.045, MESH);
+  }
+  rod(g, v3(-W / 2 + 0.02, cy1 - 0.05, cf1 - 0.16), v3(W / 2 - 0.02, cy1 - 0.05, cf1 - 0.16), 0.045, MESH);
+  rod(g, v3(-W / 2 + 0.02, cy0 + 0.05, cf0 - 0.18), v3(W / 2 - 0.02, cy0 + 0.05, cf0 - 0.18), 0.04, MESH);
+  rod(g, v3(-W / 2 + 0.1, hy + 0.46, zf + 0.06), v3(W / 2 - 0.1, hy + 0.46, zf + 0.06), 0.04, MESH);
+  // Mirrors.
+  for (const sx of [-1, 1]) box(g, 0.1, 0.32, 0.22, 0x111114, sx * (w0 / 2 + 0.12), cy0 + 0.55, cf0 + 0.35);
+  // Yellow graphics: the big side "05", stripes and plate, a lower stripe.
+  const gr = armorGraphic();
+  gr.scale.setScalar(0.92);
+  sideDecal(g, gr, w0 / 2 + 0.03, cy0 + 0.42, (cf1 + cb) / 2 + 0.15);
+  for (const sx of [-1, 1]) box(g, 0.02, 0.07, L - 0.7, YEL, sx * (W / 2 + 0.005), hy + 0.5, 0.25);
+  // Rear: twin doors (meshed windows, handles), a ladder, yellow chevrons,
+  // tail lamps, a rear "05".
+  const back = [v3(w0 / 2, cy0, cb), v3(-w0 / 2, cy0, cb), v3(-w0 / 2, cy1, cb), v3(w0 / 2, cy1, cb)];
+  for (const [u0, u1] of [[0.07, 0.48], [0.52, 0.93]]) {
+    panel(g, subQuad(back, u0, u1, 0.06, 0.94), 0.04, CH, inside);
+    glass(g, subQuad(back, u0 + 0.08, u1 - 0.08, 0.58, 0.86), inside);
+    for (let i = 0; i <= 4; i++) panel(g, subQuad(back, u0 + 0.08 + (i * (u1 - u0 - 0.16)) / 4 - 0.005, u0 + 0.08 + (i * (u1 - u0 - 0.16)) / 4 + 0.005, 0.58, 0.86), 0.07, MESH, inside);
+    for (let j = 0; j <= 3; j++) panel(g, subQuad(back, u0 + 0.08, u1 - 0.08, 0.58 + j * 0.093 - 0.008, 0.58 + j * 0.093 + 0.008), 0.075, MESH, inside);
+  }
+  for (const sx of [-1, 1]) box(g, 0.05, 0.05, 0.12, MESH, sx * 0.12, cy0 + 0.7, cb + 0.08);
+  for (const x of [-0.82, -0.58]) rod(g, v3(x, hy + 0.85, zb + 0.06), v3(x, cy1 + 0.05, zb + 0.06), 0.03, MESH);
+  for (let i = 0; i < 6; i++) rod(g, v3(-0.82, hy + 1.0 + i * 0.3, zb + 0.06), v3(-0.58, hy + 1.0 + i * 0.3, zb + 0.06), 0.022, MESH);
+  box(g, W - 0.1, 0.1, 0.05, YEL, 0, hy + 0.12, zb - 0.04);
+  for (const sx of [-1, 1]) {
+    box(g, 0.3, 0.2, 0.06, 0x2a0a0c, sx * 0.78, hy + 0.4, zb - 0.05);
+    box(g, 0.24, 0.15, 0.06, 0xd8202c, sx * 0.78, hy + 0.425, zb - 0.03, TAIL);
+    box(g, 0.24, 0.08, 0.06, 0xffb02a, sx * 0.78, hy + 0.28, zb - 0.03, { emissive: 0xff9a20, emissiveIntensity: 0.5 });
+  }
+  const rplate = decal("05", "#1b1b1f", "#f5c01a", 0.42, 0.3);
+  rplate.position.set(0.25, hy + 0.45, zb + 0.0);
+  g.add(rplate);
   bake(g);
   return scaled(g);
 }

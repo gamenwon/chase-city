@@ -160,7 +160,8 @@ export const VEHICLES = Object.freeze({
   armored: build("armored", "장갑 트럭", "높은 중량과 충돌 안정성. 충돌해도 속도를 지키고 검문 차단을 밀어낸다.", { speed: 3, accel: 2, steer: 2, mass: 5, destroy: 4 , durability: 5}, {
     maxHp: 220,
     resist: {},
-    stats: { retain: 0.7, knockResist: 0.9, impact: 2.2, env: 1.8, grip: 10, roll: 0.02, engine: { pitch: 0.65, gain: 1.15 } },
+    // (The tracked box: 2.1 m wide, 2.75 m long; a slightly wider circle.)
+    stats: { radius: 1.2, retain: 0.7, knockResist: 0.9, impact: 2.2, env: 1.8, grip: 10, roll: 0.02, engine: { pitch: 0.65, gain: 1.15 } },
   }),
   // V2.0 data-only sample (not in the collection).
   boxy: Object.freeze({
