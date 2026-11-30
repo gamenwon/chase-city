@@ -809,10 +809,12 @@ export function armoredTruck() {
   for (let i = 0; i <= 10; i++) panel(g, subQuad(front, 0.07 + i * 0.086 - 0.006, 0.07 + i * 0.086 + 0.006, 0.1, 0.93), 0.06, MESH, inside);
   for (let j = 0; j <= 9; j++) panel(g, subQuad(front, 0.07, 0.93, 0.1 + j * 0.0922 - 0.007, 0.1 + j * 0.0922 + 0.007), 0.065, MESH, inside);
   // Side windows (the door and one behind it), meshed.
-  for (const [q, u0, u1] of [[left, 0.52, 0.86], [left, 0.1, 0.4], [right, 0.14, 0.48], [right, 0.6, 0.9]]) {
-    glass(g, subQuad(q, u0, u1, 0.5, 0.92), inside);
-    for (let i = 0; i <= 5; i++) panel(g, subQuad(q, u0 + (i * (u1 - u0)) / 5 - 0.005, u0 + (i * (u1 - u0)) / 5 + 0.005, 0.5, 0.92), 0.05, MESH, inside);
-    for (let j = 0; j <= 6; j++) panel(g, subQuad(q, u0, u1, 0.5 + j * 0.07 - 0.007, 0.5 + j * 0.07 + 0.007), 0.055, MESH, inside);
+  // (Big cartoon windows: from the middle of the cabin almost to the roof.)
+  const V0 = 0.4, V1 = 0.95;
+  for (const [q, u0, u1] of [[left, 0.53, 0.92], [left, 0.05, 0.47], [right, 0.08, 0.47], [right, 0.53, 0.95]]) {
+    glass(g, subQuad(q, u0, u1, V0, V1), inside);
+    for (let i = 0; i <= 6; i++) panel(g, subQuad(q, u0 + (i * (u1 - u0)) / 6 - 0.005, u0 + (i * (u1 - u0)) / 6 + 0.005, V0, V1), 0.05, MESH, inside);
+    for (let j = 0; j <= 8; j++) panel(g, subQuad(q, u0, u1, V0 + (j * (V1 - V0)) / 8 - 0.006, V0 + (j * (V1 - V0)) / 8 + 0.006), 0.055, MESH, inside);
   }
   // Door seams and a handle.
   for (const sx of [-1, 1]) {
@@ -860,17 +862,17 @@ export function armoredTruck() {
   for (const sx of [-1, 1]) box(g, 0.1, 0.32, 0.22, 0x111114, sx * (w0 / 2 + 0.12), cy0 + 0.55, cf0 + 0.35);
   // Yellow graphics: the big side "05", stripes and plate, a lower stripe.
   const gr = armorGraphic();
-  gr.scale.setScalar(0.92);
-  sideDecal(g, gr, w0 / 2 + 0.03, cy0 + 0.42, (cf1 + cb) / 2 + 0.15);
+  gr.scale.setScalar(0.84);
+  sideDecal(g, gr, w0 / 2 + 0.03, cy0 + 0.36, (cf1 + cb) / 2 + 0.15);
   for (const sx of [-1, 1]) box(g, 0.02, 0.07, L - 0.7, YEL, sx * (W / 2 + 0.005), hy + 0.5, 0.25);
   // Rear: twin doors (meshed windows, handles), a ladder, yellow chevrons,
   // tail lamps, a rear "05".
   const back = [v3(w0 / 2, cy0, cb), v3(-w0 / 2, cy0, cb), v3(-w0 / 2, cy1, cb), v3(w0 / 2, cy1, cb)];
   for (const [u0, u1] of [[0.07, 0.48], [0.52, 0.93]]) {
     panel(g, subQuad(back, u0, u1, 0.06, 0.94), 0.04, CH, inside);
-    glass(g, subQuad(back, u0 + 0.08, u1 - 0.08, 0.58, 0.86), inside);
-    for (let i = 0; i <= 4; i++) panel(g, subQuad(back, u0 + 0.08 + (i * (u1 - u0 - 0.16)) / 4 - 0.005, u0 + 0.08 + (i * (u1 - u0 - 0.16)) / 4 + 0.005, 0.58, 0.86), 0.07, MESH, inside);
-    for (let j = 0; j <= 3; j++) panel(g, subQuad(back, u0 + 0.08, u1 - 0.08, 0.58 + j * 0.093 - 0.008, 0.58 + j * 0.093 + 0.008), 0.075, MESH, inside);
+    glass(g, subQuad(back, u0 + 0.05, u1 - 0.05, 0.44, 0.93), inside);
+    for (let i = 0; i <= 5; i++) panel(g, subQuad(back, u0 + 0.05 + (i * (u1 - u0 - 0.1)) / 5 - 0.005, u0 + 0.05 + (i * (u1 - u0 - 0.1)) / 5 + 0.005, 0.44, 0.93), 0.07, MESH, inside);
+    for (let j = 0; j <= 6; j++) panel(g, subQuad(back, u0 + 0.05, u1 - 0.05, 0.44 + (j * 0.49) / 6 - 0.007, 0.44 + (j * 0.49) / 6 + 0.007), 0.075, MESH, inside);
   }
   for (const sx of [-1, 1]) box(g, 0.05, 0.05, 0.12, MESH, sx * 0.12, cy0 + 0.7, cb + 0.08);
   for (const x of [-0.82, -0.58]) rod(g, v3(x, hy + 0.85, zb + 0.06), v3(x, cy1 + 0.05, zb + 0.06), 0.03, MESH);
