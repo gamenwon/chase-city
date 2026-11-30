@@ -217,6 +217,7 @@ export function spillCoins(sim, x, z, n = SPILL.count) {
   let made = 0;
   const base = Math.random() * Math.PI * 2;
   for (let i = 0; i < n; i++) {
+    const before = made;
     for (let k = 0; k < 6; k++) {
       const a = base + (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.5 + k * 0.37;
       const r = SPILL.r0 + Math.random() * (SPILL.r1 - SPILL.r0) - k * 0.3;
@@ -226,6 +227,12 @@ export function spillCoins(sim, x, z, n = SPILL.count) {
       sim.coins.push({ id: sim.coins.length, x: cx, z: cz, y: ground + 1.9, kind: "spill", value: SPILL.value, size: SPILL.size, taken: false, born: sim.elapsed, fromX: x, fromZ: z });
       made++;
       break;
+    }
+    // (No open ground round it, a tight spot: the coin drops where the van
+    // is, on its road: a valid hit always pays.)
+    if (made === before) {
+      sim.coins.push({ id: sim.coins.length, x, z, y: groundHeight(sim.layout?.mounds || [], x, z) + 1.9, kind: "spill", value: SPILL.value, size: SPILL.size, taken: false, born: sim.elapsed, fromX: x, fromZ: z });
+      made++;
     }
   }
   // Keep the spilled coins lying about bounded.

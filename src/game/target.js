@@ -17,6 +17,8 @@ import { policeContact } from "./police.js";
 import { addWreck } from "./wrecks.js";
 import { makePath, pointAt, project } from "./citygraph.js";
 import { spillCoins, SPILL } from "./coins.js";
+import { avoidPoint, watchStuck, recovering, recoveredNow } from "./npcnav.js";
+import { pushHitFx } from "./durability.js";
 
 export const TARGET = Object.freeze({
   health: 100,
@@ -31,6 +33,14 @@ export const TARGET = Object.freeze({
   hitCooldown: 0.6, // one shove is one hit
   surge: 3, // m/s extra for a moment after a hit (it tries to break away)
   surgeTime: 1.8,
+  // CITY CHAOS coin carrier: hit and escape.
+  escapeBoost: 1.5, // x cruise speed right after a valid hit
+  escapeTime: 1.75, // s of that boost
+  carrierHits: 5, // reference-strength hits (a coupe ramming at ~14 m/s) to wreck it
+  validHit: 5, // m/s closing speed a hit needs to count
+  rearm: 6, // m apart (or rearmTime s) before the next hit can count
+  rearmTime: 2.5,
+  wreckCoins: 2, // big coins thrown out when it is finally wrecked (plus the CITY CHAOS reward)
   memory: 10, // junctions remembered to avoid loops
   winDelay: 1.6, // s from the takedown to the result screen
 });
@@ -159,6 +169,7 @@ export function createTarget(sim, opts = {}) {
     speed: TARGET.cruise,
     health: TARGET.health,
     state: "waiting", // waiting | fleeing | wrecked
+    isTarget: true, // (drives through police barricades: simulation.passesBarricade)
     from: pick.from,
     to: pick.to,
     next: null,
@@ -169,6 +180,11 @@ export function createTarget(sim, opts = {}) {
     reverse: 0,
     lastHitAt: -10,
     hits: 0,
+    hitPoints: TARGET.carrierHits,
+    armed: true,
+    escapes: 0,
+    recoveries: 0,
+    recovered: 0,
     damageTaken: 0,
     biggestHit: 0,
     turns: 0,
@@ -265,8 +281,20 @@ export function updateTarget(sim, dt) {
     const L = segLength(t.from, t.to);
     aim = lanePoint(t.from, t.to, clamp(progress(t.from, t.to, t.x, t.z) + 9, 0, L));
   }
+  // Re-armed for the next hit once the player has dropped back.
+  if (!t.armed && (Math.hypot(sim.player.x - t.x, sim.player.z - t.z) > TARGET.rearm || sim.elapsed - t.lastHitAt > TARGET.rearmTime)) t.armed = true;
+  // Something solid right ahead (a wreck in the street, a collapsed span,
+  // a corner): steer for the nearest clear heading and ease off; never
+  // floor it into an obstacle, even escaping.
+  const avoid = !t.detour.length && t.reverse <= 0 ? avoidPoint(sim, t, aim, TARGET.radius, Math.abs(t.speed)) : null;
+  if (avoid) aim = avoid;
   let want = headingTo(t.x, t.z, aim.x, aim.z);
-  if (t.reverse > 0) {
+  if (recovering(sim, t)) {
+    // Shared stall recovery (npcnav.js): back off toward the clear side.
+    const back = headingTo(t.x, t.z, t.recovery.tx, t.recovery.tz) + Math.PI;
+    t.angle += clamp(angleDelta(back, t.angle), -TARGET.turnRate * dt, TARGET.turnRate * dt) * 0.8;
+    t.speed = Math.max(-5.5, t.speed - TARGET.brake * dt);
+  } else if (t.reverse > 0) {
     // Backing out of a stall: reverse with the wheels turned to the aim.
     t.reverse -= dt;
     const back = angleDelta(want, t.angle);
@@ -280,8 +308,11 @@ export function updateTarget(sim, dt) {
     if (Math.abs(turn) > 0.5) target = Math.min(target, TARGET.corner);
     if (t.surge > 0) {
       t.surge -= dt;
-      target += TARGET.surge;
+      // CITY CHAOS: the coin carrier breaks away at 150% for a moment.
+      target = sim.chaos ? Math.max(target, TARGET.cruise * TARGET.escapeBoost) : target + TARGET.surge;
+      if (Math.abs(turn) > 0.5) target = Math.min(target, TARGET.corner * 1.2);
     }
+    if (avoid) target = Math.min(target, TARGET.corner);
     const rate = target > t.speed ? TARGET.accel : TARGET.brake;
     t.speed += clamp(target - t.speed, -rate * dt, rate * dt);
   }
@@ -292,12 +323,14 @@ export function updateTarget(sim, dt) {
   const grip = 1 - Math.exp(-6 * dt);
   t.vx += (f.x * t.speed - t.vx) * grip;
   t.vz += (f.z * t.speed - t.vz) * grip;
-  if (sim.move(t, dt, TARGET.radius)) t.speed *= 0.7;
-  // Stalled (pressed into something, or hit into a corner): back out,
-  // then re-plan from the nearest junction.
-  if (Math.hypot(t.x - t.anchor.x, t.z - t.anchor.z) > 3) t.anchor = { x: t.x, z: t.z, at: sim.elapsed };
-  else if (sim.elapsed - t.anchor.at > 1.6 && t.reverse <= 0) {
-    t.reverse = 0.9;
+  const wall = sim.move(t, dt, TARGET.radius);
+  if (wall) t.speed *= 0.7;
+  // Stalled (pressed into something, hit into a corner, grinding a wall):
+  // the shared recovery backs it off toward the clear side; then it
+  // re-plans from the nearest junction, round the blocked road.
+  if (recoveredNow(sim, t)) t.recovered++;
+  if (watchStuck(sim, t, { pushing: t.reverse <= 0, wall, radius: TARGET.radius, dt })) {
+    t.recoveries++;
     t.replans++;
     // That road is blocked for a while: take another, and get back onto
     // the roads along a real route (round benches, wrecks, fallen trees).
@@ -306,11 +339,16 @@ export function updateTarget(sim, dt) {
     const here = nearestOf(t.x, t.z);
     t.from = here;
     t.to = chooseNext(sim, t, here, null);
+    // (Not a road whose way in is itself blocked: a wreck, a fallen tree.)
+    const blockedAt = (q) => sim.nearSolids(q.x, q.z, 3).some((b) => b.kind !== "barricade" && Math.abs(b.x - q.x) < b.w / 2 + TARGET.radius && Math.abs(b.z - q.z) < b.d / 2 + TARGET.radius);
+    for (let k = 0; k < 3 && blockedAt(lanePoint(t.from, t.to, 6)); k++) {
+      t.blocked.set(segKey(t.from, t.to), sim.elapsed + 25);
+      t.to = chooseNext(sim, t, here, null);
+    }
     t.next = null;
     const back = lanePoint(t.from, t.to, 6);
     t.detour = sim.navigation.findPath(t, back, TARGET.radius).slice(1);
     t.detour.push(back);
-    t.anchor = { x: t.x, z: t.z, at: sim.elapsed };
   }
   // Civilian cars in the way get shoved (it does not stop for them).
   for (const c of sim.city?.traffic || []) {
@@ -345,17 +383,35 @@ export function resolveTargetContact(sim) {
   t.vx += nx * closing * 0.75;
   t.vz += nz * closing * 0.75;
   if (closing < TARGET.minHit || sim.elapsed - t.lastHitAt < TARGET.hitCooldown) return 0;
+  // CITY CHAOS: a hit counts only with real impact and after the cars
+  // have come apart since the last one (no coin stream from contact).
+  if (sim.chaos && (closing < TARGET.validHit || !t.armed)) return 0;
   t.lastHitAt = sim.elapsed;
+  t.armed = false;
   // Proportional to impact severity: a rear-end bump ~5-12, a hard ram
   // 20-30, a T-bone at full speed up to 34.
   // (A car with more impact power takes it down in fewer hits.)
   // CITY CHAOS: the target is the coin carrier: it cannot be destroyed;
   // every hit throws coins out round it. (TARGET HUNT: taking it down is
   // the mission, so there it takes damage as before.)
+  // CITY CHAOS: the target is the coin carrier: every valid hit throws out
+  // one big coin and it breaks away at speed; after about five
+  // reference-strength hits (fewer from a heavy, hard-hitting car) it is
+  // wrecked, with a final coin reward.
   const carrier = !!sim.chaos;
-  const damage = carrier ? 0 : clamp((closing - 2) * 3.2, 2, 34) * Math.sqrt(sim.vehicle?.stats.impact || 1);
+  const st = sim.vehicle?.stats || {};
+  const damage = carrier ? 0 : clamp((closing - 2) * 3.2, 2, 34) * Math.sqrt(st.impact || 1);
   t.health = Math.max(0, t.health - damage);
-  if (carrier) spillCoins(sim, t.x, t.z, SPILL.count);
+  if (carrier) {
+    spillCoins(sim, t.x, t.z, SPILL.count);
+    const power = clamp(Math.sqrt((st.mass || 1) * (st.impact || 1)) * clamp(closing / 14, 0.6, 1.4), 0.6, 2.5);
+    t.hitPoints -= power;
+    t.lastPower = power;
+    t.escapes++;
+    t.next = null; // pick the next junction afresh, away from the player
+    pushHitFx(sim, { kind: "coin", x: (p.x + t.x) / 2, z: (p.z + t.z) / 2 });
+    if (t.hitPoints <= 0) t.health = 0;
+  }
   t.hits++;
   t.damageTaken += damage;
   t.biggestHit = Math.max(t.biggestHit, closing);
@@ -390,4 +446,7 @@ function takedown(sim) {
   if (sim.events.length > 64) sim.events.shift();
   // The burnt-out shell stays where it stopped.
   addWreck(sim, t);
+  // (CITY CHAOS coin carrier: a last shower of big coins; chaos.js adds
+  // its takedown reward.)
+  if (sim.chaos) spillCoins(sim, t.x, t.z, TARGET.wreckCoins);
 }

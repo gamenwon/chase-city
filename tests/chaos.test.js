@@ -130,33 +130,42 @@ test("heavy police: heavier, sturdier, slower, not indestructible; shove heavy p
   assert.ok(armored.pv > normal.pv, `the heavy one stops the armored car more (${normal.pv.toFixed(1)} vs ${armored.pv.toFixed(1)})`);
 });
 
-test("coin carrier: never destroyed in CITY CHAOS; every hit throws one big coin worth 10 beside it (not into buildings), picked up after it lands", async () => {
-  const { resolveTargetContact } = await import("../src/game/target.js");
+test("coin carrier: one big coin per valid hit, none from staying in contact, re-armed after separating; wrecked after about five reference hits with a final reward", async () => {
+  const { resolveTargetContact, TARGET } = await import("../src/game/target.js");
   const s = make();
   const t = s.target;
   t.state = "fleeing";
   const before = s.coins.length;
-  let hits = 0;
-  for (let k = 0; k < 6; k++) {
-    // A hard ram, past the hit cooldown.
-    Object.assign(s.player, { x: t.x - 2.2, z: t.z, vx: 22, vz: 0, level: 0 });
+  const ram = () => {
+    Object.assign(s.player, { x: t.x - 2.2, z: t.z, vx: 16, vz: 0, level: 0 });
     Object.assign(t, { vx: 0, vz: 0, lastHitAt: -99, level: 0 });
-    if (resolveTargetContact(s) > 0) hits++;
-  }
-  assert.ok(hits >= 3, `hits ${hits}`);
-  assert.equal(t.health, 100, "no damage");
-  assert.equal(t.state, "fleeing");
+    return resolveTargetContact(s) > 0;
+  };
+  // First ram counts; pressing again without separating does not.
+  assert.equal(ram(), true);
+  assert.equal(ram(), false, "no second coin from the same contact");
+  assert.equal(s.coins.length - before, 1);
   const spilled = s.coins.slice(before);
-  assert.equal(spilled.length, hits);
   for (const c of spilled) assert.ok(c.value === 10 && c.size > 2, "a big coin worth 10");
   for (const c of spilled) assert.equal(s.nearSolids(c.x, c.z, 0.6).length, 0, "on open ground");
-  // Still flying: not picked yet; once landed, the player collects them.
+  // It breaks away at 150% for a moment.
+  assert.ok(t.surge > 1.5, "escape boost on");
+  // Once the player has dropped back, the next ram counts again.
+  let hits = 1;
+  for (let k = 0; k < 10 && t.state === "fleeing"; k++) {
+    t.armed = false;
+    Object.assign(s.player, { x: t.x - 12, z: t.z, vx: 0, vz: 0 });
+    s.update(1 / 60, {});
+    assert.equal(t.armed, true, "re-armed when apart");
+    if (t.state === "fleeing" && ram()) hits++;
+  }
+  // A coupe ramming at 16 m/s: about five hits.
+  assert.ok(hits >= 4 && hits <= 6, `hits to wreck ${hits}`);
+  assert.equal(t.state, "wrecked");
+  assert.ok(s.coins.length - before >= hits + TARGET.wreckCoins, "final coins");
+  // The coin is picked up once it has landed.
   const c = spilled.at(-1);
-  Object.assign(s.player, { x: c.x, z: c.z, vx: 0, vz: 0 });
-  s.update(1 / 60, {});
-  assert.equal(c.taken, false, "not while flying");
   step(s, 30);
-  // Easy to grab: picked up from 3.8 m away (a normal coin needs 2.6 m).
   Object.assign(s.player, { x: c.x + 3.8, z: c.z, vx: 0, vz: 0 });
   const coins0 = s.runCoins;
   s.update(1 / 60, {});
