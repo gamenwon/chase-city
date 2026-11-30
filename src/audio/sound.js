@@ -12,7 +12,10 @@ export function soundTargets(sim) {
   // Tire screech: only for a real, held turn at speed (a tap of the
   // button or a slow turn stays quiet); louder and higher with more speed
   // and a harder turn or slide.
-  const turnLoad = (Math.abs(p.turn || 0) * speed) / 24 + lateral * 0.2;
+  // (Judged against the steering scale: the tighter steering's own
+  // extra slide on a tap is not a screech.)
+  const ts = p.turnScale || 1;
+  const turnLoad = (Math.abs((p.turn || 0) / ts) * speed) / 24 + (lateral * 0.2) / ts;
   // (Not in the air: no tyre on the road.)
   const screech = p.air || p.falling ? 0 :
     clamp((turnLoad - 1.05) / 0.75, 0, 1) * clamp((speed - 9) / 7, 0, 1);

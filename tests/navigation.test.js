@@ -58,9 +58,9 @@ test("smoothed steering has no instant reversal and wall contact slides without 
   s.start();
   s.police = [];
   s.update(1 / 60, { left: true });
-  assert.ok(s.player.turn > 0 && s.player.turn < CONFIG.turnRate * 0.3);
+  assert.ok(s.player.turn > 0 && s.player.turn < CONFIG.turnRate * CONFIG.playerTurnScale * 0.3);
   s.update(1 / 60, { right: true });
-  assert.ok(Math.abs(s.player.turn) < CONFIG.turnRate * 0.4);
+  assert.ok(Math.abs(s.player.turn) < CONFIG.turnRate * CONFIG.playerTurnScale * 0.4);
   Object.assign(s.player, {
     x: 0,
     z: 8,

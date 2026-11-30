@@ -440,11 +440,11 @@ export class CityRenderer {
     // stays flat), and a suspension bob on the bouncy ones.
     const vs = sim.vehicle?.stats || {};
     this.player.rotation.z +=
-      (-p.turn * (vs.roll ?? 0.045) - this.player.rotation.z) * (1 - Math.exp(-dt * 9));
+      (-(p.turn / (p.turnScale || 1)) * (vs.roll ?? 0.045) - this.player.rotation.z) * (1 - Math.exp(-dt * 9));
     if (vs.bounce) this.player.position.y += vs.bounce * Math.abs(Math.sin(sim.elapsed * 11)) * Math.min(1, Math.hypot(p.vx, p.vz) / 18);
     for (const wheel of this.player.userData.wheels) {
       wheel.rotation.x = -sim.elapsed * p.speed;
-      wheel.rotation.y = wheel.position.z < 0 ? p.turn * 0.15 : 0;
+      wheel.rotation.y = wheel.position.z < 0 ? (p.turn / (p.turnScale || 1)) * 0.15 : 0;
     }
     this.player.visible = !(
       sim.hitCooldown > 0.4 && Math.floor(sim.elapsed * 15) % 2

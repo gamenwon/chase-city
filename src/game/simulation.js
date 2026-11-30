@@ -743,7 +743,11 @@ export class Simulation {
     p.steering =
       (p.steering || 0) +
       (steering - (p.steering || 0)) * (1 - Math.exp(-dt * (car.steerResponse || 7)));
-    p.turn = p.steering * car.turnRate;
+    // (Tighter at driving speed; crawling and pinned the car turns as
+    // before, so a cordon still holds it.)
+    const tight = 1 + ((CONFIG.playerTurnScale || 1) - 1) * clamp((Math.hypot(p.vx || 0, p.vz || 0) - 6) / 8, 0, 1);
+    p.turn = p.steering * car.turnRate * tight;
+    p.turnScale = tight; // (the screech judges the steering itself, not the scale)
     p.angle += p.turn * dt;
     p.speed += (car.topSpeed - p.speed) * (1 - Math.exp(-(car.accel || 2) * dt));
     const grip = 1 - Math.exp(-car.grip * dt);

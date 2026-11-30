@@ -6,7 +6,7 @@ export function trailIntensity(player) {
   return {
     speed,
     turn: clamp(
-      Math.abs(player.turn) / 1.75 + (player.slip || 0) * 0.12,
+      Math.abs(player.turn / (player.turnScale || 1)) / 1.75 + (player.slip || 0) * 0.12,
       0,
       1.7,
     ),
@@ -18,7 +18,7 @@ export function trailIntensity(player) {
 export function skidAmount(player) {
   const speed = Math.hypot(player.vx, player.vz);
   const lateral = Math.abs(player.vx * Math.cos(player.angle) - player.vz * Math.sin(player.angle));
-  const turnLoad = (Math.abs(player.turn || 0) * speed) / 24 + lateral * 0.2;
+  const turnLoad = (Math.abs((player.turn || 0) / (player.turnScale || 1)) * speed) / 24 + (lateral * 0.2) / (player.turnScale || 1);
   return clamp((turnLoad - 1.05) / 0.75, 0, 1) * clamp((speed - 9) / 7, 0, 1);
 }
 

@@ -5,6 +5,9 @@ export const CONFIG = Object.freeze({
   playerSpeed: 24,
   policeSpeed: 22,
   turnRate: 1.75,
+  // Player steering: every car's turn rate x this at driving speed (over
+  // 14 m/s; 2 = turning circles half as wide), easing to x1 below 6 m/s.
+  playerTurnScale: 2,
   radius: 1.15,
   maxHealth: 100,
   arrestSeconds: 3,
