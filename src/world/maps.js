@@ -71,7 +71,7 @@ export const MAPS = Object.freeze({
     label: "PORT CITY / 02",
     slot: "MAP 02",
     stage: true,
-    tagline: "부두와 화물선 위로 달려라.",
+    tagline: "옛 항구 마을, 범선과 등대까지 달려라.",
     // A new harbour every run (seeded): same quay, ships and gangways,
     // different yards, warehouses, gates and street life.
     generate: (seed) => generatePort(seed),
