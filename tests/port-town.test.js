@@ -175,8 +175,9 @@ test("port town: the lighthouse takes damage in stages (cracks and the light out
     sim.elapsed += 0.1;
     lh.step(sim);
   }
-  assert.ok(sim.events.some((e) => e.type === "splash"), "splash where it lands");
-  assert.equal(lh.pivot.visible, false, "the fallen tower has sunk");
+  assert.ok(rt.fx.some((f) => f.kind === "dust"), "dust where it lands");
+  assert.equal(lh.pivot.visible, false, "the standing tower is gone");
+  assert.ok(lh.wreck.visible, "its broken sections lie on the ground");
   assert.ok(lh.stump.visible, "the stump");
   // The footprint stays the one solid: the loop round it is unchanged.
   const solid = L.obstacles.find((o) => o.kind === "lighthouse");

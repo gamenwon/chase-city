@@ -195,6 +195,36 @@ export function fruit(g) {
   ico(g, 0.11, 0xffffff, 0, 0, 0);
 }
 
+// Harbour kit (PORT CITY): a planked wooden crate, an oak barrel, a
+// wooden railing panel, a ship's capstan, a coil of rope.
+export function woodCrate(g) {
+  B(g, 1.0, 1.0, 1.0, 0xb07a45, 0, 0, 0);
+  for (const y of [0.02, 0.9]) for (const s of [-1, 1]) B(g, 1.02, 0.1, 0.04, 0x7a5232, 0, y, s * 0.5);
+  for (const s of [-1, 1]) for (const y of [0.02, 0.9]) B(g, 0.04, 0.1, 1.02, 0x7a5232, s * 0.5, y, 0);
+  const d = B(g, 1.3, 0.08, 0.04, 0x7a5232, 0, 0.47, 0.51);
+  d.rotation.z = 0.68;
+}
+export function barrel(g) {
+  cyl(g, 0.36, 0.32, 1.0, 0x8a5a35, 0, 0, 0, 10);
+  cyl(g, 0.4, 0.4, 0.06, 0x8a5a35, 0, 0.47, 0, 10);
+  for (const y of [0.12, 0.82]) cyl(g, 0.37, 0.37, 0.06, 0x3a3836, 0, y, 0, 10);
+  cyl(g, 0.3, 0.3, 0.02, 0x6b4a2e, 0, 1.0, 0, 10);
+}
+export function woodRail(g) {
+  for (const x of [-1.15, 1.15]) B(g, 0.14, 1.1, 0.14, 0x5a3a22, x, 0, 0);
+  B(g, 2.45, 0.12, 0.16, 0x7a5232, 0, 1.0, 0);
+  for (let i = 0; i < 7; i++) B(g, 0.07, 0.9, 0.07, 0x7a5232, -0.9 + i * 0.3, 0.1, 0);
+}
+export function capstan(g) {
+  cyl(g, 0.55, 0.7, 0.3, 0x5a3a22, 0, 0, 0, 10);
+  cyl(g, 0.38, 0.45, 0.8, 0x8a5a35, 0, 0.3, 0, 10);
+  cyl(g, 0.6, 0.55, 0.18, 0x5a3a22, 0, 1.1, 0, 10);
+  for (let i = 0; i < 4; i++) B(g, 1.9, 0.08, 0.08, 0x6b4a2e, 0, 1.0, 0, (i * Math.PI) / 4);
+}
+export function ropeCoil(g) {
+  for (let i = 0; i < 3; i++) cyl(g, 0.5 - i * 0.1, 0.5 - i * 0.1, 0.1, 0xc9b27a, 0, i * 0.1, 0, 10);
+}
+
 // Kind table: model, mass, hit radius, rest lift (centre height when
 // lying on its side), and specials.
 export const FLYERS = {
@@ -228,6 +258,11 @@ export const FLYERS = {
   stallPost: { build: stallPost, mass: 0.3, r: 0.2, side: 0.08, spawnOnly: true, bounces: 2 },
   produceBox: { build: produceBox, mass: 0.4, r: 0.35, side: 0.2, spawnOnly: true, bounces: 2, bits: "fruit", bitN: 4 },
   cargo: { build: (g) => cargoCrate(g, 0xffffff), tint: true, mass: 0.9, r: 0.6, side: 0.45 },
+  woodCrate: { build: woodCrate, mass: 0.8, r: 0.6, side: 0.5, bounces: 2 },
+  barrel: { build: barrel, mass: 0.7, r: 0.42, side: 0.36, roll: true, bounces: 2 },
+  woodRail: { build: woodRail, mass: 0.5, r: 0.4, side: 0.08, panel: 2.4 },
+  capstan: { build: capstan, mass: 2.6, r: 0.8, side: 0.55 },
+  ropeCoil: { build: ropeCoil, mass: 0.3, r: 0.5, side: 0.15, bounces: 2 },
   bricks: { build: brickPallet, mass: 2.5, r: 0.65, side: 0.3, bits: "brick", bitN: 12 },
   pipe: { build: pipe, mass: 3.0, r: 0.8, side: 0.6, roll: true },
   scaffold: { build: scaffold, mass: 2.0, r: 1.3, side: 0.6 },

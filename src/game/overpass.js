@@ -208,6 +208,20 @@ function collapseSpan(sim, op, span, pillar) {
   while (sim.events.length > 64) sim.events.shift();
   // The elevated road is no longer a route (nobody routes onto it).
   sim.navigation.killOverpass?.(op.id);
+  // (Common standard) A pillar left with no deck on either side carries
+  // nothing: it comes down with the span (its solid goes, its heap
+  // stays). One still holding an intact section on one side stands, so
+  // nothing spreads to the neighbouring spans.
+  for (const q of op.pillars)
+    if (q.alive && overpassGapAt(op, q.s - 1) && overpassGapAt(op, q.s + 1)) {
+      q.alive = false;
+      q.health = 0;
+      q.brokeAt = sim.elapsed;
+      q.orphan = true;
+      sim.stats.pillarsBroken = (sim.stats.pillarsBroken || 0) + 1;
+      sim.events.push({ id: ++sim.eventId, type: "explosion", dust: true, strength: 0.8, x: q.x, z: q.z, angle: 0, time: sim.elapsed, delay: 0, chainDepth: 0, playerX: sim.player.x, playerZ: sim.player.z });
+    }
+  while (sim.events.length > 64) sim.events.shift();
 }
 // Point s along the elevated road (and its direction).
 export function spanPoint(op, s) {

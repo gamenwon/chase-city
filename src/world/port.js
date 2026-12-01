@@ -33,7 +33,6 @@ import { setLocations } from "../preview/locations/layout-consts.js";
 import { locationSolids, locationTrees } from "../preview/locations/layout.js";
 import { depotFlyers } from "../preview/locations/gasdepot.js";
 import { parkPlan } from "../preview/locations/plan.js";
-import { CONTAINER } from "../preview/locations/yard.js";
 import { assignBrands } from "./brands.js";
 
 export const PORT = Object.freeze({
@@ -67,7 +66,9 @@ export const VIADUCT = Object.freeze([-40, 53]);
 // red lighthouse. Ground level, walled both sides (a low parapet).
 export const PIER = Object.freeze({
   x: -101, w: 9, z0: -2, z1: 62, // the pier strip
-  plat: Object.freeze({ x0: -107, x1: -67, z0: 60, z1: 96 }), // the platform
+  // (Detail pass: the platform reaches east into a waterfront plaza with
+  // a terrace of small shops, cafe tables and cargo.)
+  plat: Object.freeze({ x0: -107, x1: -45, z0: 60, z1: 98 }), // the platform
   loop: Object.freeze([[-101, 66], [-74, 66], [-74, 90], [-101, 90]]),
   light: Object.freeze({ x: -87.5, z: 78 }),
 });
@@ -261,55 +262,69 @@ export function buildPort(seed) {
     // Gangway sides.
     for (const g of s.gangways)
       for (const sd of [-1, 1]) shipSolids.push({ x: g + sd * (PORT.gangwayW + 0.3), z: (QUAY + zN) / 2, w: 0.6, d: zN - QUAY, kind: "bulwark", ship: s.id, top: H / 2 + 1.1 });
-    // The bridge house across the whole stern (west end of A, east end of
-    // B), wall to wall: no pocket beside it to get wedged in.
+    // The stern castle across the whole stern (west end of A, east end of
+    // B), wall to wall: no pocket beside it to get wedged in; a raised
+    // quarterdeck in front of it, bulwark to bulwark (its stairs inside
+    // its footprint).
     const sternX = s.stern === "west" ? xW + 4 : xE - 4;
+    const sternSide = s.stern === "west" ? -1 : 1; // the stern's direction along x
     shipSolids.push({ x: sternX, z: s.z, w: 8, d: 2 * s.beam, kind: "bridgeHouse", ship: s.id, top: H + 9 });
-    // On deck (all breakable): container stacks in the middle of the
-    // deck loop, railings inside the bulwarks and across the open bow,
-    // cargo; and the explosive kit (hazards.js): fuel tanks and a fuel
-    // supply island at the stern end, hazardous cargo containers, fuel
-    // drums. Nothing on the loop's lanes or the gangway mouths, so the
-    // ways on, round and off stay open whatever blows up.
+    const qdFront = sternX - sternSide * (4 + 3.5);
+    shipSolids.push({ x: sternX - sternSide * (4 + 1.75), z: s.z, w: 3.5, d: 2 * s.beam - 0.6, kind: "quarterdeck", ship: s.id, top: H + 1.4 });
+    // On deck (all breakable): wooden railings inside the bulwarks and
+    // across the bow, barrels, crate stacks, rope and a capstan along the
+    // sides; the explosive kit and the masts (hazards.js). Nothing on the
+    // loop's lanes or the gangway mouths, so the ways on, round and off
+    // stay open whatever blows up.
     const f = { kind: "cargo", items: [], flyers: [], vehicles: [], solids: [], containers: [], deck: s.id, baseY: H + 0.05 };
     const COLS = [0xd62f2a, 0x2457c5, 0x2fa36b, 0xf0781e, 0xf5c01a, 0x1f6e6a, 0x8a3ab8, 0xe8e4da];
     const [g0, g1] = [...s.gangways].sort((a, b) => a - b);
-    const sternSide = s.stern === "west" ? -1 : 1; // the stern's direction along x
     const mid = (g0 + g1) / 2;
-    let stack = 0;
-    const stackAt = (cx, cz, n) => {
-      for (let lv = 0; lv < n; lv++) f.containers.push({ x: cx, z: cz, y: H + 0.05 + lv * CONTAINER.h, ry: 0, level: lv, stack, color: COLS[Math.floor(R() * COLS.length)], base: H + 0.05 });
-      stack++;
-    };
-    // The middle of the loop (between its lanes, off them): two masts, a
-    // stack of powder crates between them, oak kegs and crates toward the
-    // bow. Nothing on the lanes.
     const row = (k) => mid - sternSide * k; // (k > 0: toward the bow)
     const bowGang = sternSide < 0 ? g1 : g0;
+    const Y = H + 0.05;
     for (let x = xW + 1.5; x < xE - 1.5; x += 2.4) {
       if (gaps.some(([a0, a1]) => x > a0 - 1 && x < a1 + 1)) continue;
-      if (Math.abs(x - sternX) < 5) continue;
-      f.flyers.push({ kind: "depotFence", x, z: zN + 0.5, y: H + 0.05, ry: 0 });
-      f.flyers.push({ kind: "depotFence", x, z: zS - 0.5, y: H + 0.05, ry: 0 });
+      if (Math.abs(x - sternX) < 8) continue;
+      f.flyers.push({ kind: "woodRail", x, z: zN + 0.5, y: Y, ry: 0 });
+      f.flyers.push({ kind: "woodRail", x, z: zS - 0.5, y: Y, ry: 0 });
     }
     const bowEnd = s.stern === "west" ? xE - 0.6 : xW + 0.6;
-    for (let z = zN + 1.5; z < zS - 1; z += 2.4) f.flyers.push({ kind: "depotFence", x: bowEnd - (s.stern === "west" ? 0.4 : -0.4), z, y: H + 0.05, ry: Math.PI / 2 });
-    // Loose cargo: crates and sacks along the outer sides (off the lanes)
-    // and at the end of the middle row.
+    for (let z = zN + 1.5; z < zS - 1; z += 2.4) f.flyers.push({ kind: "woodRail", x: bowEnd - (s.stern === "west" ? 0.4 : -0.4), z, y: Y, ry: Math.PI / 2 });
+    // Along both sides (outside the lanes): barrels, crate stacks (two and
+    // one on top), rope coils, in a varied order; the north side leaves
+    // the gangway routes clear.
+    const keep = [[row(-12), s.z - 13], [row(12), s.z + 13], [row(1), s.z - 13]];
+    let n = 0;
+    for (const side of [-1, 1])
+      for (let x = Math.min(g0, g1) - 2; x <= Math.max(g0, g1) + 2; x += 4.6) {
+        const z = s.z + side * 13.6;
+        if (side < 0 && s.gangways.some((g) => Math.abs(g - x) < 7)) continue;
+        if (keep.some(([kx, kz]) => Math.abs(kx - x) < 2.6 && Math.abs(kz - z) < 2)) continue;
+        const kind = (n++ + Math.floor(R() * 2)) % 4;
+        if (kind === 0) for (const [dx, dz] of [[-0.5, 0], [0.4, -0.35], [0.4, 0.45]]) f.flyers.push({ kind: "barrel", x: x + dx, z: z + dz, y: Y, ry: R() * 3 });
+        else if (kind === 1) {
+          f.flyers.push({ kind: "woodCrate", x: x - 0.55, z, y: Y, ry: 0 });
+          f.flyers.push({ kind: "woodCrate", x: x + 0.55, z, y: Y, ry: 0.1 });
+          f.flyers.push({ kind: "woodCrate", x, z, y: Y + 1.0, ry: 0.3 });
+        } else if (kind === 2) {
+          f.flyers.push({ kind: "ropeCoil", x: x - 0.4, z, y: Y, ry: 0 });
+          f.flyers.push({ kind: "barrel", x: x + 0.6, z, y: Y, ry: 0 });
+        } else f.flyers.push({ kind: "cargo", x, z, y: Y, ry: R() * 3, color: COLS[Math.floor(R() * COLS.length)] });
+      }
     const CR = ["crateRed", "crateOrange", "crateGreen"];
-    for (const [dx, dz] of [[-10, 13.5], [10, 13.5], [0, -13.5], [-6, -13.5]]) f.flyers.push({ kind: "cargo", x: mid + dx, z: s.z + dz, y: H + 0.05, ry: R() * 3, color: COLS[Math.floor(R() * COLS.length)] });
-    for (let k = 0; k < 4; k++) f.flyers.push({ kind: CR[k % 3], x: row(12.5) + (k % 2) * 1.3 - 0.6, z: s.z + (k < 2 ? -0.7 : 0.7), y: H + 0.05, ry: R() });
-    void stackAt;
-    // Explosives and breakables. The stern end (between the castle and the
-    // stern gangway): two powder magazines either side of a deckhouse.
-    const sternGang = sternSide < 0 ? g0 : g1;
-    const sx = (sternX + sternSide * -4 + sternGang + sternSide * (PORT.gangwayW + 6)) / 2;
+    for (let k = 0; k < 4; k++) f.flyers.push({ kind: CR[k % 3], x: row(12.5) + (k % 2) * 1.3 - 0.6, z: s.z + (k < 2 ? -0.7 : 0.7), y: Y, ry: R() });
+    f.flyers.push({ kind: "capstan", x: row(-13.6), z: s.z, y: Y, ry: 0 });
+    // Explosives and breakables. The stern end (between the quarterdeck and
+    // the stern gangway): two powder magazines either side of a deckhouse,
+    // set against the quarterdeck (no slot a car could jam in).
+    const sx = qdFront - sternSide * (0.6 + 3.4);
     const hz = { kind: "hazards", items: [], flyers: [], vehicles: [], solids: [], hazards: [], deck: s.id };
     // (Magazines, powder crates, masts and the deckhouse are solid, whole
     // or wrecked; the kegs are loose.)
     const FOOT = { magazine: [6.8, 3.0], powder: [6.1, 2.5], mast: [1.2, 1.2], cabin: [3.4, 3.0] };
-    const put = (type, x, z, ry = 0) => {
-      hz.hazards.push({ id: hz.hazards.length, type, x, z, y: H + 0.05, ry, ship: s.id });
+    const put = (type, x, z, ry = 0, extra = {}) => {
+      hz.hazards.push({ id: hz.hazards.length, type, x, z, y: H + 0.05, ry, ship: s.id, ...extra });
       const fp = FOOT[type];
       if (fp) {
         const along = Math.abs(Math.sin(ry)) > 0.5;
@@ -318,15 +333,17 @@ export function buildPort(seed) {
     };
     put("magazine", sx, s.z - 9.5);
     put("magazine", sx, s.z + 9.5);
-    put("cabin", sx, s.z);
-    // Masts (fore and main) and powder crates on the middle row.
-    put("mast", row(-11), s.z);
+    put("cabin", qdFront - sternSide * (0.6 + 1.7), s.z);
+    // Masts (main and fore) and powder crates on the middle row; the
+    // foremast carries the jib out to the bowsprit.
+    const bowDir = -sternSide, bowTip = (sternSide < 0 ? xE : xW) + bowDir * 9.5;
+    put("mast", row(-11), s.z, 0, { bow: bowDir, main: true });
     put("powder", row(-4.5), s.z);
-    put("mast", row(3), s.z);
+    put("mast", row(3), s.z, 0, { bow: bowDir, jib: Math.abs(bowTip - row(3)) });
     put("keg", row(8), s.z);
     // Oak kegs along the sides (outside the lanes) and at the bow end.
     const bowX = (bowGang + (sternSide < 0 ? xE : xW)) / 2;
-    for (const [x, z] of [[row(-12), s.z - 13], [row(12), s.z + 13], [row(1), s.z - 13], [bowX, s.z + 12], [bowX, s.z - 12]]) put("keg", x, z);
+    for (const [x, z] of [...keep, [bowX, s.z + 12], [bowX, s.z - 12]]) put("keg", x, z);
     deckFeatures.push(hz);
     deckFeatures.push(f);
   }
@@ -367,7 +384,9 @@ export function buildPort(seed) {
     const cx = (s.gangways[0] + s.gangways[1]) / 2, cz = QUAY - 5;
     return { x: cx, z: cz, ry: 0, legs: [[-7, -4.5], [7, -4.5], [-7, 4.5], [7, 4.5]].map(([dx, dz]) => ({ x: cx + dx, z: cz + dz })) };
   });
-  for (const c of quayCranes) for (const l of c.legs) if (l.z < QUAY - 1) obstacles.push({ x: l.x, z: l.z, w: 1, d: 1, kind: "craneFoot" });
+  // (Detail pass: the timber harbour cranes come down: cranes.js, a hard
+  // hit or a blast at a leg buckles them; their feet are their solids.)
+  const craneFeatures = quayCranes.map((c) => ({ kind: "harborCrane", crane: { x: c.x, z: c.z, ry: 0, h: 11, footU: 7, footV: 4.5 }, block: { S: 9 }, items: [], flyers: [], vehicles: [], solids: c.legs.map((l) => ({ x: l.x, z: l.z, w: 1, d: 1, kind: "craneFoot" })) }));
   // A low edge wall on the three land sides, open at the gates.
   for (const [axis, s] of [["x", -1], ["z", -1], ["z", 1]]) {
     const ex = exits.find((e) => (axis === "x" ? e.dz === s : e.dx === s));
@@ -438,17 +457,90 @@ export function buildPort(seed) {
   const streetProps = placeStreetProps(roadGraph, kind, near, R, buildings).filter((p) => clearOf(p.x, p.z, 0.2));
   const flyers = placeFlyers({ graph: roadGraph, kind, near, R, buildings, streetProps, plazas: [], markets: [], lots: [], stations: [], parks: [] }).filter((f) => clearOf(f.x, f.z, 0.4));
   const parking = kerbParking(roadGraph, kind, R).filter((p) => clearOf(p.x, p.z, 1.5));
-  // Apron cargo (breakable): pallets and crates between the cranes.
-  const apron = { kind: "cargo", items: [], flyers: [], vehicles: [], solids: [], containers: [] };
-  for (const s of PORT.ships)
-    for (const dx of [-14, 14]) {
-      const x = (s.gangways[0] + s.gangways[1]) / 2 + dx;
-      if (s.gangways.some((g) => Math.abs(g - x) < 7)) continue;
-      apron.flyers.push({ kind: "cargo", x, z: QUAY - 3, y: 0.05, ry: R() * 3, color: [0xd62f2a, 0x2457c5, 0xf0781e][Math.floor(R() * 3)] });
-      apron.flyers.push({ kind: "pipe", x: x + 2.5, z: QUAY - 2.4, y: 0.05, ry: Math.PI / 2 });
+  // ---- detail pass: dressing. Small clusters of breakable harbour kit
+  // (barrels, crate stacks, rope, cafe sets, fences, lamps, planters),
+  // in a varied order, never on a road.
+  const dress = { kind: "cargo", items: [], flyers: [], vehicles: [], solids: [], containers: [] };
+  const FL = (kind, x, z, ry = 0, extra = {}) => dress.flyers.push({ kind, x, z, y: 0.05, ry, ...extra });
+  const IT = (kind, x, z, ry = 0, extra = {}) => dress.items.push({ kind, x, z, y: 0.05, ry, ...extra });
+  const AW = [0xd62f2a, 0x2f6b4f, 0x2f4f7a, 0xe0a020];
+  const cluster = (x, z, ry, k) => {
+    const c = Math.cos(ry), sn = Math.sin(ry), at = (u, v) => [x + u * c + v * sn, z - u * sn + v * c];
+    switch (k % 6) {
+      case 0: for (const [u, v] of [[-0.5, 0], [0.4, -0.4], [0.4, 0.45]]) FL("barrel", ...at(u, v), R() * 3); break;
+      case 1: FL("woodCrate", ...at(-0.55, 0), ry); FL("woodCrate", ...at(0.55, 0), ry + 0.1); dress.flyers.push({ kind: "woodCrate", x: at(0, 0)[0], z: at(0, 0)[1], y: 1.05, ry: ry + 0.3 }); break;
+      case 2: FL("table", ...at(0, 0)); FL("chair", ...at(-0.8, 0), Math.PI / 2, { color: AW[k % 4] }); FL("chair", ...at(0.8, 0), -Math.PI / 2, { color: AW[k % 4] }); FL("parasol", ...at(0, 0.1), 0, { color: AW[(k + 1) % 4] }); break;
+      case 3: FL("ropeCoil", ...at(-0.6, 0)); FL("barrel", ...at(0.5, 0.2)); FL("woodCrate", ...at(0.4, -0.9), ry); break;
+      case 4: IT("lampPole", ...at(0, 0), ry); IT("planter", ...at(1.2, 0), ry); break;
+      default: FL("woodRail", ...at(-1.2, 0), ry); FL("woodRail", ...at(1.2, 0), ry); IT("bench", ...at(0, 0.9), ry + Math.PI);
     }
+  };
+  // The waterfront market: rows of stalls along the apron (between the
+  // quay kerb and the quay road, facing the road), produce, cafe sets and
+  // barrels; the gangway mouths, the crane feet and the pier mouth clear.
+  {
+    const busy = [...mouths.map(([a0, a1]) => [a0 - 2.5, a1 + 2.5]), ...quayCranes.map((c) => [c.x - 8.2, c.x + 8.2])].sort((p, q) => p[0] - q[0]);
+    const free = [];
+    let from = -95;
+    for (const [a0, a1] of [...busy, [95, 95]]) {
+      if (a0 - from > 4) free.push([from, Math.min(a0, 95)]);
+      from = Math.max(from, a1);
+    }
+    let k = 0;
+    for (const [a0, a1] of free) {
+      const n = Math.floor((a1 - a0) / 4.6);
+      for (let i = 0; i < n; i++) {
+        const x = a0 + 2.3 + i * 4.6 + ((a1 - a0) - n * 4.6) / 2;
+        if (k % 3 !== 2) {
+          FL("stall", x, QUAY - 3.4, 0);
+          FL(["crateRed", "crateOrange", "crateGreen"][k % 3], x + 1.2, QUAY - 5.6, R());
+          if (k % 2) FL("barrel", x - 1.4, QUAY - 5.4, R());
+        } else cluster(x, QUAY - 4.2, 0, k + (R() < 0.5 ? 2 : 0));
+        k++;
+      }
+    }
+  }
+  // The lighthouse platform: a terrace of three small waterfront shops
+  // against its east parapet (one block, no gaps), cafe tables, market
+  // stalls and cargo on the plaza before them, explosive kegs by the
+  // lighthouse's lawn and the shops; the loop round the tower stays open.
+  const pierHz = { kind: "hazards", items: [], flyers: [], vehicles: [], solids: [], hazards: [], deck: "P" };
+  {
+    const P = PIER.plat, sx0 = P.x1 - 0.6 - 7.2, sx1 = P.x1 - 0.6;
+    [[64, 72.5], [72.5, 80.5], [80.5, 89]].forEach(([z0, z1], i) =>
+      buildings.push({ x: (sx0 + sx1) / 2, z: (z0 + z1) / 2, w: sx1 - sx0, d: z1 - z0, h: 6 + i * 0.8, color: i, district: "residential", style: "historic", street: [i === 2, i === 0, false, true], pier: true }));
+    // Plaza (x -67 .. -53): cafe sets and stalls in two loose rows.
+    const px = [-63.5, -57.5];
+    [[px[0], 66, 2], [px[1], 67, 0], [px[0], 73, 1], [px[1], 75, 2], [px[0], 81, 3], [px[1], 83, 2], [px[0], 89.5, 0], [px[1], 91, 5]].forEach(([x, z, k], i) => {
+      if (k === 0) FL("stall", x, z, Math.PI / 2);
+      else cluster(x, z, Math.PI / 2, k + i);
+    });
+    for (let x = -101; x <= -50; x += 4.5) cluster(x, P.z1 - 1.6, 0, (x * 7) & 3 ? 0 : 1);
+    for (const [x, z] of [[-94.5, 72], [-80.5, 72], [-94.5, 84], [-80.5, 84], [-54, 92], [-54, 63], [-66, 95.5]]) pierHz.hazards.push({ id: pierHz.hazards.length, type: "keg", x, z, y: 0.05, ry: 0, ship: "P" });
+  }
+  // The town's outer strips (west and east of the ring road, and the gaps
+  // on the north strip): more market, cafe and square sites, and the
+  // same small clusters between them.
+  const sideSegs = [];
+  for (const sd of [-1, 1])
+    // (West: the strip stops short of the road out to the lighthouse pier.)
+    for (const [lo, hi] of [[-95.5, -62.5], [-45.5, sd < 0 ? -25 : -6]]) {
+      const n = Math.max(1, Math.floor((hi - lo + 1) / 24.5));
+      const gap = (hi - lo - 19 * n) / (n + 1);
+      for (let k = 0; k < n; k++) sideSegs.push({ x: sd * 101.75, z: lo + gap * (k + 1) + 19 * k + 9.5, along: "z", out: [sd, 0] });
+      for (let z = lo + 2; z < hi - 2; z += 5.5)
+        if (!sideSegs.some((g) => Math.abs(g.z - z) < 11.5 && Math.sign(g.x) === sd)) cluster(sd * 101.5, z, Math.PI / 2, Math.floor(R() * 6));
+    }
+  const sideYards = sitePlan(sideSegs, sideSegs.map((_, i) => ["cafe", "market", "plaza"][(i + off) % 3]), false);
+  yards.push(...sideYards);
+  for (const y of sideYards) obstacles.push(...y.solids);
+  for (let x = -94; x <= 94; x += 6.5)
+    if (!yards.some((y) => y.along === "x" && Math.abs(y.x - x) < 12) && Math.abs(x - exits.find((e) => e.dz === -1).anchor.x) > 10) cluster(x, -102, 0, Math.floor(R() * 6));
+  // Trees along the outer strips (breakable, as in town).
+  // (Not on the west road out to the lighthouse pier: x -101 from z -18.)
+  for (const sd of [-1, 1]) for (const z of sd < 0 ? [-99, -58, -32] : [-99, -58, -10]) trees.push({ x: sd * 99.5, z });
   for (const f of hs.features) f.road = PORT_THEME.road; // (cobbled hills)
-  const features = [...parkPlan([], 0.4), ...specialFeatures, ...hs.features, ...deckFeatures, apron];
+  const features = [...parkPlan([], 0.4), ...specialFeatures, ...hs.features, ...deckFeatures, dress, pierHz, ...craneFeatures];
   features.push({ kind: "gasdepot", items: [], vehicles: [], flyers: depotFlyers(), solids: [] });
   features.push({ kind: "street", items: [], vehicles: [], flyers, solids: [] });
   for (const f of features) obstacles.push(...f.solids);
@@ -510,7 +602,8 @@ export function buildPort(seed) {
 // Checks that make the port playable (a failed one is regenerated).
 export function validatePort(L) {
   const problems = [];
-  const solids = [...L.buildings, ...L.obstacles];
+  // (Trees are solid too: none may stand on a road.)
+  const solids = [...L.buildings, ...L.obstacles, ...(L.trees || []).map((t) => ({ x: t.x, z: t.z, w: 1.2, d: 1.2 }))];
   // Roads connected (gangways and decks included).
   const adj = new Map(L.graph.nodes.map((n) => [n.id, []]));
   for (const e of L.graph.edges) if (e.a != null) (adj.get(e.a).push(e.b), adj.get(e.b).push(e.a));

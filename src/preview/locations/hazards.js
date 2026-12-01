@@ -129,24 +129,73 @@ function keg(g, burnt) {
     } else barrel(g, x, z, 0, i === 3 ? 0x6b4a2e : OAKB);
   });
 }
-function mast(g, burnt) {
+// A mast (detail pass): lower mast, fighting top, topmast, crosstrees and
+// topgallant, three yards; shrouds down to the deck edges and a stay to
+// the bow (the sails are their own mesh: sailGeometry). spec.bow: the bow's
+// direction along x; spec.main: the taller main mast.
+function mast(g, burnt, spec = {}) {
   if (burnt) {
-    cyl(g, 0.45, 0.5, 1.4, SPAR, 0, 0, 0, 8); // the stump
+    cyl(g, 0.5, 0.55, 1.4, SPAR, 0, 0, 0, 8); // the stump
+    B(g, 1.2, 0.3, 0.5, SPAR, 0.3, 1.2, 0.2, 0.6);
     return;
   }
-  cyl(g, 0.32, 0.45, 18, SPAR, 0, 0, 0, 8);
-  B(g, 1.6, 0.25, 1.6, SPAR, 0, 12.5, 0); // top
-  for (const [y, w] of [[5.5, 13], [10.5, 10], [15.5, 7]]) {
-    const yard = cyl(g, 0.16, 0.16, w, SPAR, 0, 0, 0, 6);
+  const k = spec.main ? 1 : 0.9, bow = spec.bow || 1, ROPE = 0x2a2420;
+  cyl(g, 0.36, 0.5, 14 * k, SPAR, 0, 0, 0, 8);
+  B(g, 2.8, 0.3, 2.8, SPAR, 0, 14 * k, 0); // fighting top
+  cyl(g, 0.22, 0.32, 8 * k, SPAR, 0, 14 * k, 0, 6);
+  B(g, 0.5, 0.2, 2.2, SPAR, 0, 21 * k, 0); // crosstrees
+  cyl(g, 0.12, 0.2, 5 * k, SPAR, 0, 22 * k, 0, 6);
+  for (const [y, w] of [[10.5, 17], [18, 13], [23.5, 9]]) {
+    const yard = cyl(g, 0.16, 0.16, w * k, SPAR, 0, 0, 0, 6);
     yard.rotation.x = Math.PI / 2;
-    yard.position.set(0, y, 0);
-    // A furled sail under it (a long soft roll), and a sail set on the
-    // lowest yard.
-    B(g, 0.5, 0.5, w * 0.92, SAIL, 0, y - 0.55, 0);
+    yard.position.set(0.1 * bow, y * k, 0);
   }
-  B(g, 0.12, 4.0, 11.5, SAIL, 0.3, 1.2, 0); // the course, set
-  B(g, 0.5, 0.8, 0.05, RED, 0, 18, 0.03); // pennant
-  B(g, 0.05, 0.6, 2.2, RED, 0, 17.6, 1.1);
+  // Shrouds (three a side) and the forestay.
+  const up = new THREE.Vector3(0, 1, 0);
+  const rope = (x0, y0, z0, x1, y1, z1, r = 0.04) => {
+    const d = new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0), l = d.length();
+    const m = cyl(g, r, r, l, ROPE, 0, 0, 0, 4);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    m.geometry = m.geometry.clone().translate(0, -l / 2, 0); // (centred)
+    m.quaternion.setFromUnitVectors(up, d.normalize());
+  };
+  for (const sd of [-1, 1])
+    for (const dx of [-1.6, 0, 1.6]) rope(0, 13.6 * k, sd * 0.4, dx - 0.8 * bow, 0.9, sd * 15);
+  rope(0, 22 * k, 0, bow * 11, 1.2, 0);
+}
+// The sails: square sails hung from the yards, billowing toward the bow,
+// and (on the foremast) the jib to the bowsprit. One geometry a mast.
+function sailGeometry(spec) {
+  const k = spec.main ? 1 : 0.9, bow = spec.bow || 1, pos = [];
+  const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+  const square = (yTop, yBot, wTop, wBot, bulge) => {
+    const NU = 6, NV = 4, P = [];
+    for (let j = 0; j <= NV; j++)
+      for (let i = 0; i <= NU; i++) {
+        const u = i / NU, v = j / NV, w = wTop + (wBot - wTop) * v;
+        P.push([bow * (0.35 + bulge * Math.sin(Math.PI * u) * Math.sin(Math.PI * (0.15 + 0.85 * v))), (yTop + (yBot - yTop) * v) * k, (u - 0.5) * w * k]);
+      }
+    for (let j = 0; j < NV; j++)
+      for (let i = 0; i < NU; i++) {
+        const a = j * (NU + 1) + i;
+        quad(P[a], P[a + 1], P[a + NU + 2], P[a + NU + 1]);
+      }
+  };
+  square(10.3, 4.2, 16, 17.5, 1.4);
+  square(17.8, 11.6, 12, 15.5, 1.2);
+  square(23.3, 18.6, 8, 11.5, 0.9);
+  if (spec.jib) {
+    // The jib: from high on the foremast down to the bowsprit's end and
+    // back to the bow, slightly bellied.
+    const top = [bow * 0.6, 17 * k, 0], tip = [bow * spec.jib, 4.2, 0], foot = [bow * (spec.jib - 7), 1.4, 0.1], mid = [bow * (spec.jib * 0.6), 8, 0.7];
+    quad(top, mid, tip, tip);
+    quad(top, foot, mid, mid);
+    quad(mid, foot, tip, tip);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
 }
 function cabin(g, burnt) {
   if (burnt) {
@@ -168,14 +217,24 @@ export class DeckHazards {
   constructor(scene, layout, runtime) {
     this.rt = runtime;
     this.list = [];
+    this.sailMat = {};
+    this.ships = layout.ships || [];
     this.stats = { exploded: 0, chained: 0 };
     for (const f of layout.features || []) {
       if (f.kind !== "hazards") continue;
       for (const h of f.hazards) {
         const live = new THREE.Group(), wreck = new THREE.Group();
-        BUILD[h.type](live, false);
-        BUILD[h.type](wreck, true);
+        BUILD[h.type](live, false, h);
+        BUILD[h.type](wreck, true, h);
         const a = bake(live), b = bake(wreck);
+        if (h.type === "mast") {
+          // (The sails: their own material a ship, faded while the player
+          // drives on that deck, so they never hide the car.)
+          this.sailMat[h.ship] ||= new THREE.MeshStandardMaterial({ color: SAIL, roughness: 0.9, side: THREE.DoubleSide, flatShading: true, transparent: true, opacity: 1 });
+          const sails = new THREE.Mesh(sailGeometry(h), this.sailMat[h.ship]);
+          sails.castShadow = true;
+          a.add(sails);
+        }
         for (const [m, show] of [[a, true], [b, false]]) {
           m.position.set(h.x, h.y, h.z);
           m.rotation.y = h.ry;
@@ -283,6 +342,17 @@ export class DeckHazards {
   }
   step(sim) {
     this.watch(sim);
+    // Sails fade while the player is on that ship's deck.
+    const p = sim.player;
+    for (const sh of this.ships) {
+      const m = this.sailMat[sh.id];
+      if (!m) continue;
+      const on = (p.y || 0) > 2 && Math.abs(p.x - sh.x) < sh.len + 4 && Math.abs(p.z - sh.z) < sh.beam + 4;
+      const to = on ? 0.28 : 1;
+      m.opacity += (to - m.opacity) * 0.15;
+      const tr = m.opacity < 0.98;
+      if (m.depthWrite === tr) (m.depthWrite = !tr), (m.needsUpdate = true);
+    }
     // Falling masts: an eased topple to about 80 degrees over ~1.3 s; a
     // splash where the top comes down past the hull.
     for (const h of this.list) {

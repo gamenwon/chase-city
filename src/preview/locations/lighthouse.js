@@ -100,6 +100,33 @@ export class Lighthouse {
     for (const [x, z, s] of [[2.8, 1.5, 1.2], [-2.6, 2.4, 0.9], [1.5, -3.2, 1.0], [-1.8, -2.9, 0.8], [3.4, -0.8, 0.7]]) B(stump, s, s * 0.6, s, STONE, x, 0, z, x);
     this.stump = bake(stump);
     this.root.add(this.stump);
+    // The fallen tower: its banded sections broken apart along the fall
+    // line (local +z, turned to the fall), the lantern cap at the end,
+    // stones round them; at rest on the ground, partly sunk into rubble.
+    const wr = new THREE.Group();
+    const H = LIGHTHOUSE.height - 6, segs = 5;
+    for (let i = 0; i < segs; i++) {
+      const r = 2.5 - (0.8 * i) / segs, len = H / segs - 0.4;
+      const seg = new THREE.Group();
+      cyl(seg, r * 0.94, r, len, i % 2 ? WHITE : RED, 0, -len / 2, 0, 12);
+      cyl(seg, r * 0.6, r * 0.6, 0.05, SOOT, 0, len / 2, 0, 10); // broken face
+      seg.rotation.set(Math.PI / 2, 0, (i % 2 ? 0.25 : -0.2) * (i + 1) * 0.4);
+      seg.position.set((i % 2 ? 0.6 : -0.5) * i * 0.4, r * 0.7, 4.5 + i * (len + 0.7));
+      wr.add(seg);
+    }
+    const cap = new THREE.Group();
+    cyl(cap, 0.2, 1.6, 1.3, RED, 0, 0, 0, 10);
+    cyl(cap, 1.3, 1.3, 0.9, DARK, 0, -0.9, 0, 10);
+    cap.rotation.set(1.9, 0, 0.5);
+    cap.position.set(1.5, 1.0, 4.5 + segs * (H / segs + 0.3));
+    wr.add(cap);
+    for (let i = 0; i < 14; i++) {
+      const sz = 0.5 + ((i * 37) % 9) / 10;
+      B(wr, sz, sz * 0.6, sz, i % 3 ? STONE : RED, Math.sin(i * 2.3) * 3.2, 0, 3 + ((i * 53) % 17), i);
+    }
+    this.wreck = bake(wr);
+    this.wreck.visible = false;
+    this.root.add(this.wreck);
     this.stats = { damage: 0, stage: 0, exploded: 0 };
     this.reset();
   }
@@ -114,6 +141,7 @@ export class Lighthouse {
     this.pivot.position.y = 3;
     this.pivot.visible = true;
     this.cracks.visible = this.soot.visible = this.stump.visible = false;
+    this.wreck.visible = false;
     this.glass.visible = true;
     this.glassMat.emissiveIntensity = 1.4;
     this.nextBurn = 0;
@@ -195,22 +223,25 @@ export class Lighthouse {
       this.rt.fx.push({ kind: "burn", x: L.x, z: L.z, y: this.top - 1, born: sim.elapsed, size: 1.3 });
     }
     if (this.fallAt != null && this.pivot.visible) {
-      const u = Math.min(1, (sim.elapsed - this.fallAt) / 2.2);
-      const a = 1.5 * u * u;
+      const u = Math.min(1, (sim.elapsed - this.fallAt) / 1.8);
+      const a = 1.45 * u * u;
       // Tip over round the foot of the tower (3 m up), toward fallDir.
       const f = this.fallDir;
       this.pivot.rotation.set(f.z * a, 0, -f.x * a);
       this.stump.visible = u > 0.05;
-      // (Down in the water it goes under: the wreck slides out of sight
-      // over the next three seconds.)
-      const sink = Math.max(0, sim.elapsed - this.fallAt - 2.2);
-      this.pivot.position.y = 3 - sink * 3;
-      if (sink > 3) this.pivot.visible = false;
-      if (u >= 1 && !this.splashed) {
-        this.splashed = true;
+      if (u >= 1) {
+        // It hits the ground and breaks up: the sections lie where they
+        // fell (no solid: the loop round it stays open) for the rest of
+        // the run.
+        this.pivot.visible = false;
+        this.wreck.visible = true;
+        this.wreck.rotation.y = Math.atan2(f.x, f.z);
         const reach = LIGHTHOUSE.height - 4;
-        sim.events.push({ id: ++sim.eventId, type: "splash", x: L.x + f.x * reach, z: L.z + f.z * reach, size: 3, time: sim.elapsed });
-        sim.events.push({ id: ++sim.eventId, type: "splash", x: L.x + f.x * reach * 0.6, z: L.z + f.z * reach * 0.6, size: 2, time: sim.elapsed });
+        for (const k of [0.35, 0.65, 0.95]) {
+          this.rt.fx.push({ kind: "dust", x: L.x + f.x * reach * k, z: L.z + f.z * reach * k, born: sim.elapsed, size: 1.4 });
+          for (let i = 0; i < 4; i++) this.rt.throwChunk(i % 2, L.x + f.x * reach * k, L.z + f.z * reach * k, 3 + Math.random() * 5, Math.random() * 6.3, 1.5);
+        }
+        sim.city?.events.push({ id: ++sim.city.eventId, type: "prop", action: "break", x: L.x + f.x * reach * 0.6, z: L.z + f.z * reach * 0.6, strength: 15, sound: "rumble", kick: 0.6 });
         this.rt.fx.push({ kind: "burn", x: L.x, z: L.z, y: 5.6, born: sim.elapsed, size: 1.4, long: true });
       }
     }

@@ -33,6 +33,7 @@ export class Cranes {
     for (const f of layout.features || []) {
       if (f.kind === "containers" && f.crane) this.list.push(this.buildGantry(scene, f));
       if (f.kind === "bigsite" && f.tower) this.list.push(this.buildTower(scene, f));
+      if (f.kind === "harborCrane") this.list.push(this.buildHarbor(scene, f));
     }
     this.stats = { collapsed: 0, shaken: 0 };
   }
@@ -80,6 +81,87 @@ export class Cranes {
     root.add(sh);
     return { kind: "gantry", f, c, S, H, root, legs, frame: holder, spreader: sh, feet: f.solids.filter((s) => s.kind === "craneFoot"), state: "up", damage: 0 };
   }
+  // ---------------------------------------------------------- harbour --
+  // PORT CITY's timber harbour crane (detail pass): four braced posts (its
+  // solid feet), a beam frame with its cabin, treadwheel and a jib reaching
+  // out over the water, ropes and pulley blocks, a crate on the hook. It
+  // comes down like the gantry (the same keyframes): the posts buckle, the
+  // frame falls tilted toward the broken side, the crate drops into the
+  // harbour; the wreck stays.
+  buildHarbor(scene, f) {
+    const c = f.crane, S = f.block.S, H = c.h, WOOD = 0x6b4a2e, DARK = 0x4a3426, ROPE = 0x2a2420;
+    const root = G(scene, c.x, 0, c.z, c.ry);
+    const legs = [];
+    for (const su of [-1, 1])
+      for (const sv of [-1, 1]) {
+        const m = pieceMesh((g) => {
+          B(g, 0.9, H, 0.9, WOOD, 0, 0, 0);
+          B(g, 1.4, 0.5, 1.4, 0x8a7e6e, 0, 0, 0); // stone footing
+          for (const y of [3.2, 7.2]) B(g, 1.0, 0.2, 1.0, DARK, 0, y, 0); // iron bands
+          // A knee brace up to the beam above.
+          const k = B(g, 0.3, 3.2, 0.3, DARK, -su * 0.9, H - 3.4, 0);
+          k.rotation.z = su * 0.6;
+        });
+        m.position.set(su * c.footU, 0, sv * c.footV);
+        root.add(m);
+        legs.push({ m, su, sv });
+      }
+    // The frame (falls as one): beams, cross braces, the cabin with its
+    // roof, the treadwheel, the jib with its stays and pulleys.
+    const fg = new THREE.Group();
+    for (const sv of [-1, 1]) B(fg, c.footU * 2 + 1, 0.7, 0.7, DARK, 0, 0, sv * c.footV);
+    for (const su of [-1, 1]) B(fg, 0.7, 0.7, S + 0.7, DARK, su * c.footU, 0, 0);
+    for (const sv of [-1, 1]) {
+      // X braces between the posts (they hang from the frame).
+      for (const s2 of [-1, 1]) {
+        const d = B(fg, 0.25, Math.hypot(c.footU * 2, 5.5), 0.25, WOOD, 0, -6.4, sv * c.footV);
+        d.rotation.z = s2 * Math.atan2(c.footU * 2, 5.5);
+      }
+      B(fg, c.footU * 2, 0.35, 0.35, WOOD, 0, -3.6, sv * c.footV);
+    }
+    B(fg, 6.4, 3.0, 6.0, 0x9a6a3e, 0, 0.7, 0);
+    for (const sx of [-1, 1]) {
+      const r = B(fg, 3.7, 0.25, 6.8, 0x7a2f22, sx * 1.6, 3.7, 0);
+      r.rotation.z = -sx * 0.5;
+    }
+    B(fg, 0.9, 1.0, 0.06, 0xf1d27a, -1.5, 1.6, 3.02);
+    B(fg, 1.0, 1.9, 0.06, 0x3a2416, 1.4, 0.7, 3.02);
+    const wheel = cyl(fg, 2.3, 2.3, 0.5, DARK, 3.75, 0.2, 0, 14);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(3.75, 2.5, 0);
+    for (let i = 0; i < 4; i++) B(fg, 0.12, 4.4, 0.12, WOOD, 3.75, 0.3, 0, 0).rotation.x = (i * Math.PI) / 4;
+    // The jib: out over the water (+z), rising; two stays back to the cabin.
+    const jib = B(fg, 0.6, 0.6, 15, WOOD, 0, 0, 0);
+    jib.rotation.x = -0.42;
+    jib.position.set(0, 4.2, 7.6);
+    for (const sx of [-0.6, 0.6]) {
+      const st = B(fg, 0.08, 0.08, 14.5, ROPE, 0, 0, 0);
+      st.rotation.x = -0.15;
+      st.position.set(sx, 6.6, 6.4);
+    }
+    cyl(fg, 0.45, 0.45, 0.3, DARK, 0, 9.9, 14.4, 10).rotation.x = Math.PI / 2; // pulley block
+    const frame = bake(fg);
+    const holder = new THREE.Group();
+    holder.add(frame);
+    holder.position.y = H;
+    root.add(holder);
+    // The load: a rope from the jib's pulley down to a cargo crate.
+    const sp = new THREE.Group();
+    B(sp, 0.06, 6.0, 0.06, ROPE, 0, 1.6, 0);
+    for (const sx of [-1, 1]) {
+      const r = B(sp, 0.05, 1.7, 0.05, ROPE, sx * 0.5, 0.7, 0);
+      r.rotation.z = sx * 0.4;
+    }
+    B(sp, 1.8, 1.4, 1.6, 0xa77b4c, 0, -0.7, 0);
+    B(sp, 1.84, 0.12, 1.64, 0x5a3a22, 0, 0.1, 0);
+    const spreader = bake(sp);
+    const sh = new THREE.Group();
+    sh.add(spreader);
+    const spY = H + 2.8, spZ = 14.4;
+    sh.position.set(0, spY, spZ);
+    root.add(sh);
+    return { kind: "gantry", harbor: true, f, c, S, H, root, legs, frame: holder, spreader: sh, spY, spZ, spTo: -0.6, feet: f.solids.filter((s) => s.kind === "craneFoot"), state: "up", damage: 0 };
+  }
   // ----------------------------------------------------------- tower --
   buildTower(scene, f) {
     const t = f.tower;
@@ -123,7 +205,7 @@ export class Cranes {
         }
         a.frame.position.set(0, a.H, 0);
         a.frame.rotation.set(0, 0, 0);
-        a.spreader.position.set(0, a.H - 4.7, 1.0);
+        a.spreader.position.set(0, a.spY ?? a.H - 4.7, a.spZ ?? 1.0);
         a.spreader.rotation.set(0, 0, 0);
       } else {
         a.lower.scale.set(1, 1, 1);
@@ -213,7 +295,8 @@ export class Cranes {
     }
     // The spreader drops straight down a little later.
     const us = drop((t - 0.4) / 0.6);
-    a.spreader.position.y = a.H - 4.7 + (0.2 - (a.H - 4.7)) * us;
+    const sy = a.spY ?? a.H - 4.7;
+    a.spreader.position.y = sy + ((a.spTo ?? 0.2) - sy) * us;
     a.spreader.rotation.z = 0.3 * a.side * us;
     if (!a.landed && t >= 0.25 + 0.85 * 0.82) {
       a.landed = true;

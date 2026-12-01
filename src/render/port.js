@@ -31,6 +31,80 @@ function paint(g, hex) {
   if (g.attributes.uv) g.deleteAttribute("uv");
   return g.index ? g.toNonIndexed() : g;
 }
+// The sea's texture (drawn once, 512 px): base blue, soft swell bands,
+// short curved ripple strokes in lighter and darker blues, a few glints.
+function waterTexture() {
+  if (typeof document === "undefined") return null;
+  const S = 512, cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, S, S);
+  let seed = 7;
+  const r = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  // Swells: wide soft bands (wrapping, so the tile joins).
+  for (let k = 0; k < 6; k++) {
+    const y = r() * S, a = 0.05 + r() * 0.05;
+    for (const off of [-S, 0, S]) {
+      const grd = g.createLinearGradient(0, y + off - 40, 0, y + off + 40);
+      grd.addColorStop(0, "rgba(0,40,80,0)");
+      grd.addColorStop(0.5, `rgba(0,40,80,${a})`);
+      grd.addColorStop(1, "rgba(0,40,80,0)");
+      g.fillStyle = grd;
+      g.fillRect(0, y + off - 40, S, 80);
+    }
+  }
+  // Ripples: short arcs, light and dark, drawn wrapped at the edges.
+  g.lineCap = "round";
+  for (let k = 0; k < 420; k++) {
+    const x = r() * S, y = r() * S, len = 10 + r() * 26, light = r() < 0.55;
+    g.strokeStyle = light ? `rgba(255,255,255,${0.18 + r() * 0.25})` : `rgba(0,30,70,${0.1 + r() * 0.12})`;
+    g.lineWidth = 1.5 + r() * 2.5;
+    for (const [ox, oy] of [[0, 0], [-S, 0], [S, 0], [0, -S], [0, S]]) {
+      g.beginPath();
+      g.moveTo(x + ox - len / 2, y + oy);
+      g.quadraticCurveTo(x + ox, y + oy - 4 - r() * 3, x + ox + len / 2, y + oy);
+      g.stroke();
+    }
+  }
+  for (let k = 0; k < 40; k++) {
+    g.fillStyle = `rgba(255,255,255,${0.35 + r() * 0.3})`;
+    g.fillRect(r() * S, r() * S, 2 + r() * 4, 1.5);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+// Quads between two rings of points (same count, closed), one colour.
+function loft(list, a, b, hex, flip = false) {
+  const pos = [];
+  for (let i = 0; i < a.length; i++) {
+    const j = (i + 1) % a.length;
+    const quad = [a[i], a[j], b[j], a[i], b[j], b[i]];
+    if (flip) quad.reverse();
+    for (const p of quad) pos.push(p[0], p[1], p[2]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  list.push(paint(g, hex));
+}
+// A flat polygon (fan from its centroid) at its own heights.
+function fan(list, ring, hex, flip = false) {
+  const c = ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length, s[2] + p[2] / ring.length], [0, 0, 0]);
+  const pos = [];
+  for (let i = 0; i < ring.length; i++) {
+    const t = [c, ring[i], ring[(i + 1) % ring.length]];
+    if (flip) t.reverse();
+    for (const p of t) pos.push(p[0], p[1], p[2]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  list.push(paint(g, hex));
+}
 function box(list, x, y, z, w, h, d, hex, ry = 0) {
   const g = new THREE.BoxGeometry(w, h, d);
   if (ry) g.rotateY(ry);
@@ -42,8 +116,11 @@ export class PortRenderer {
   constructor(scene) {
     this.scene = scene;
     this.group = null;
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, flatShading: true });
-    this.waterMaterial = new THREE.MeshStandardMaterial({ color: C.water, roughness: 0.28, metalness: 0.05, flatShading: true });
+    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, flatShading: true, side: THREE.DoubleSide });
+    // The sea: a static painted texture (soft swells, ripple strokes, a few
+    // glints; no animation, no reflections) over a large-scale colour
+    // drift in the vertex colours, so the tiling does not show.
+    this.waterMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, map: waterTexture(), vertexColors: true, roughness: 0.35, metalness: 0.02 });
     this.splashes = [];
     this.seenEvent = 0;
     // Splash pool: a ring and a few drops per splash (shared, never per map).
@@ -75,8 +152,21 @@ export class PortRenderer {
     // Water: one big flat sheet a little below the quay (a darker band
     // further out), a foam line along the quay and round the hulls.
     for (const w of layout.water) {
-      const g = new THREE.PlaneGeometry(w.x1 - w.x0, w.z1 - w.z0, 1, 1).rotateX(-Math.PI / 2);
+      const W = w.x1 - w.x0, D = w.z1 - w.z0, nx = Math.max(1, Math.round(W / 12)), nz = Math.max(1, Math.round(D / 12));
+      const g = new THREE.PlaneGeometry(W, D, nx, nz).rotateX(-Math.PI / 2);
       g.translate((w.x0 + w.x1) / 2, -0.9, (w.z0 + w.z1) / 2);
+      // World-scale UVs (a tile every 34 m) and a slow colour drift.
+      const P = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(P.count * 3);
+      const deep = new THREE.Color(0x1f6f9e), shallow = new THREE.Color(0x3a9cc4), tmp = new THREE.Color();
+      for (let i = 0; i < P.count; i++) {
+        const x = P.getX(i), z = P.getZ(i);
+        uv.setXY(i, x / 34, z / 34);
+        const near = Math.max(0, Math.min(1, (z - (layout.ground?.z1 ?? 0)) / 60));
+        const drift = 0.5 + 0.25 * Math.sin(x * 0.043 + z * 0.021) + 0.25 * Math.sin(x * 0.017 - z * 0.051 + 1.3);
+        tmp.copy(shallow).lerp(deep, Math.min(1, near * 0.8 + drift * 0.35));
+        col.set([tmp.r, tmp.g, tmp.b], i * 3);
+      }
+      g.setAttribute("color", new THREE.BufferAttribute(col, 3));
       const m = new THREE.Mesh(g, this.waterMaterial);
       m.receiveShadow = true;
       this.group.add(m);
@@ -96,7 +186,7 @@ export class PortRenderer {
     // side rails.
     for (const m of layout.mounds.filter((q2) => q2.ramp)) this.buildGangway(parts, m, layout.mounds);
     // Ship-to-shore cranes (decor; their legs on the apron are solid).
-    for (const c of layout.quayCranes) this.buildQuayCrane(parts, c);
+    // (The harbour cranes are breakable now: locations runtime, cranes.js.)
     if (layout.pier) this.buildPier(parts, layout);
     const g = mergeGeometries(parts);
     parts.forEach((p) => p.dispose());
@@ -105,52 +195,93 @@ export class PortRenderer {
     this.group.add(mesh);
   }
   buildShip(list, s, layout) {
-    // A wooden sailing ship (the redesign): a dark oak hull with lighter
-    // wales and a painted band, a raked bow with a bowsprit, a planked
-    // deck, wooden bulwarks with a cap rail, and a stern castle (the
-    // layout's bridge house) with gallery windows, a lantern and a flag.
-    // Masts, cabins, kegs and cargo on deck are the breakable kit drawn by
-    // the locations runtime (hazards.js).
-    const H = s.deckH, L = 2 * s.len, B = 2 * s.beam;
-    const bowDir = s.stern === "west" ? 1 : -1; // the bow end
-    const OAK = 0x5a3a22, WALE = 0x7a5232, BAND = s.color, PLANK = 0xa77b4c, SEAM = 0x6b4a2e, TRIM = 0xe6c46a;
-    box(list, s.x, (H - 3) / 2 - 0.05, s.z, L, H + 3 - 0.1, B, OAK);
-    box(list, s.x, -0.9, s.z, L + 0.1, 0.5, B + 0.1, 0x2a2420);
-    for (const y of [0.6, 1.8]) box(list, s.x, y, s.z, L + 0.08, 0.28, B + 0.08, WALE);
-    box(list, s.x, H - 1.3, s.z, L + 0.06, 0.55, B + 0.06, BAND);
-    box(list, s.x, H - 0.4, s.z, L + 0.1, 0.18, B + 0.1, TRIM);
-    // Gun ports along the band (dark squares), both sides.
-    for (let x = -s.len + 6; x <= s.len - 6; x += 6)
-      for (const sd of [-1, 1]) box(list, s.x + x, H - 1.3, s.z + sd * (s.beam + 0.06), 0.8, 0.5, 0.04, 0x1f1712);
-    // The bow: a pointed prism from the keel to the deck.
-    const sh = new THREE.Shape();
-    sh.moveTo(0, -s.beam);
-    sh.lineTo(bowDir * 8, 0);
-    sh.lineTo(0, s.beam);
-    sh.closePath();
-    const top = H - 0.05, bot = -3;
-    const bow = new THREE.ExtrudeGeometry(sh, { depth: top - bot, bevelEnabled: false });
-    bow.rotateX(-Math.PI / 2);
-    bow.translate(s.x + bowDir * s.len, bot, s.z);
-    bow.computeVertexNormals();
-    list.push(paint(bow, OAK));
-    const plate = new THREE.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: false });
-    plate.rotateX(-Math.PI / 2);
-    plate.translate(s.x + bowDir * s.len, H - 0.05, s.z);
-    list.push(paint(plate, PLANK));
-    // Bowsprit (a spar out over the water, rising), a figurehead block.
-    // (Short and steep: the two bows face each other across the gap.)
-    const spar = new THREE.CylinderGeometry(0.22, 0.36, 8, 6);
-    spar.rotateZ(bowDir * (-Math.PI / 2 + 0.55));
-    spar.translate(s.x + bowDir * (s.len + 5.6), H + 2.0, s.z);
+    // A wooden sailing ship (detail pass): a curved hull lofted in layered
+    // planks from a rounded stern to a raked, rising bow, wider at the
+    // deck than at the waterline, a coppered bottom, dark wales, a painted
+    // strake with gun ports, gilded trim; the stern castle in two tiers
+    // with gallery windows and quarter galleries, a raised quarterdeck
+    // with stairs, a bowsprit, a figurehead, an anchor. The deck keeps its
+    // full usable size (80 x 32 m). Masts, sails, cabins, kegs and cargo
+    // are the breakable kit (hazards.js, flyers).
+    // (E: the bow's reach past the deck; the two bows face each other
+    // across a 22 m gap, so they stay short.)
+    const H = s.deckH, b = s.beam, len = s.len, E = 5.5;
+    const dir = s.stern === "west" ? 1 : -1; // the bow is toward +x * dir
+    const OAK = 0x5a3a22, WALE = 0x7a5232, PLANK = 0xa77b4c, SEAM = 0x6b4a2e, TRIM = 0xe6c46a, COPPER = 0x9c5a2e, BAND = s.color;
+    const P = (u, y, v) => [s.x + u * dir, y, s.z + v];
+    // One ring of the hull outline at height y (kb, ke: beam and bow
+    // scale; rise: the sheer, lifting the bow and a little the stern).
+    const ring = (y, kb, ke, rise = 0) => {
+      const pts = [], at = (u, v) => {
+        const bow = u > len ? ((u - len) / E) ** 2 : 0, stern = u < -len + 3 ? ((-len + 3 - u) / 4) * 0.25 : 0;
+        pts.push(P(u, y + rise * (bow + stern), v));
+      };
+      for (let k = 0; k <= 8; k++) {
+        const th = Math.PI / 2 + (k / 8) * Math.PI, c = Math.cos(th);
+        at(-len + 3 - 4 * kb * Math.pow(Math.abs(c), 0.35), b * kb * Math.sin(th));
+      }
+      at(len * 0.5, -b * kb);
+      for (let k = 0; k <= 10; k++) {
+        const t = k / 10, q = 1 - t;
+        // Quadratic curve (len, -b) -> control (len + 0.7E, -0.95b) -> tip.
+        at(q * q * len + 2 * q * t * (len + 0.7 * E * ke) + t * t * (len + E * ke), q * q * -b * kb + 2 * q * t * (-0.95 * b * kb));
+      }
+      for (let k = 9; k >= 0; k--) {
+        const t = k / 10, q = 1 - t;
+        at(q * q * len + 2 * q * t * (len + 0.7 * E * ke) + t * t * (len + E * ke), -(q * q * -b * kb + 2 * q * t * (-0.95 * b * kb)));
+      }
+      at(len * 0.5, b * kb);
+      return pts;
+    };
+    const L = [ring(-3, 0.72, 0.55), ring(-0.9, 0.86, 0.78), ring(0.3, 0.92, 0.86, 0.3), ring(1.5, 0.96, 0.92, 0.6), ring(2.5, 0.99, 0.97, 0.9), ring(H - 0.45, 1, 1, 1.2), ring(H - 0.03, 1, 1, 1.4)];
+    const bands = [COPPER, 0x3a2a1e, OAK, WALE, BAND, OAK];
+    const flip = dir < 0;
+    for (let k = 0; k < L.length - 1; k++) loft(list, L[k], L[k + 1], bands[k], flip);
+    fan(list, L[0], COPPER, !flip);
+    // Plank seams on the topsides (thin darker strakes) and a gilded rail.
+    for (const y of [0.95, 2.05, 3.05]) {
+      const r0 = ring(y - 0.04, y < 1.5 ? 0.945 : y < 2.5 ? 0.975 : 0.995, 0.95, 0.6), r1 = ring(y + 0.04, y < 1.5 ? 0.948 : y < 2.5 ? 0.978 : 0.998, 0.95, 0.6);
+      loft(list, r0.map((p) => [p[0] + (p[0] - s.x) * 0.002, p[1], p[2] + (p[2] - s.z) * 0.01]), r1.map((p) => [p[0] + (p[0] - s.x) * 0.002, p[1], p[2] + (p[2] - s.z) * 0.01]), SEAM, flip);
+    }
+    // Deck: planks with seams (the drivable surface is the mound), the bow
+    // and stern decks on the hull's own outline.
+    fan(list, ring(H - 0.07, 1, 1, 0), PLANK, flip);
+    box(list, s.x, H - 0.02, s.z, 2 * len - 0.2, 0.06, 2 * b - 0.2, PLANK);
+    for (let z = -b + 1.2; z < b - 0.6; z += 1.2) box(list, s.x, H + 0.015, s.z + z, 2 * len - 0.4, 0.015, 0.08, SEAM);
+    // Gun ports along the painted strake, both sides.
+    for (let u = -len + 8; u <= len - 4; u += 6)
+      for (const sd of [-1, 1]) {
+        const p = P(u, H - 1.2, sd * (b + 0.03));
+        box(list, p[0], p[1], p[2], 0.8, 0.55, 0.06, 0x1f1712);
+        box(list, p[0], p[1] + 0.33, p[2] + sd * 0.02, 1.0, 0.1, 0.06, TRIM);
+      }
+    // The bow rail following the curve (decorative: the deck's own edge is
+    // the solid bulwark), the figurehead, the bowsprit, an anchor.
+    const top = L[L.length - 1];
+    for (let i = 10; i < top.length - 1; i++) {
+      const [x0, y0, z0] = top[i], [x1, y1, z1] = top[i + 1];
+      if ((x0 - s.x) * dir < len - 0.5 && (x1 - s.x) * dir < len - 0.5) continue;
+      const l = Math.hypot(x1 - x0, z1 - z0), g = new THREE.BoxGeometry(l + 0.1, 0.16, 0.22);
+      g.rotateY(-Math.atan2(z1 - z0, x1 - x0));
+      g.translate((x0 + x1) / 2, (y0 + y1) / 2 + 1.05, (z0 + z1) / 2);
+      list.push(paint(g, TRIM));
+      box(list, x0, y0 + 0.5, z0, 0.18, 1.0, 0.18, WALE);
+    }
+    const tip = P(len + E, H + 1.4, 0);
+    box(list, tip[0] + dir * 0.4, H - 0.6, tip[2], 1.0, 1.8, 0.8, TRIM);
+    // Bowsprit: from the deck's end up past the bow by 4 m (its tip is
+    // where the jib is made fast: hazards.js, port.js BOWSPRIT).
+    const spar = new THREE.CylinderGeometry(0.2, 0.38, 10.6, 6);
+    spar.rotateZ(dir * (-Math.PI / 2 + 0.42));
+    spar.translate(P(len + 4.75, 0, 0)[0], H + 2.15 + 2.1, tip[2]);
     list.push(paint(spar, WALE));
-    box(list, s.x + bowDir * (s.len + 7.2), H - 1.2, s.z, 1.0, 1.4, 0.9, TRIM);
-    // Deck: planks with seams along the ship (the drivable surface is the
-    // mound).
-    box(list, s.x, H - 0.02, s.z, L - 0.2, 0.06, B - 0.2, PLANK);
-    for (let z = -s.beam + 1.2; z < s.beam - 0.6; z += 1.2) box(list, s.x, H + 0.015, s.z + z, L - 0.4, 0.015, 0.08, SEAM);
-    // Bulwarks (wood, a cap rail) and the stern castle (their solids are
-    // the layout's).
+    for (const sd of [-1, 1]) {
+      const a = P(len + 2, H - 1.2, sd * (b + 0.15));
+      box(list, a[0], a[1] - 1.6, a[2], 0.18, 2.4, 0.12, 0x2a2624);
+      box(list, a[0], a[1] - 1.7, a[2], 1.6, 0.18, 0.12, 0x2a2624);
+      box(list, a[0], a[1] + 0.6, a[2], 0.7, 0.14, 0.14, 0x2a2624);
+    }
+    // Bulwarks along the deck (wood, a cap rail) and the stern castle.
     for (const o of layout.obstacles) {
       if (o.ship !== s.id) continue;
       if (o.kind === "bulwark") {
@@ -160,29 +291,64 @@ export class PortRenderer {
           box(list, o.x, H + 1.15, o.z, o.w + 0.1, 0.14, o.d + 0.25, TRIM);
         }
       }
+      if (o.kind === "quarterdeck") {
+        // The raised quarterdeck before the castle: planked, a balustrade
+        // along its front, a staircase up at each side.
+        const sx = -dir; // (toward the stern)
+        box(list, o.x, H + o.top / 2 - H / 2, o.z, o.w, o.top - H, o.d, OAK);
+        box(list, o.x, o.top - 0.02, o.z, o.w, 0.06, o.d, PLANK);
+        const fx = o.x - sx * (o.w / 2 - 0.1);
+        for (let z = o.z - o.d / 2 + 0.6; z < o.z + o.d / 2 - 0.4; z += 0.7) box(list, fx, o.top + 0.45, z, 0.12, 0.9, 0.12, TRIM);
+        box(list, fx, o.top + 0.95, o.z, 0.16, 0.12, o.d, WALE);
+        for (const sd of [-1, 1])
+          for (let k = 0; k < 5; k++) box(list, fx - sx * (0.25 + k * 0.32), H + 0.15 + k * 0.28, o.z + sd * (o.d / 2 - 1.6), 0.32 + k * 0.32, 0.12, 2.2, k % 2 ? PLANK : SEAM);
+      }
       if (o.kind === "bridgeHouse") {
-        const sx = s.stern === "west" ? -1 : 1;
-        box(list, o.x, H + 2.6, o.z, o.w, 5.2, o.d, WALE);
-        box(list, o.x, H + 5.3, o.z, o.w + 0.6, 0.3, o.d + 0.6, OAK);
-        // Gallery windows on the inboard face and the stern.
-        for (let z = -s.beam + 3; z <= s.beam - 3; z += 3.2) {
-          box(list, o.x - sx * (o.w / 2 + 0.03), H + 2.6, o.z + z, 0.06, 1.4, 1.6, 0xf1d27a);
-          box(list, o.x + sx * (o.w / 2 + 0.03), H + 2.8, o.z + z, 0.06, 1.6, 1.8, 0xf1d27a);
+        const sx = -dir, W = o.w, D = o.d;
+        // Lower tier, upper tier set back toward the stern.
+        box(list, o.x, H + 1.7, o.z, W, 3.4, D, WALE);
+        box(list, o.x, H + 3.45, o.z, W + 0.4, 0.2, D + 0.4, OAK);
+        box(list, o.x + sx * 1.2, H + 4.55, o.z, W - 2.4, 2.0, D - 3, OAK);
+        box(list, o.x + sx * 1.2, H + 5.6, o.z, W - 2.0, 0.18, D - 2.6, 0x4a3426);
+        // Gallery windows (lit) on the stern, a row on the inboard face.
+        for (let z = -D / 2 + 2.5; z <= D / 2 - 2.5; z += 2.6) {
+          box(list, o.x + sx * (W / 2 + 0.03), H + 1.9, o.z + z, 0.06, 1.6, 1.4, 0xf1d27a);
+          box(list, o.x + sx * (W / 2 + 0.06), H + 2.8, o.z + z, 0.08, 0.14, 1.7, TRIM);
+          box(list, o.x - sx * (W / 2 + 0.03), H + 2.0, o.z + z, 0.06, 1.1, 1.0, 0xf1d27a);
         }
-        box(list, o.x - sx * (o.w / 2 + 0.05), H + 1.0, o.z, 0.08, 2.2, 1.4, 0x3a2416); // door
-        // Railing on the castle roof, the stern lantern and a flag.
-        for (const zz of [-s.beam + 0.3, s.beam - 0.3]) box(list, o.x, H + 5.9, o.z + zz, o.w, 0.9, 0.15, TRIM);
-        box(list, o.x + sx * (o.w / 2 - 0.4), H + 5.45, o.z, 0.5, 2.4, 0.5, OAK);
-        box(list, o.x + sx * (o.w / 2 - 0.4), H + 7.9, o.z, 0.9, 1.0, 0.9, 0xffd36a);
-        box(list, o.x, H + 5.45, o.z, 0.25, 7, 0.25, OAK);
-        box(list, o.x - sx * 1.4, H + 11.2, o.z, 2.6, 1.6, 0.06, BAND);
+        for (let z = -D / 2 + 4; z <= D / 2 - 4; z += 3.2) box(list, o.x + sx * (1.2 - (W - 2.4) / 2 - 0.03), H + 4.6, o.z + z, 0.06, 0.9, 1.0, 0xf1d27a);
+        // Quarter galleries bulging out of the hull's sides at the stern.
+        for (const sd of [-1, 1]) {
+          box(list, o.x + sx * 1, H + 1.6, o.z + sd * (D / 2 + 0.7), 4, 2.8, 1.4, WALE);
+          box(list, o.x + sx * 1, H + 1.9, o.z + sd * (D / 2 + 1.42), 3, 1.2, 0.06, 0xf1d27a);
+          box(list, o.x + sx * 1, H + 3.0, o.z + sd * (D / 2 + 0.7), 4.3, 0.2, 1.6, TRIM);
+        }
+        // Railing round the castle roof, the ship's wheel, stern lanterns
+        // and the ensign.
+        for (const zz of [-D / 2 + 0.3, D / 2 - 0.3]) box(list, o.x, H + 4.0, o.z + zz, W, 0.9, 0.15, TRIM);
+        box(list, o.x - sx * (W / 2 - 0.2), H + 4.0, o.z, 0.15, 0.9, D, TRIM);
+        const wh = new THREE.TorusGeometry(0.75, 0.08, 6, 14);
+        wh.rotateY(Math.PI / 2);
+        wh.translate(o.x - sx * (W / 2 - 1.4), H + 4.7, o.z);
+        list.push(paint(wh, WALE));
+        box(list, o.x - sx * (W / 2 - 1.4), H + 3.55, o.z, 0.25, 1.2, 0.25, OAK);
+        for (const zz of [-3, 0, 3]) {
+          box(list, o.x + sx * (W / 2 - 0.3), H + 5.8, o.z + zz, 0.2, 1.8, 0.2, OAK);
+          box(list, o.x + sx * (W / 2 - 0.3), H + 7.6, o.z + zz, 0.8, 1.0, 0.8, 0xffd36a);
+        }
+        box(list, o.x + sx * 2, H + 5.6, o.z, 0.25, 8, 0.25, OAK);
+        box(list, o.x + sx * 0.6, H + 12.4, o.z, 2.6, 1.6, 0.06, BAND);
       }
     }
     // Name board on the hull side.
-    box(list, s.x - bowDir * 6, H - 2.3, s.z + s.beam + 0.05, 10, 0.7, 0.06, TRIM);
+    const nb = P(-len * 0.35, H - 2.3, b + 0.06);
+    box(list, nb[0], nb[1], nb[2], 10, 0.7, 0.06, TRIM);
   }
+  // A boarding ramp (detail pass): oak planks across it with dark seams,
+  // a wooden railing each side (posts, top rail, mid rail). The surface
+  // follows the mound height exactly (the same ramp to drive).
   buildGangway(list, m, mounds) {
-    const n = 14, len = m.len * 2, w = m.w * 2;
+    const n = 28, len = m.len * 2, w = m.w * 2;
     const z0 = m.z - m.len, x = m.x;
     const pos = [];
     for (let k = 0; k < n; k++) {
@@ -192,21 +358,30 @@ export class PortRenderer {
       pos.push(L, ya, za, R, ya, za, R, yb, zb, L, ya, za, R, yb, zb, L, yb, zb);
       // Underside and sides (a slab 0.5 m thick).
       for (const sx of [L, R]) pos.push(sx, ya, za, sx, yb, zb, sx, yb - 0.6, zb, sx, ya, za, sx, yb - 0.6, zb, sx, ya - 0.6, za);
-      // Side rails (posts and a top bar).
+      // Plank seams across (every 0.7 m) and an edge beam each side.
+      for (let z = za; z < zb; z += 0.7) {
+        const y = ya + ((yb - ya) * (z - za)) / (zb - za);
+        box(list, x, y + 0.012, z, w - 0.2, 0.012, 0.07, 0x5a3a22);
+      }
+      // Wooden railing: a post every other step, top and mid rails.
       for (const sx of [L - 0.3, R + 0.3]) {
-        const g = new THREE.BoxGeometry(0.12, 1.1, 0.12);
-        g.translate(sx, ya + 0.55, za);
-        list.push(paint(g, C.rail));
-        const bar = new THREE.BoxGeometry(0.1, 0.1, Math.hypot(zb - za, yb - ya));
-        bar.rotateX(-Math.atan2(yb - ya, zb - za));
-        bar.translate(sx, (ya + yb) / 2 + 1.1, (za + zb) / 2);
-        list.push(paint(bar, C.rail));
+        if (k % 2 === 0) {
+          const g = new THREE.BoxGeometry(0.18, 1.15, 0.18);
+          g.translate(sx, ya + 0.57, za);
+          list.push(paint(g, 0x5a3a22));
+        }
+        for (const [h, t] of [[1.1, 0.14], [0.55, 0.09]]) {
+          const bar = new THREE.BoxGeometry(t, t, Math.hypot(zb - za, yb - ya) + 0.02);
+          bar.rotateX(-Math.atan2(yb - ya, zb - za));
+          bar.translate(sx, (ya + yb) / 2 + h, (za + zb) / 2);
+          list.push(paint(bar, 0x7a5232));
+        }
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();
-    list.push(paint(g, C.gangway));
+    list.push(paint(g, 0xa77b4c));
   }
   // The lighthouse pier: a stone body from the sea bed up, a cobbled top
   // level with the quay, the parapets (the layout's solids), lamps.

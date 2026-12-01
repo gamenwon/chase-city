@@ -143,6 +143,8 @@ export class CityRenderer {
     // PORT CITY scenery (water, ships, gangways, quay cranes, splashes):
     // built only while the port is the map, dropped with it.
     this.port = new PortRenderer(this.scene);
+    // (The pier and quay tops take the cobble texture like the streets.)
+    this.gfx?.patch(this.port.material);
     this.port.setLayout(layout);
     this.targetView = new TargetRenderer(this.scene);
     if (this.gfx.on) this.targetView.setGfx(this.gfx);
@@ -310,6 +312,7 @@ export class CityRenderer {
   patchWorld() {
     this.gfx.patch(this.world?.material);
     this.gfx.patch(this.world?.buildingMaterial, { building: true });
+    this.gfx.patch(this.cells?.material, { building: true });
   }
   // Weather (test build): "clear", "snow" or "rain".
   setWeather(mode) {
