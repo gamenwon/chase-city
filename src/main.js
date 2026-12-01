@@ -57,6 +57,7 @@ const menus = new Menus({
   onExitToMain: () => exitToMain(),
   onSound: (kind, on) => setSound(kind, on),
   onControl: (mode) => setControl(mode),
+  onBgm: (track) => setBgm(track),
 });
 const
   sim = new Simulation(mapLayout(startMap.id), {
@@ -140,6 +141,32 @@ function setControl(mode, remember = true) {
     } catch {}
 }
 setControl(readControl(), false);
+// BGM comparison test (audio/hiphop.js): the original track or one of the
+// three synthesized hip-hop tracks; ?bgm=original|A|B|C or the options
+// popup; remembered.
+const bgmKey = "chase-city-bgm-track";
+function readBgm() {
+  const q = params.get("bgm");
+  const pick = (v) => (v === "original" ? v : ["A", "B", "C"].includes((v || "").toUpperCase()) ? v.toUpperCase() : null);
+  if (pick(q)) return pick(q);
+  try {
+    return pick(localStorage.getItem(bgmKey)) || "original";
+  } catch {
+    return "original";
+  }
+}
+let bgmTrack = readBgm();
+function setBgm(track, remember = true) {
+  bgmTrack = track;
+  audio.setTrack(track);
+  menus.setBgm(track, audio.music.playing);
+  if (remember)
+    try {
+      localStorage.setItem(bgmKey, track);
+    } catch {}
+}
+audio.onTrack = (playing) => menus.setBgm(bgmTrack, playing);
+setBgm(bgmTrack, false);
 try {
   renderer = new CityRenderer(document.querySelector("#game"), sim.layout, {
     mobile,

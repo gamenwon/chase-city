@@ -25,8 +25,9 @@ const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ pre
 const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
 
 export class Menus {
-  constructor({ onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl }) {
-    this.cb = { onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl };
+  constructor({ onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl, onBgm }) {
+    this.cb = { onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl, onBgm };
+    for (const b of document.querySelectorAll("[data-bgm]")) b.addEventListener("click", () => this.cb.onBgm?.(b.dataset.bgm));
     // Control mode (comparison test): A / B / C, switched at once.
     for (const b of document.querySelectorAll("[data-ctl]")) b.addEventListener("click", () => this.cb.onControl?.(b.dataset.ctl));
     this.home = $("home");
@@ -199,6 +200,13 @@ export class Menus {
   hideOptions() {
     this.confirm(false);
     this.options.hidden = true;
+  }
+  // BGM test: the chosen track pressed; busy while it is being made.
+  setBgm(track, playing) {
+    for (const b of document.querySelectorAll("[data-bgm]")) {
+      b.setAttribute("aria-pressed", String(b.dataset.bgm === track));
+      b.setAttribute("aria-busy", String(b.dataset.bgm === track && playing !== track));
+    }
   }
   setControl(mode) {
     for (const b of document.querySelectorAll("[data-ctl]")) b.setAttribute("aria-pressed", String(b.dataset.ctl === mode));

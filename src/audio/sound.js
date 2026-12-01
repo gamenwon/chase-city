@@ -1,4 +1,42 @@
 import { clamp } from "../game/config.js";
+import { renderHipHop, HIPHOP_RATE } from "./hiphop.js";
+// BGM test selection: the original file, or one of the three hip-hop
+// tracks synthesized in code (hiphop.js).
+export const BGM_TRACKS = Object.freeze(["original", "A", "B", "C"]);
+// Render a hip-hop track off the main thread (a worker, dropped when
+// done); without workers (or if one fails), on the main thread.
+function renderTrack(id) {
+  const local = () => new Promise((ok, fail) => setTimeout(() => {
+    try {
+      ok({ ...renderHipHop(id, HIPHOP_RATE), by: "main" });
+    } catch (e) {
+      fail(e);
+    }
+  }, 0));
+  let w = null;
+  try {
+    // (A classic worker: the build makes it one script, which every
+    // mobile browser and WebView with workers can start.)
+    // (The dev server serves modules: a module worker there.)
+    if (typeof Worker === "function")
+      w = import.meta.env?.DEV ? new Worker(new URL("./hiphop-worker.js", import.meta.url), { type: "module" }) : new Worker(new URL("./hiphop-worker.js", import.meta.url));
+  } catch {
+    w = null;
+  }
+  if (!w) return local();
+  return new Promise((ok, fail) => {
+    w.onmessage = (e) => {
+      w.terminate();
+      if (e.data.error) fail(new Error(e.data.error));
+      else ok({ ...e.data, by: "worker" });
+    };
+    w.onerror = () => {
+      w.terminate();
+      local().then(ok, fail);
+    };
+    w.postMessage({ id, rate: HIPHOP_RATE });
+  });
+}
 export function soundTargets(sim) {
   const p = sim.player,
     speed = Math.hypot(p.vx, p.vz);
@@ -81,7 +119,7 @@ export class SoundSystem {
     this.lastCity = 0;
     this.cooldowns = {};
     this.lastTargets = null;
-    this.music = { state: "none", source: null, gain: null };
+    this.music = { state: "none", source: null, gain: null, track: "original", token: 0, original: null, generated: null };
   }
   unlock() {
     try {
@@ -312,38 +350,102 @@ export class SoundSystem {
   // Fetch, decode and start the music loop once (after a user gesture).
   startMusic() {
     const m = this.music;
-    if (!this.context || !m.gain || m.state !== "none" || typeof fetch !== "function") return;
-    m.state = "loading";
-    const c = this.context;
-    const base = globalThis.document?.baseURI ?? globalThis.location?.href;
-    const url = base ? new URL(MUSIC.url, base).href : MUSIC.url;
-    Promise.resolve()
-      .then(() => fetch(url))
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
-      .then((data) => new Promise((ok, fail) => {
-        // Old Safari only has the callback form.
-        const p = c.decodeAudioData(data, ok, fail);
-        if (p?.then) p.then(ok, fail);
-      }))
-      .then((buffer) => {
-        const source = c.createBufferSource();
-        source.buffer = buffer;
-        source.loop = true;
-        // Skip the encoder's leading padding: the track starts on a hit.
-        const ch = buffer.getChannelData(0);
-        let first = 0;
-        while (first < Math.min(ch.length, 8192) && Math.abs(ch[first]) < 1e-4) first++;
-        source.loopStart = first / buffer.sampleRate;
-        source.loopEnd = Math.min(buffer.duration, source.loopStart + MUSIC.loopSeconds);
-        source.connect(m.gain);
-        source.start(0, source.loopStart);
-        m.source = source;
-        m.state = "playing";
-        this.musicLevel();
+    if (!this.context || !m.gain || m.state !== "none") return;
+    this.loadTrack(m.track);
+  }
+  // BGM test: switch the music (crossfades; the volume, BGM switch and
+  // ducking act on the same music bus whatever plays).
+  setTrack(track) {
+    const m = this.music;
+    if (!BGM_TRACKS.includes(track)) track = "original";
+    if (track === m.track && m.state !== "failed") return;
+    m.track = track;
+    if (this.context && m.gain && m.state !== "none") this.loadTrack(track);
+  }
+  loadTrack(track) {
+    const m = this.music, c = this.context, token = ++m.token;
+    if (!m.source) m.state = "loading";
+    if (track === "original") {
+      if (m.original) return this.playLoop(m.original.buffer, m.original.start, m.original.end, token);
+      if (typeof fetch !== "function") return;
+      const base = globalThis.document?.baseURI ?? globalThis.location?.href;
+      const url = base ? new URL(MUSIC.url, base).href : MUSIC.url;
+      Promise.resolve()
+        .then(() => fetch(url))
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+        .then((data) => new Promise((ok, fail) => {
+          // Old Safari only has the callback form.
+          const p = c.decodeAudioData(data, ok, fail);
+          if (p?.then) p.then(ok, fail);
+        }))
+        .then((buffer) => {
+          // Skip the encoder's leading padding: the track starts on a hit.
+          const ch = buffer.getChannelData(0);
+          let first = 0;
+          while (first < Math.min(ch.length, 8192) && Math.abs(ch[first]) < 1e-4) first++;
+          const start = first / buffer.sampleRate;
+          m.original = { buffer, start, end: Math.min(buffer.duration, start + MUSIC.loopSeconds) };
+          this.playLoop(buffer, m.original.start, m.original.end, token);
+        })
+        .catch(() => {
+          if (token === m.token && !m.source) m.state = "failed"; // the game carries on without music
+        });
+      return;
+    }
+    // A synthesized track: rendered once, kept while it is the one playing
+    // (one generated track in memory at a time).
+    if (m.generated?.id === track) return this.playLoop(m.generated.buffer, 0, m.generated.buffer.duration, token);
+    const t0 = performance.now();
+    renderTrack(track)
+      .then((r) => {
+        if (token !== m.token) return;
+        const buffer = c.createBuffer(2, r.left.length, r.sampleRate);
+        buffer.getChannelData(0).set(r.left);
+        buffer.getChannelData(1).set(r.right);
+        m.generated = { id: track, buffer, by: r.by, ms: Math.round(performance.now() - t0) };
+        this.playLoop(buffer, 0, r.left.length / r.sampleRate, token);
       })
       .catch(() => {
-        m.state = "failed"; // the game carries on without music
+        if (token === m.token && !m.source) m.state = "failed";
       });
+  }
+  // Start a loop on the music bus, crossfading from whatever played.
+  playLoop(buffer, start, end, token) {
+    const m = this.music, c = this.context;
+    if (token !== m.token) return;
+    const source = c.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = start;
+    source.loopEnd = end;
+    const g = c.createGain();
+    const first = !m.source;
+    g.gain.value = first ? 1 : 0;
+    source.connect(g);
+    g.connect(m.gain);
+    source.start(0, start);
+    if (!first) {
+      g.gain.setTargetAtTime(1, c.currentTime, 0.12);
+      const old = m.source, og = m.sourceGain;
+      og?.gain.setTargetAtTime(0, c.currentTime, 0.12);
+      setTimeout(() => {
+        try {
+          old.stop();
+        } catch {}
+        try {
+          old.disconnect();
+          og?.disconnect();
+        } catch {}
+      }, 900);
+    }
+    m.source = source;
+    m.sourceGain = g;
+    m.state = "playing";
+    m.playing = buffer === m.original?.buffer ? "original" : m.generated?.id;
+    // (A generated track no longer playing is dropped.)
+    if (m.generated && m.playing !== m.generated.id) m.generated = null;
+    this.musicLevel();
+    this.onTrack?.(m.playing);
   }
   // Music level for the current state (fades, never jumps).
   musicLevel(time = 0.6) {
