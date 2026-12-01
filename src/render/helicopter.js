@@ -12,6 +12,9 @@
 // ghost (gameplay readability first). Unlit parts use emissive vertex
 // colours for the lights; one mesh for the body.
 import * as THREE from "three";
+import { groundHeight } from "../game/jumps.js";
+import { overpassLocal } from "../game/overpass.js";
+import { overpassHeight } from "../world/citygen.js";
 import { pieceGeometry, B, cyl } from "../preview/locations/parts.js";
 import { heliBody } from "./cartoon.js";
 
@@ -160,6 +163,9 @@ export class HelicopterRenderer {
     if (dir) this.sun.copy(dir).normalize();
   }
   hide() {
+    // (Gone: the light and its aim go with it.)
+    this.aim = this.aimFor = this.spotAt = null;
+    this.litPlayer = false;
     this.group.visible = this.shadow.visible = this.pool.visible = this.beam.visible = false;
   }
   update(sim, camera, night, dt) {
@@ -226,20 +232,53 @@ export class HelicopterRenderer {
     this.shadow.scale.set(4.3, 1, 6.0);
     this.shadow.rotation.y = h.heading;
     this.shadow.material.opacity = 0.2 * Math.min(1, 0.4 + this.opacity);
-    // The searchlight, all the time it is here (day and night): on the
-    // car exactly (where it is drawn this frame, at its height: hills, the
-    // elevated deck), softer by day.
+    // The searchlight (day and night): from the light under the nose along
+    // where it points, the pool where that beam meets the first surface
+    // (the road, a hill, the elevated deck, a roof). It points at the car
+    // only while the helicopter really has it in range (tracking);
+    // otherwise (flying in, out of range, leaving) at the ground ahead of
+    // the helicopter. The aim moves smoothly, never jumps to the car.
     this.pool.visible = this.beam.visible = true;
     {
       const R = 5.6, p = sim.player;
-      const tx = h.leaving ? h.spot.x : p.x, tz = h.leaving ? h.spot.z : p.z;
-      const ty = (h.leaving ? 0 : p.y || 0) + groundY + 0.04;
+      const fx = h.x - Math.sin(h.heading) * -1.5, fz = h.z - Math.cos(h.heading) * -1.5, fy = h.y - 0.9;
+      const onCar = !!h.tracking;
+      const want = onCar
+        ? { x: p.x, z: p.z, y: p.y || 0 }
+        : { x: h.x - Math.sin(h.heading) * 10, z: h.z - Math.cos(h.heading) * 10, y: null };
+      if (!this.aim || this.aimFor !== h) {
+        // A new helicopter: the light starts under its own nose.
+        this.aimFor = h;
+        this.aim = { x: want.x, z: want.z };
+      }
+      const k = 1 - Math.exp(-(dt || 0) * (onCar ? 7 : 2.6));
+      this.aim.x += (want.x - this.aim.x) * k;
+      this.aim.z += (want.z - this.aim.z) * k;
+      const ay = surfaceHeight(sim, this.aim.x, this.aim.z, onCar && Math.hypot(this.aim.x - p.x, this.aim.z - p.z) < 1.5 ? p.y || 0 : null, sim.layout?.buildings || []);
+      // March down the beam to the first surface it meets (only the
+      // buildings under the beam's span are looked at).
+      const x0 = Math.min(fx, this.aim.x) - 1, x1 = Math.max(fx, this.aim.x) + 1, z0 = Math.min(fz, this.aim.z) - 1, z1 = Math.max(fz, this.aim.z) + 1;
+      const under = (sim.layout?.buildings || []).filter((b) => b.x + b.w / 2 > x0 && b.x - b.w / 2 < x1 && b.z + b.d / 2 > z0 && b.z - b.d / 2 < z1);
+      let tx = this.aim.x, ty = ay, tz = this.aim.z;
+      const dx0 = tx - fx, dy0 = ty - fy, dz0 = tz - fz, L0 = Math.hypot(dx0, dy0, dz0) || 1;
+      for (let d = 2; d < L0; d += 0.8) {
+        const x = fx + (dx0 * d) / L0, y = fy + (dy0 * d) / L0, z = fz + (dz0 * d) / L0;
+        if (y <= surfaceHeight(sim, x, z, null, under)) {
+          tx = x;
+          ty = y;
+          tz = z;
+          break;
+        }
+      }
+      ty += groundY + 0.04;
+      this.spotAt = { x: tx, y: ty, z: tz };
+      // (Is the car in the light? Only when the pool is on it.)
+      this.litPlayer = Math.hypot(tx - p.x, tz - p.z) < R * 0.8 && Math.abs(ty - (p.y || 0)) < 2;
       this.pool.position.set(tx, ty, tz);
       this.pool.scale.set(R, 1, R);
       this.pool.material.opacity = night ? 0.6 : 0.32;
       this.beam.material.opacity = night ? 0.12 : 0.05;
       // Beam from under the nose down to the pool.
-      const fx = h.x - Math.sin(h.heading) * -1.5, fz = h.z - Math.cos(h.heading) * -1.5, fy = h.y - 0.9;
       const dx = tx - fx, dy = ty - fy, dz = tz - fz, len = Math.hypot(dx, dy, dz);
       this.beam.position.set(fx, fy, fz);
       this.q.setFromUnitVectors(this.v.set(0, -1, 0), this.v.set(dx / len, dy / len, dz / len).clone());
@@ -249,3 +288,19 @@ export class HelicopterRenderer {
   }
 }
 void bodyBuild;
+
+// Height of the first surface at (x, z): the ground (hills), the elevated
+// deck where it runs overhead, a building's roof. `car`: the car's own
+// height when the point is the car (on the deck or in the air).
+function surfaceHeight(sim, x, z, car, buildings) {
+  let y = groundHeight(sim.layout?.mounds || [], x, z);
+  if (car != null) y = Math.max(y, car);
+  for (const op of sim.overpasses || []) {
+    if (op.state === "down") continue;
+    const q = overpassLocal(op, x, z);
+    if (q.s > 0 && q.s < op.L && Math.abs(q.lat) < op.W / 2) y = Math.max(y, overpassHeight(op, q.s));
+  }
+  for (const b of buildings)
+    if (Math.abs(b.x - x) < b.w / 2 && Math.abs(b.z - z) < b.d / 2) y = Math.max(y, (b.baseY || 0) + 0.4 + b.h);
+  return y;
+}
