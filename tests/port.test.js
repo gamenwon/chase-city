@@ -48,16 +48,28 @@ test("port: MAP 02 on the downtown frame, about half water, valid for many seeds
     assert.ok(water > 0.45 && water < 0.56, `${(water * 100).toFixed(1)}% water (about half: the ships are the big playground)`);
     assert.equal(L.ships.length, 2);
     for (const s of L.ships) assert.ok(s.gangways.length >= 2, "two ways on and off each ship");
-    // Warehouses, container yards with cranes, the quay cranes.
-    assert.ok(L.buildings.filter((b) => b.warehouse).length >= 4);
+    // The old town: historic houses, timber warehouses, the harbour cranes.
+    assert.ok(L.buildings.filter((b) => b.warehouse && b.style === "historic").length >= 4);
+    assert.ok(L.buildings.filter((b) => b.style === "historic" && !b.warehouse).length >= 15, "rows of historic houses");
+    assert.ok(L.buildings.every((b) => !b.sculpture && !b.billboard), "no giant roof sculptures or billboards in the old town");
     // Decks twice the first ones (64 x 20 m): 80 x 32 m.
     for (const sh of L.ships) assert.ok(4 * sh.len * sh.beam >= 2 * 64 * 20, 'deck area doubled');
-    // Explosives on every deck: tanks, a fuel island, hazardous containers, drums.
+    // Every sailing ship: powder magazines, powder crates, oak kegs (all
+    // explosive), two masts that topple, a deckhouse that breaks.
     for (const sh of L.ships) {
       const hz = L.features.find((f) => f.kind === 'hazards' && f.deck === sh.id).hazards;
-      for (const t of ['tank', 'pump', 'hazmat', 'drums']) assert.ok(hz.some((h) => h.type === t), `${sh.id} has ${t}`);
+      for (const t of ['magazine', 'powder', 'keg', 'mast', 'cabin']) assert.ok(hz.some((h) => h.type === t), `${sh.id} has ${t}`);
+      assert.equal(hz.filter((h) => h.type === "mast").length, 2);
     }
-    assert.ok(L.features.filter((f) => f.kind === "containers" && f.crane && f.containers.length >= 4).length >= 3);
+    // The stone viaduct, the north strip's market / café / square sites,
+    // mini passages, a hill street, the lighthouse pier; no court.
+    assert.equal(L.overpasses.length, 1);
+    assert.equal(L.overpasses[0].style, "stone");
+    assert.ok(L.yards.some((y) => y.kind === "market") && L.yards.some((y) => y.kind === "cafe"));
+    assert.ok(L.miniPassages.length >= 2, `mini passages ${L.miniPassages.length}`);
+    assert.ok(L.mounds.some((m) => !m.ship), "a hill street");
+    assert.ok(L.lighthouse && L.pier);
+    assert.equal(L.locations.court, undefined);
     assert.equal(L.quayCranes.length, 2);
     // Gates with the NO ENTRY barrier on the three land sides.
     assert.equal(L.exits.length, 3);
@@ -111,16 +123,24 @@ for (const vehicle of PLAYER_LINEUP)
     assert.equal(splashes, 0, "never in the water");
   });
 
+const SEEDS = (process.env.PORT_SEEDS || "1,2,3,4,5,6").split(",").map(Number);
 test("port: police chase the player up the gangways and onto a deck (no one stuck at a ship entrance)", () => {
   let reached = 0;
-  for (const seed of [1, 2, 3]) {
+  for (const seed of SEEDS) {
     const s = make(seed, "super");
     s.start();
     const A = s.layout.ships[seed % 2], [g0, g1] = A.gangways;
     Object.assign(s.player, { x: g0, z: PORT.quayRoad - 4, angle: Math.PI, speed: 10 });
+    // (The player is put here after the start: the police start a fair
+    // way off along the quay road, not boxed in round the teleport spot.)
+    s.police.forEach((c, k) => Object.assign(c, { x: Math.max(-86, Math.min(86, g0 + (k % 2 ? 1 : -1) * (34 + 6 * k))), z: PORT.quayRoad, vx: 0, vz: 0 }));
     // Laps over the ship: up one gangway, across, down the other, round
     // the quay road, again.
-    const lap = [{ x: g0, z: PORT.quayRoad }, { x: g0, z: A.z - 7 }, { x: g1, z: A.z - 7 }, { x: g1, z: PORT.quayRoad }, { x: g0, z: PORT.quayRoad }];
+    // (Lined up before each gangway, up and down: at full speed the
+    // steering-only autopilot otherwise overshoots a 90-degree turn into a
+    // 9 m gangway now and then and pins itself on a wall; the test is about
+    // the police, not the autopilot's cornering.)
+    const lap = [{ x: g0, z: PORT.quayRoad }, { x: g0, z: PORT.quay - 6 }, { x: g0, z: A.z - 7 }, { x: g1 - 10, z: A.z - 7 }, { x: g1, z: A.z - 4 }, { x: g1, z: A.zN - 2 }, { x: g1, z: PORT.quayRoad }, { x: g0, z: PORT.quayRoad }];
     const pts = [...lap, ...lap.slice(1), ...lap.slice(1), ...lap.slice(1)];
     const onDeck = new Set();
     const stuckAt = new Map();
@@ -132,7 +152,11 @@ test("port: police chase the player up the gangways and onto a deck (no one stuc
         if (c.state !== "active") continue;
         if ((c.y || 0) > PORT.deckH - 0.3) onDeck.add(c.id);
         // At a gangway foot or top for more than 6 s without moving on.
-        const atEntrance = A.gangways.some((g) => Math.abs(c.x - g) < 6 && (Math.abs(c.z - PORT.quay) < 4 || Math.abs(c.z - A.zN) < 4));
+        // (A car holding a roadblock or cordon slot, or standing off while
+        // a cordon closes, is waiting on purpose, not stuck: the test keeps
+        // the player from being arrested, so a cordon can stand as long as
+        // the player is held.)
+        const atEntrance = c.mode !== "block" && c.mode !== "standby" && A.gangways.some((g) => Math.abs(c.x - g) < 6 && (Math.abs(c.z - PORT.quay) < 4 || Math.abs(c.z - A.zN) < 4));
         if (f % 60 === 0) {
           const k = stuckAt.get(c.id);
           if (atEntrance && k && Math.hypot(c.x - k.x, c.z - k.z) < 1) k.n++;
@@ -143,7 +167,7 @@ test("port: police chase the player up the gangways and onto a deck (no one stuc
     });
     if (onDeck.size) reached++;
   }
-  assert.ok(reached >= 2, `police reached a deck in ${reached} of 3 chases`);
+  assert.ok(reached >= SEEDS.length - 1, `police reached a deck in ${reached} of ${SEEDS.length} chases`);
 });
 
 test("port: a car thrown off a deck (past the bulwark) falls in, splashes and is put back on the road; police too", () => {
@@ -191,7 +215,8 @@ test("port: CITY CHAOS runs a minute on the port (police, coins, destruction) wi
       s.update(1 / 60, aim(s.player, goal));
       if (f % 30 === 0)
         for (const c of s.police.filter((q) => q.state === "active"))
-          for (const b of s.nearSolids(c.x, c.z, 3)) assert.ok(!resolveBuilding({ x: c.x, z: c.z }, b, 0.5) || b.kind === "wreck", `police inside ${b.kind}`);
+          // (Up on the viaduct a car is clear of the ground's solids.)
+          for (const b of c.level === 1 ? [] : s.nearSolids(c.x, c.z, 3)) assert.ok(!resolveBuilding({ x: c.x, z: c.z }, b, 0.5) || b.kind === "wreck", `police inside ${b.kind}`);
     }
     assert.equal(s.mapId, "port");
     assert.ok(s.police.length >= 1);

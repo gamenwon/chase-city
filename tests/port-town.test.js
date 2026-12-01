@@ -1,0 +1,229 @@
+// PORT CITY redesign: the historic harbour town. Mini passages (the mini
+// only), the stone viaduct (two levels, police included), hill streets,
+// the lighthouse pier (dry ground out in the sea, a loop round the tower,
+// a way back), the lighthouse's staged destruction, and the sailing
+// ships' breakable kit. DOWNTOWN and TRAINING are untouched (their own
+// tests).
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import { Simulation } from "../src/game/simulation.js";
+import { mapGenerator } from "../src/world/maps.js";
+import { generatePort, PIER, PORT } from "../src/world/port.js";
+import { inWater } from "../src/game/water.js";
+import { angleDelta } from "../src/game/config.js";
+import { random } from "../scripts/autoplay.js";
+import { Lighthouse, LIGHTHOUSE } from "../src/preview/locations/lighthouse.js";
+import { DeckHazards } from "../src/preview/locations/hazards.js";
+
+const make = (seed = 3, vehicle = "starter", mission = "cityChaos", extra = {}) =>
+  new Simulation(mapGenerator(seed, "port"), { mission, vehicle, city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, stageMap: "port", destroyer: false, helicopter: false, ...extra });
+const aim = (p, t) => {
+  const d = angleDelta(Math.atan2(-(t.x - p.x), -(t.z - p.z)), p.angle);
+  return { left: d > 0.03, right: d < -0.03 };
+};
+function drive(s, pts, limit, look = 6, each) {
+  let i = 1;
+  for (let f = 0; f < limit; f++) {
+    const p = s.player;
+    while (i < pts.length - 1 && Math.hypot(pts[i].x - p.x, pts[i].z - p.z) < look) i++;
+    s.arrest = 0;
+    s.update(1 / 60, aim(p, pts[i]));
+    each?.(s, f);
+    if (i === pts.length - 1 && Math.hypot(pts[i].x - p.x, pts[i].z - p.z) < 4) return f;
+  }
+  return -1;
+}
+
+test("port town: mini passages between the houses, street to street; only the mini gets through; no road or traffic route uses them", () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const L = generatePort(seed);
+    assert.ok(L.miniPassages.length >= 2, `seed ${seed}: ${L.miniPassages.length}`);
+    for (const q of L.miniPassages) {
+      assert.ok(Math.abs(q.x1 - q.x0 - 1.9) < 0.01, "1.9 m wide");
+      // (NPCs and traffic follow the road graph: no edge runs through.)
+      for (const e of L.graph.edges) {
+        if (!e.pts || e.a == null) continue;
+        const a = e.pts[0], b = e.pts.at(-1);
+        for (let t = 0; t <= 1; t += 0.05) {
+          const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+          assert.ok(!(x > q.x0 && x < q.x1 && z > q.z0 + 1 && z < q.z1 - 1), `edge ${e.id} through a mini passage`);
+        }
+      }
+    }
+  }
+  const through = (vehicle) => {
+    const s = make(3, vehicle);
+    s.police = [];
+    s.start();
+    return s.layout.miniPassages.map((q) => {
+      const p = s.player;
+      Object.assign(p, { x: q.x, z: q.z0 - 3.5, angle: Math.PI, vx: 0, vz: 10, speed: 10, level: 0, y: 0, recover: null, postEscape: null });
+      s.previousPlayer = { x: p.x, z: p.z };
+      p.lastLegal = { x: p.x, z: p.z };
+      for (let i = 0; i < 260; i++) {
+        s.arrest = 0;
+        Object.assign(p, { angle: Math.PI, vx: 0, vz: 10, speed: 10 });
+        s.update(1 / 60, {});
+      }
+      return p.z > q.z1 + 1.5;
+    });
+  };
+  const n = generatePort(3).miniPassages.length;
+  assert.deepEqual(through("mini"), Array(n).fill(true));
+  assert.deepEqual(through("starter"), Array(n).fill(false));
+  assert.deepEqual(through("monster"), Array(n).fill(false));
+});
+
+test("port town: the stone viaduct is driven on (5.2 m up) and under; police follow onto it", () => {
+  const s = make(2, "super");
+  s.start();
+  const op = s.layout.overpasses[0];
+  assert.equal(op.style, "stone");
+  const y0 = op.a.z;
+  Object.assign(s.player, { x: op.a.x - 26, z: y0, angle: -Math.PI / 2, vx: 6, vz: 0, speed: 6, level: 0, y: 0 });
+  s.police.forEach((c, k) => Object.assign(c, { x: op.a.x - 50 - 8 * k, z: y0 + (k % 2 ? 3 : -3), vx: 0, vz: 0 }));
+  let top = 0, policeUp = 0;
+  const f = drive(s, [{ x: op.a.x - 26, z: y0 }, { x: op.a.x, z: y0 }, { x: op.end.x, z: y0 }, { x: op.end.x + 14, z: y0 }], 60 * 25, 6, (sim) => {
+    sim.health = sim.hp = sim.maxHp;
+    sim.result = null;
+    if (sim.player.level === 1) top = Math.max(top, sim.player.y || 0);
+    for (const c of sim.police) if (c.level === 1) policeUp++;
+  });
+  assert.ok(f > 0, `did not get across (at ${s.player.x.toFixed(1)},${s.player.z.toFixed(1)})`);
+  assert.ok(top > 5, `up on the viaduct (${top.toFixed(2)} m)`);
+  assert.ok(policeUp > 0, "police drove onto the viaduct too");
+  // And under it: the avenue's lanes either side stay open at ground level.
+  const g = make(2, "starter");
+  g.police = [];
+  g.start();
+  const lane = y0 + 6.5;
+  Object.assign(g.player, { x: op.a.x - 10, z: lane, angle: -Math.PI / 2, vx: 6, vz: 0, speed: 6, level: 0, y: 0 });
+  const f2 = drive(g, [{ x: op.a.x - 10, z: lane }, { x: op.end.x + 10, z: lane }], 60 * 25, 6);
+  assert.ok(f2 > 0, "drove under the viaduct along the avenue");
+  assert.equal(g.player.level || 0, 0);
+});
+
+test("port town: hill streets roll up and down under every car (cobbled, the houses on stone bases)", () => {
+  const L = generatePort(4);
+  const hills = L.mounds.filter((m) => !m.ship);
+  assert.ok(hills.length >= 1);
+  assert.ok(Math.max(...hills.map((m) => m.h)) > 3, "a tall hill");
+  assert.ok(L.features.some((f) => f.kind === "hillstreet" && f.road === 0x6f6459), "cobbled hill street");
+  assert.ok(L.buildings.some((b) => b.baseY > 0), "houses on stone bases along it");
+});
+
+test("port town: the lighthouse pier is dry ground out in the sea; a car drives out, round the lighthouse loop and back, never in the water; police reach it", () => {
+  const L = generatePort(1);
+  assert.equal(inWater(L, PIER.x, 30), false, "the pier");
+  assert.equal(inWater(L, PIER.light.x, PIER.plat.z1 - 3), false, "the platform");
+  assert.equal(inWater(L, PIER.x + PIER.w / 2 + 4, 30), true, "beside the pier");
+  assert.equal(inWater(L, PIER.plat.x1 + 4, 80), true, "past the platform");
+  // Roads: the pier and its loop are on the graph (police route there).
+  const loop = PIER.loop.map(([x, z]) => L.graph.nodes.find((n) => n.x === x && n.z === z));
+  assert.ok(loop.every(Boolean));
+  for (const vehicle of ["starter", "monster", "mini"]) {
+    const s = make(1, vehicle);
+    s.start();
+    s.police.forEach((c, k) => Object.assign(c, { x: -40 - 6 * k, z: PORT.quayRoad, vx: 0, vz: 0 }));
+    Object.assign(s.player, { x: -80, z: PORT.quayRoad, angle: Math.PI / 2, vx: 0, vz: 0, speed: 6 });
+    const [a, b, c, d] = PIER.loop;
+    const path = [{ x: -80, z: PORT.quayRoad }, { x: PIER.x, z: PORT.quayRoad }, { x: PIER.x, z: 20 }, { x: a[0], z: a[1] }, { x: b[0], z: b[1] }, { x: c[0], z: c[1] }, { x: d[0], z: d[1] }, { x: a[0], z: a[1] }, { x: PIER.x, z: 20 }, { x: PIER.x, z: PORT.quayRoad }, { x: -70, z: PORT.quayRoad }];
+    let policeOut = 0;
+    const f = drive(s, path, 60 * 60, 6, (sim) => {
+      sim.health = sim.hp = sim.maxHp;
+      sim.result = null;
+      for (const q of sim.police) if (q.state === "active" && q.z > 10 && q.x < -95) policeOut++;
+    });
+    assert.ok(f > 0, `${vehicle}: did not get out and back (at ${s.player.x.toFixed(1)},${s.player.z.toFixed(1)})`);
+    assert.equal(s.stats.splashes || 0, 0, `${vehicle}: never in the water`);
+    if (vehicle === "starter") assert.ok(policeOut > 0, "police followed out along the pier");
+  }
+});
+
+// A stand-in for the locations runtime (chunks and flames only count).
+const fakeRuntime = () => ({ chunks: 0, fx: [], throwChunk() { this.chunks++; } });
+const fakeSim = () => ({ elapsed: 0, eventId: 0, events: [], player: { x: 0, z: 0 }, coins: 0, run: {}, stats: {} });
+
+test("port town: the lighthouse takes damage in stages (cracks and the light out, fire, explosion), falls into the sea and leaves a stump on its footprint", () => {
+  const L = generatePort(1);
+  const scene = new THREE.Scene(), rt = fakeRuntime(), sim = fakeSim();
+  const lh = new Lighthouse(scene, L, rt);
+  const car = { x: L.lighthouse.x, z: L.lighthouse.z - 4.6, vx: 0, vz: 12, y: 0 };
+  sim.player = car;
+  const ram = () => {
+    sim.elapsed += 0.6;
+    lh.touch(sim, car, 1.3, 12);
+    lh.step(sim);
+  };
+  ram();
+  assert.equal(lh.stage, 0, "one knock: damaged, still standing");
+  assert.ok(lh.hp > 0 && rt.chunks > 0, "stones knocked off");
+  while (lh.stage < 1) ram();
+  assert.equal(lh.glass.visible, false, "stage 1: the lantern is smashed");
+  assert.ok(lh.cracks.visible);
+  while (lh.stage < 2) ram();
+  assert.ok(lh.soot.visible, "stage 2: on fire");
+  sim.elapsed += 1.3;
+  lh.step(sim);
+  assert.ok(rt.fx.some((f) => f.kind === "burn"), "flames");
+  while (lh.stage < 3) ram();
+  const blasts = sim.events.filter((e) => e.type === "explosion" && e.lighthouse);
+  assert.ok(blasts.length >= 1 && blasts[0].major && blasts[0].y > 10, "a big explosion high up");
+  // The tower falls (toward the sea) and goes under; the stump stays.
+  for (let t = 0; t < 7; t += 0.1) {
+    sim.elapsed += 0.1;
+    lh.step(sim);
+  }
+  assert.ok(sim.events.some((e) => e.type === "splash"), "splash where it lands");
+  assert.equal(lh.pivot.visible, false, "the fallen tower has sunk");
+  assert.ok(lh.stump.visible, "the stump");
+  // The footprint stays the one solid: the loop round it is unchanged.
+  const solid = L.obstacles.find((o) => o.kind === "lighthouse");
+  assert.ok(solid && solid.w <= 7.5);
+  const lanes = PIER.loop;
+  for (const [x, z] of lanes) assert.ok(Math.hypot(x - solid.x, z - solid.z) > 12);
+  // And a new run puts it back up.
+  lh.reset();
+  assert.equal(lh.stage, 0);
+  assert.ok(lh.pivot.visible && lh.glass.visible && !lh.stump.visible);
+  // Explosions nearby damage it too.
+  sim.events.push({ id: ++sim.eventId, type: "explosion", strength: 3, x: L.lighthouse.x + 6, z: L.lighthouse.z, chainDepth: 0 });
+  lh.seen = 0;
+  lh.step(sim);
+  assert.ok(lh.hp > 20, `blast damage ${lh.hp}`);
+  void LIGHTHOUSE;
+});
+
+test("port town: sailing ships' kit: kegs and powder explode in a chain, masts topple (no explosion), the deckhouse breaks", () => {
+  const L = generatePort(1);
+  const scene = new THREE.Scene(), rt = fakeRuntime(), sim = fakeSim();
+  const hz = new DeckHazards(scene, L, rt);
+  const onA = hz.list.filter((h) => h.spec.ship === "A");
+  const keg = onA.find((h) => h.spec.type === "keg" && h.spec.z === L.ships[0].z);
+  // A knock sets off the keg in the middle row: an explosion event.
+  const car = { x: keg.spec.x, z: keg.spec.z - 1.6, y: PORT.deckH, vx: 0, vz: 6 };
+  sim.player = car;
+  hz.touch(sim, car, 1.2, 6);
+  assert.equal(keg.state, "gone");
+  assert.ok(sim.events.some((e) => e.type === "explosion" && e.hazard === keg));
+  // The blast topples the mast beside it, a moment later the chain.
+  for (let t = 0; t < 4; t += 0.1) {
+    sim.elapsed += 0.1;
+    hz.step(sim);
+  }
+  const masts = onA.filter((h) => h.spec.type === "mast");
+  assert.ok(masts.some((m) => m.state === "gone"), "a mast fell");
+  assert.ok(!sim.events.some((e) => e.type === "explosion" && masts.includes(e.hazard)), "masts do not explode");
+  const fallen = masts.find((m) => m.state === "gone");
+  assert.ok(Math.abs(new THREE.Euler().setFromQuaternion(fallen.live.quaternion).x) > 1.2, "lying over");
+  // The deckhouse: a ram breaks it to its frame.
+  const cabin = onA.find((h) => h.spec.type === "cabin");
+  const c2 = { x: cabin.spec.x, z: cabin.spec.z - 2.6, y: PORT.deckH, vx: 0, vz: 10 };
+  hz.touch(sim, c2, 1.2, 10);
+  assert.equal(cabin.state, "gone");
+  assert.ok(cabin.wreck.visible && !cabin.live.visible);
+  // Reset: all back.
+  hz.reset();
+  assert.ok(hz.list.every((h) => h.state === "intact" && h.live.visible));
+});
