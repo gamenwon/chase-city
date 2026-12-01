@@ -1,17 +1,24 @@
-// V2.0 map registry. Each map keeps its own terrain/layout, street objects
-// and look; driving, camera and collision code is shared by all maps.
+// Map management. Every map is one entry here: its own data (terrain and
+// road layout, buildings and destructible objects, the road graph the
+// navigation is built from, player / NPC / mission spawn points, escape
+// gates, boundary) comes from its generator; everything else is shared by
+// all maps: driving and controls, police and boss AI, collision and
+// destruction, missions, audio, scoring and rewards.
 //
 // A map entry:
 //   id, name, label    identity and the HUD district label
-//   createLayout()     buildings, parks and fixed obstacles (world/layout.js
-//                      shape: { buildings, parks, obstacles })
-//   city               V1.9 street life (props, pedestrians, traffic) on/off
+//   slot               menu order: "TRAINING", "MAP 01", "MAP 02", ...
+//   stage              a main-stage map (CITY CHAOS can be played on it)
+//   generate(seed)     its layout for a run (seeded where it is random)
+//   createLayout()     the old fixed downtown grid (tests only)
+//   city               street life (props, pedestrians, traffic) on/off
 //   theme              colours the renderer reads (sky, fog, ground, road)
 //   ready              false = announced but not built yet (not playable)
 //
-// Only downtown is built. Harbour, mountain and suburb are listed as planned
-// so missions and menus can already refer to map ids; adding one means
-// writing its createLayout()/theme here and a renderer ground pass for it.
+// Only the selected map is loaded: the simulation builds the layout of the
+// run's map (Simulation.reset), the renderer drops the previous map's
+// world, locations and per-map resources when the layout changes
+// (CityRenderer.setLayout / attachLocations).
 import { createLayout } from "./layout.js";
 import { generateCity } from "./citygen.js";
 import { generateTraining } from "./training.js";
@@ -32,6 +39,8 @@ export const MAPS = Object.freeze({
     id: "downtown",
     name: "다운타운",
     label: "DOWNTOWN / 01",
+    slot: "MAP 01",
+    stage: true,
     tagline: "자유롭게 달려. 오래 버텨.",
     createLayout,
     // V2.1: a new generated city every run (seeded).
@@ -46,6 +55,7 @@ export const MAPS = Object.freeze({
     id: "training",
     name: "훈련장",
     label: "TRAINING / 00",
+    slot: "TRAINING",
     tagline: "기본 조작과 미션을 연습하세요.",
     createLayout: () => generateTraining(),
     generate: () => generateTraining(),
@@ -54,31 +64,44 @@ export const MAPS = Object.freeze({
     ready: true,
     training: true,
   }),
-  harbor: Object.freeze({
-    id: "harbor",
-    name: "항구",
-    label: "HARBOR / 02",
+  port: Object.freeze({
+    id: "port",
+    name: "포트 시티",
+    label: "PORT CITY / 02",
+    slot: "MAP 02",
+    stage: true,
     ready: false,
   }),
   mountain: Object.freeze({
     id: "mountain",
     name: "산악 도로",
     label: "MOUNTAIN / 03",
+    slot: "MAP 03",
+    stage: true,
     ready: false,
   }),
   suburb: Object.freeze({
     id: "suburb",
     name: "교외",
     label: "SUBURB / 04",
+    slot: "MAP 04",
+    stage: true,
     ready: false,
   }),
 });
 
 export const DEFAULT_MAP = "downtown";
+// The main-stage maps in menu order (built or announced).
+export const STAGE_MAPS = Object.freeze(Object.values(MAPS).filter((m) => m.stage).map((m) => m.id));
 
 // The layout a run on this map plays on (the simulation's cityGenerator).
 export function mapGenerator(seed, mapId = DEFAULT_MAP) {
   return getMap(mapId).generate(seed);
+}
+
+// A built main-stage map.
+export function isStageMap(id) {
+  return !!(MAPS[id]?.stage && MAPS[id].ready);
 }
 
 export function getMap(id = DEFAULT_MAP) {

@@ -19,6 +19,7 @@ export function emptyProgress() {
     missions: {}, // id -> { plays, clears, bestTime }
     vehicles: { owned: ["starter"], selected: "starter" },
     lastMission: null,
+    lastMap: null,
     // Run ids already paid, so a reward is granted once even if the result
     // screen is shown again (last few only).
     paidRuns: [],
@@ -70,6 +71,11 @@ export class Progress {
   selectVehicle(id) {
     this.data.vehicles.selected = id;
     if (!this.data.vehicles.owned.includes(id)) this.data.vehicles.owned.push(id);
+    this.save();
+  }
+  // The main-stage map last chosen (map management).
+  setLastMap(id) {
+    this.data.lastMap = id;
     this.save();
   }
   setLastMission(id) {

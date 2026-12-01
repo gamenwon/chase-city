@@ -8,6 +8,7 @@
 // fades (camera occlusion, as downtown).
 import * as THREE from "three";
 import { buildGateBoom } from "./gate-boom.js";
+import { disposeTree } from "./dispose.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { K, buildingGroup, coloredGeometry } from "./kit.js";
 import { KIND } from "../world/citygen.js";
@@ -406,14 +407,12 @@ export class GeneratedWorld {
     });
   }
   dispose() {
-    this.group.traverse((o) => {
-      if (o.geometry && o !== this.batch) o.geometry.dispose?.();
-    });
-    this.batch?.dispose?.();
     for (const e of this.entries || []) {
       e.geometry?.dispose();
       e.ghost?.material.dispose();
     }
+    // (Map switching: every geometry, material and texture of this map.)
+    disposeTree(this.group);
     this.material.dispose();
     this.buildingMaterial?.dispose();
     this.scene.remove(this.group);

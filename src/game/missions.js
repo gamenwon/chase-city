@@ -37,6 +37,9 @@ export const MISSIONS = Object.freeze({
     title: "CITY CHAOS",
     objective: "경찰을 따돌리며 타깃 차량 추격, 코인 수집, 도시 파괴를 자유롭게! 체포되거나 차가 부서질 때까지 최고 점수에 도전하세요.",
     mapId: "downtown",
+    // (Map management: CITY CHAOS runs on any built main-stage map; the
+    // map is chosen on the main screen.)
+    stageMap: true,
     durationClass: "challenge",
     timeLimit: null,
     target: 0,

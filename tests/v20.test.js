@@ -248,7 +248,7 @@ test("maps: downtown is built and playable; other maps are registered but not bu
     mapLayout("downtown").buildings.length,
     createLayout().buildings.length,
   );
-  for (const id of ["harbor", "mountain", "suburb"]) {
+  for (const id of ["mountain", "suburb"]) {
     assert.equal(MAPS[id].ready, false);
     assert.throws(() => getMap(id));
   }

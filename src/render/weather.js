@@ -164,6 +164,10 @@ export class Weather {
     }
   }
   // A street surface drawn on its own (hill streets): the same weather.
+  // (Map switching: a dropped map's surfaces leave the list.)
+  removeSurface(m) {
+    this.extra.delete(m);
+  }
   addSurface(m) {
     this.extra.add(m);
     this.patch(m);

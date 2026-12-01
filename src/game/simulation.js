@@ -12,6 +12,7 @@ import { gapFillers } from "../world/layout.js";
 import { clearSegment } from "./navigation.js";
 import { createMission, updateMission, getMission } from "./missions.js";
 import { controlMode, controlSteering, DEFAULT_CONTROL } from "./controls.js";
+import { isStageMap } from "../world/maps.js";
 import { getVehicle } from "./vehicles.js";
 import { createTally, recordCityEvent } from "./tally.js";
 import { createPin, updatePin, cordonVerdict, clearCordonVerdict } from "./pin.js";
@@ -61,6 +62,8 @@ export class Simulation {
     // unless told otherwise).
     this.missionId = options.mission || "survival60";
     this.vehicleId = options.vehicle;
+    // The main-stage map selected on the main screen (map management).
+    this.stageMap = options.stageMap || null;
     // Control system comparison test (controls.js): A original, B
     // assisted, C joystick. Switchable at any time (it only changes how
     // the player's input is applied).
@@ -118,15 +121,22 @@ export class Simulation {
     // (buildings.js), not as one box.
     this.staticSolids = [...layout.buildings.filter((b) => !b.destructible), ...(layout.obstacles || []), ...gapFillers(layout.buildings, undefined, layout.miniPassages)];
   }
+  // The map a mission runs on: its own, or (a main-stage mission like CITY
+  // CHAOS) the main-stage map selected on the main screen (stageMap).
+  runMap(missionId = this.missionId) {
+    const def = getMission(missionId);
+    return def.stageMap && this.stageMap && isStageMap(this.stageMap) ? this.stageMap : def.mapId;
+  }
   reset(missionId = this.missionId, vehicleId = this.vehicleId) {
     this.runNumber++;
+    this.mapId = this.runMap(missionId);
     if (this.cityGenerator) {
       // A fresh city each run (the seed drawn with Math.random, never the
       // game's own random source), or the fixed replay seed.
       // (Each mission says its map: the generator builds that map, e.g.
       // the fixed training ground or a fresh downtown.)
       const seed = this.fixedSeed ?? ((Math.random() * 2 ** 31) >>> 0);
-      const layout = this.cityGenerator(seed, getMission(missionId).mapId);
+      const layout = this.cityGenerator(seed, this.runMap(missionId));
       if (layout !== this.layout) this.setLayout(layout);
     }
     this.timeOfDay = this.fixedTimeOfDay ?? (Math.random() < 0.5 ? "day" : "night");

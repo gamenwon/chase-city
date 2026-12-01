@@ -6,12 +6,12 @@ import { getMission } from "./game/missions.js";
 import { missionOrder, nextMission, TRAINING_ORDER } from "./game/catalog.js";
 import { PLAYER_LINEUP } from "./game/vehicles.js";
 import { Progress } from "./game/progress.js";
-import { getMap, mapLayout, mapGenerator } from "./world/maps.js";
+import { getMap, mapLayout, mapGenerator, isStageMap, DEFAULT_MAP } from "./world/maps.js";
 import { installAdBridge, PLACEMENTS } from "./platform/ads.js";
 import { Input } from "./game/input.js";
 import { CityRenderer } from "./render/scene.js";
 import { Interface } from "./ui/interface.js";
-import { Menus, homeMissions, trainingMissions } from "./ui/menus.js";
+import { Menus, homeMaps, trainingMissions } from "./ui/menus.js";
 import { cityBudget } from "./game/city.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
 // the mobile budget (fewer pedestrians/cars, lighter rendering).
@@ -49,6 +49,7 @@ const startMap = getMap(getMission(firstMission).mapId);
 const ui = new Interface();
 const menus = new Menus({
   onMission: (id) => chooseMission(id),
+  onMap: (id) => chooseMap(id),
   onStart: () => startGame(),
   onOpenGarage: () => openGarage(),
   onConfirmVehicle: (id) => confirmVehicle(id),
@@ -62,6 +63,8 @@ const
     city: startMap.city,
     cityProfile: profile,
     mission: firstMission,
+    // (Map management: the main-stage map last chosen, ?map=<id> for links.)
+    stageMap: [params.get("map"), progress.data.lastMap].find((m) => m && isStageMap(m)) || DEFAULT_MAP,
     vehicle: progress.selectedVehicle,
     // Development only: ?tod=day or ?tod=night fixes the time of day.
     timeOfDay: import.meta.env.DEV || evalMode ? params.get("tod") : null,
@@ -168,7 +171,7 @@ function briefing() {
   ui.setWallet(progress.credits);
   ui.overlay.hidden = true;
   menus.showHome({
-    missions: homeMissions(order),
+    missions: homeMaps(sim.mission.definition.stageMap ? sim.mapId : null),
     training: trainingMissions(TRAINING_ORDER, (id) => progress.missionRecord(id)),
     current: sim.missionId,
     coins: progress.credits,
@@ -192,6 +195,14 @@ function chooseMission(id) {
   input.clear();
   progress.setLastMission(id);
   briefing();
+}
+// Map management: a main-stage map card plays CITY CHAOS on that map
+// (only that map is loaded; the old one is dropped by the renderer).
+function chooseMap(id) {
+  if (!renderer || state === "running" || !isStageMap(id)) return;
+  sim.stageMap = id;
+  progress.setLastMap(id);
+  chooseMission("cityChaos");
 }
 // Fullscreen (phones): the Fullscreen API where the browser has it
 // (Android Chrome / Samsung Internet / most Android WebViews that allow it,

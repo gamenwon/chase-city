@@ -4,6 +4,7 @@
 // location objects and breaks them; each frame it animates what is
 // falling or burning. Everything broken stays broken until the run is
 // restarted (sim.runNumber changes). Settled pieces stop updating.
+import { disposeTree } from "../../render/dispose.js";
 import { hurt } from "../../game/durability.js";
 import * as THREE from "three";
 import { CONFIG } from "../../game/config.js";
@@ -125,6 +126,7 @@ export class LocationsRuntime {
         const m = hillStreetDecor(scene, f).material;
         renderer?.gfx?.patch(m);
         renderer?.weather?.addSurface(m);
+        (this.weatherSurfaces ||= []).push(m);
       }
       if (f.kind === "containers") yardDecor(decor, f);
       if (f.kind === "funpark") funparkDecor(decor, f);
@@ -302,7 +304,10 @@ export class LocationsRuntime {
 
   dispose() {
     this.parent.remove(this.root);
-    this.root.traverse((o) => o.geometry?.dispose?.());
+    // (Map switching: geometries, materials and their textures, sign
+    // canvases included.)
+    disposeTree(this.root);
+    for (const m of this.weatherSurfaces || []) this.renderer?.weather?.removeSurface?.(m);
   }
 
   // ------------------------------------------------------------ state --

@@ -237,7 +237,7 @@ export class Interface {
   // HUD parts that depend on the mission (set once per mission change).
   setMissionHud(sim, number) {
     const def = sim.mission.definition,
-      map = MAPS[def.mapId];
+      map = MAPS[sim.mapId || def.mapId];
     this.elements["mission-number"].textContent =
       def.type === "chaos" ? "CITY CHAOS" : `${def.training ? "TRAINING" : "MISSION"} / ${String(number).padStart(2, "0")}`;
     this.elements["time-label"].textContent =

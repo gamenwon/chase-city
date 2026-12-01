@@ -25,8 +25,8 @@ const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ pre
 const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
 
 export class Menus {
-  constructor({ onMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl }) {
-    this.cb = { onMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl };
+  constructor({ onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl }) {
+    this.cb = { onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl };
     // Control mode (comparison test): A / B / C, switched at once.
     for (const b of document.querySelectorAll("[data-ctl]")) b.addEventListener("click", () => this.cb.onControl?.(b.dataset.ctl));
     this.home = $("home");
@@ -90,10 +90,11 @@ export class Menus {
         b.type = "button";
         b.className = "hm-card";
         b.dataset.mission = m.id;
+        if (m.map) b.dataset.map = m.map;
         const title = m.title || def?.title || m.id;
         const tag = m.tag || (def ? TYPE_TAGS[def.type] || def.type.toUpperCase() : "");
         const meta = m.meta || (def ? (def.type === "chaos" ? "점수 도전 · 제한 없음" : `보상 ${def.reward.amount} 코인`) : "");
-        b.innerHTML = `<span class="hm-num">${String(m.number).padStart(2, "0")}</span><span class="hm-text"><small></small><strong></strong><em></em></span>`;
+        b.innerHTML = `<span class="hm-num">${typeof m.number === "string" ? m.number : String(m.number).padStart(2, "0")}</span><span class="hm-text"><small></small><strong></strong><em></em></span>`;
         b.querySelector("small").textContent = tag;
         b.querySelector("strong").textContent = title;
         b.querySelector("em").textContent = m.enabled ? meta : "준비 중";
@@ -103,10 +104,13 @@ export class Menus {
           b.setAttribute("aria-disabled", "true");
           b.classList.add("locked");
         } else {
-          if (m.id === current) b.setAttribute("aria-current", "true");
+          const isCurrent = m.current ?? m.id === current;
+          if (isCurrent) b.setAttribute("aria-current", "true");
           b.addEventListener("click", () => {
-            if (m.id === current) return;
-            this.cb.onMission(m.id);
+            if (isCurrent) return;
+            // (A map card: CITY CHAOS on that map.)
+            if (m.map) this.cb.onMap?.(m.map);
+            else this.cb.onMission(m.id);
           });
         }
         li.append(b);
@@ -226,6 +230,25 @@ export function trainingMissions(order, record = () => null) {
     const rules = def.rules.police ? "경찰 추격" : def.type === "hunt" ? "타깃 추격" : def.type === "drive" ? "기본 조작 · 화살표 따라가기" : "경찰·시간 제한 없음";
     return { id, number: i + 1, enabled: true, done, tag: `LESSON ${i + 1}`, meta: done ? `완료 · ${rules}` : `${rules} · 첫 완료 ${def.reward.amount} 코인` };
   });
+}
+
+// The main screen's main-stage cards (map management): one per main-stage
+// map (MAP 01 downtown, MAP 02 port city, then the announced ones,
+// disabled); picking one plays CITY CHAOS there. `current`: the map of the
+// run on screen when it is a main-stage run.
+export function homeMaps(currentMap, maps = MAPS) {
+  return Object.values(maps)
+    .filter((m) => m.stage)
+    .map((m) => ({
+      id: `map:${m.id}`,
+      map: m.id,
+      number: (m.slot || "").replace(/^MAP\s*/, ""),
+      enabled: !!m.ready,
+      title: m.name,
+      tag: `${m.slot} · CITY CHAOS`,
+      meta: m.ready ? m.tagline || "점수 도전" : "준비 중",
+      current: m.id === currentMap,
+    }));
 }
 
 // The main screen's mission entries: the catalog's missions (enabled), then
