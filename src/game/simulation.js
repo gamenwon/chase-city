@@ -11,6 +11,7 @@ import { updateBarricades, MINI_GAP } from "./barricades.js";
 import { gapFillers } from "../world/layout.js";
 import { clearSegment } from "./navigation.js";
 import { createMission, updateMission, getMission } from "./missions.js";
+import { controlMode, controlSteering, DEFAULT_CONTROL } from "./controls.js";
 import { getVehicle } from "./vehicles.js";
 import { createTally, recordCityEvent } from "./tally.js";
 import { createPin, updatePin, cordonVerdict, clearCordonVerdict } from "./pin.js";
@@ -60,6 +61,10 @@ export class Simulation {
     // unless told otherwise).
     this.missionId = options.mission || "survival60";
     this.vehicleId = options.vehicle;
+    // Control system comparison test (controls.js): A original, B
+    // assisted, C joystick. Switchable at any time (it only changes how
+    // the player's input is applied).
+    this.controlMode = options.controlMode || DEFAULT_CONTROL;
     // Day or night: picked at random for every run (50/50), unless fixed
     // (a development override). Visual only, and drawn with Math.random,
     // never the game's own random source, so gameplay is not affected.
@@ -743,21 +748,38 @@ export class Simulation {
   }
   drivePlayer(dt, input) {
     const p = this.player;
-    const steering = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    // (Control mode: A the left/right buttons as always; C a joystick
+    // direction turned into the same steering amount, controls.js.)
+    const ctl = controlMode(this.controlMode);
+    const assist = ctl.id === "B" ? ctl : null;
+    const steering = controlSteering(this, input, p);
     // Vehicle collection (vehicles.js): steering response, turn rate,
     // acceleration and top speed per car.
     const car = this.vehicle.stats;
+    // (B: let go, the steering settles at once.)
+    const response = assist && !steering ? assist.settle : car.steerResponse || 7;
     p.steering =
       (p.steering || 0) +
-      (steering - (p.steering || 0)) * (1 - Math.exp(-dt * (car.steerResponse || 7)));
+      (steering - (p.steering || 0)) * (1 - Math.exp(-dt * response));
     // (Tighter at driving speed; crawling and pinned the car turns as
     // before, so a cordon still holds it.)
-    const tight = 1 + ((CONFIG.playerTurnScale || 1) - 1) * clamp((Math.hypot(p.vx || 0, p.vz || 0) - 6) / 8, 0, 1);
-    p.turn = p.steering * car.turnRate * tight;
-    p.turnScale = tight; // (the screech judges the steering itself, not the scale)
+    const v = Math.hypot(p.vx || 0, p.vz || 0);
+    const tight = 1 + ((CONFIG.playerTurnScale || 1) - 1) * clamp((v - 6) / 8, 0, 1);
+    // (B: a tighter circle when slow.)
+    const low = assist ? 1 + (assist.lowTurn - 1) * clamp((assist.lowSpeedEnd - v) / (assist.lowSpeedEnd - assist.lowSpeed), 0, 1) : 1;
+    p.turn = p.steering * car.turnRate * tight * low;
+    p.turnScale = tight * low; // (the screech judges the steering itself, not the scale)
     p.angle += p.turn * dt;
     p.speed += (car.topSpeed - p.speed) * (1 - Math.exp(-(car.accel || 2) * dt));
-    const grip = 1 - Math.exp(-car.grip * dt);
+    // (B: in a sharp turn the speed eases down; straight again, the car's
+    // own acceleration brings it back.)
+    if (assist) {
+      const sharp = clamp((Math.abs(p.steering) - assist.turnFrom) / (1 - assist.turnFrom), 0, 1);
+      const cap = car.topSpeed * (1 - (1 - assist.turnSpeed) * sharp);
+      if (p.speed > cap) p.speed += (cap - p.speed) * (1 - Math.exp(-assist.slowRate * dt));
+    }
+    // (B: less sideways slide.)
+    const grip = 1 - Math.exp(-car.grip * (assist ? assist.grip : 1) * dt);
     p.vx += (-Math.sin(p.angle) * p.speed - p.vx) * grip;
     p.vz += (-Math.cos(p.angle) * p.speed - p.vz) * grip;
     // Big trees and posts stop the car too (city.js); against one the car
@@ -799,7 +821,7 @@ export class Simulation {
       const a = p.wallStuck;
       if (!a || Math.hypot(p.x - a.x, p.z - a.z) > 2.5)
         p.wallStuck = { x: p.x, z: p.z, at: this.elapsed };
-      else if (this.elapsed - a.at > 1.2) {
+      else if (this.elapsed - a.at > (assist ? assist.stuckAfter : 1.2)) {
         const all = Array.from({ length: 24 }, (_, i) => p.angle + Math.PI + (i / 24) * Math.PI * 2);
         const open = this.clearHeadings(p, all, 12);
         if (open.length) {

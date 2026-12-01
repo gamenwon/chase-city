@@ -1801,3 +1801,16 @@ body.in-menu #chaos-pop { visibility: hidden; }
 @media (min-height: 520px) and (min-width: 900px) {
   .home-tabs button { font-size: clamp(12px, 2vh, 16px); padding: clamp(6px, 1.2vh, 10px) 16px; }
 }
+
+/* Control system comparison test: mode selector (options popup) and the
+   joystick (mode C: a floating stick where the finger comes down) */
+.opt-control { display: grid; grid-template-columns: auto repeat(3, 1fr); gap: 6px; align-items: center; margin: 0 0 10px; }
+.opt-control > span { font: 700 12px/1.2 sans-serif; color: #b9cfca; }
+.opt-control > span small { display: block; font: 700 9px monospace; letter-spacing: 1px; color: #ffcf19; }
+.opt-control button { margin: 0; padding: 7px 4px; border-radius: 6px; border: 2px solid #34505a; background: #10262d; color: #b9cfca; font: 800 11px/1.1 "Barlow Condensed", Impact, sans-serif; letter-spacing: 0.5px; cursor: pointer; }
+.opt-control button b { display: block; font-size: 16px; }
+.opt-control button[aria-pressed="true"] { background: #ffcf19; border-color: #ffcf19; color: #102a32; }
+#stick { position: fixed; left: -999px; top: -999px; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 3px solid #ffffff66; background: #10262d55; pointer-events: none; z-index: 30; display: none; }
+#stick i { position: absolute; left: 31px; top: 31px; width: 44px; height: 44px; border-radius: 50%; background: #ffcf19; box-shadow: 0 2px 0 #00000055; }
+body[data-control="C"] #stick.active { display: block; }
+body[data-control="C"] #touch .steering { display: none; }

@@ -25,8 +25,10 @@ const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ pre
 const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
 
 export class Menus {
-  constructor({ onMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound }) {
-    this.cb = { onMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound };
+  constructor({ onMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl }) {
+    this.cb = { onMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl };
+    // Control mode (comparison test): A / B / C, switched at once.
+    for (const b of document.querySelectorAll("[data-ctl]")) b.addEventListener("click", () => this.cb.onControl?.(b.dataset.ctl));
     this.home = $("home");
     this.garage = $("garage");
     this.options = $("options");
@@ -193,6 +195,9 @@ export class Menus {
   hideOptions() {
     this.confirm(false);
     this.options.hidden = true;
+  }
+  setControl(mode) {
+    for (const b of document.querySelectorAll("[data-ctl]")) b.setAttribute("aria-pressed", String(b.dataset.ctl === mode));
   }
   setSound({ bgm, sfx }) {
     for (const [kind, on] of [["bgm", bgm], ["sfx", sfx]]) {

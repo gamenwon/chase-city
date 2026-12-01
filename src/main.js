@@ -55,6 +55,7 @@ const menus = new Menus({
   onResume: () => resume(),
   onExitToMain: () => exitToMain(),
   onSound: (kind, on) => setSound(kind, on),
+  onControl: (mode) => setControl(mode),
 });
 const
   sim = new Simulation(mapLayout(startMap.id), {
@@ -113,6 +114,29 @@ function resume() {
   audio.setRunning(true);
 }
 const input = new Input(pause);
+// Control system comparison test (game/controls.js): A original, B
+// assisted, C joystick; ?control=A|B|C or the options popup; remembered.
+const controlKey = "chase-city-control";
+function readControl() {
+  const q = (params.get("control") || "").toUpperCase();
+  if (["A", "B", "C"].includes(q)) return q;
+  try {
+    const v = localStorage.getItem(controlKey);
+    if (["A", "B", "C"].includes(v)) return v;
+  } catch {}
+  return "A";
+}
+function setControl(mode, remember = true) {
+  sim.controlMode = mode;
+  input.setMode(mode);
+  document.body.dataset.control = mode;
+  menus.setControl(mode);
+  if (remember)
+    try {
+      localStorage.setItem(controlKey, mode);
+    } catch {}
+}
+setControl(readControl(), false);
 try {
   renderer = new CityRenderer(document.querySelector("#game"), sim.layout, {
     mobile,
