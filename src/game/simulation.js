@@ -570,6 +570,8 @@ export class Simulation {
       crashSpeed,
       x: c.x,
       z: c.z,
+      // (Up on a ship's deck: the blast is drawn there.)
+      ...(c.y > 0.5 ? { y: c.y } : {}),
       angle: c.angle,
       time: this.elapsed,
       delay: 0,

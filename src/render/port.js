@@ -136,7 +136,7 @@ export class PortRenderer {
     for (const o of layout.obstacles) {
       if (o.ship !== s.id) continue;
       if (o.kind === "bulwark") {
-        const onDeck = o.d < 1 && o.w > 1; // (deck edge, not a gangway side)
+        const onDeck = o.z > s.zN - 1; // (deck edge, not a gangway side)
         if (onDeck) box(list, o.x, H + 0.55, o.z, o.w, 1.1, o.d, C.white);
       }
       if (o.kind === "bridgeHouse") {

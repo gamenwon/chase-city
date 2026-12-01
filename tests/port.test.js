@@ -36,7 +36,7 @@ function drive(s, pts, limit = 60 * 40, look = 7, each) {
   return -1;
 }
 
-test("port: MAP 02 on the downtown frame, about a third water, valid for many seeds", () => {
+test("port: MAP 02 on the downtown frame, about half water, valid for many seeds", () => {
   assert.equal(MAPS.port.ready, true);
   assert.equal(MAPS.port.slot, "MAP 02");
   const city = generateCity(5);
@@ -45,11 +45,18 @@ test("port: MAP 02 on the downtown frame, about a third water, valid for many se
     assert.ok(validatePort(L).ok, `seed ${seed}: ${validatePort(L).problems}`);
     assert.equal(L.raster.half, city.raster.half, "same overall size as downtown");
     const water = 1 - ((L.ground.z1 - L.ground.z0) * (L.ground.x1 - L.ground.x0)) / (2 * L.raster.half) ** 2;
-    assert.ok(water > 0.3 && water < 0.36, `${(water * 100).toFixed(1)}% water`);
+    assert.ok(water > 0.45 && water < 0.56, `${(water * 100).toFixed(1)}% water (about half: the ships are the big playground)`);
     assert.equal(L.ships.length, 2);
     for (const s of L.ships) assert.ok(s.gangways.length >= 2, "two ways on and off each ship");
     // Warehouses, container yards with cranes, the quay cranes.
-    assert.ok(L.buildings.filter((b) => b.warehouse).length >= 10);
+    assert.ok(L.buildings.filter((b) => b.warehouse).length >= 4);
+    // Decks twice the first ones (64 x 20 m): 80 x 32 m.
+    for (const sh of L.ships) assert.ok(4 * sh.len * sh.beam >= 2 * 64 * 20, 'deck area doubled');
+    // Explosives on every deck: tanks, a fuel island, hazardous containers, drums.
+    for (const sh of L.ships) {
+      const hz = L.features.find((f) => f.kind === 'hazards' && f.deck === sh.id).hazards;
+      for (const t of ['tank', 'pump', 'hazmat', 'drums']) assert.ok(hz.some((h) => h.type === t), `${sh.id} has ${t}`);
+    }
     assert.ok(L.features.filter((f) => f.kind === "containers" && f.crane && f.containers.length >= 4).length >= 3);
     assert.equal(L.quayCranes.length, 2);
     // Gates with the NO ENTRY barrier on the three land sides.
@@ -85,17 +92,16 @@ for (const vehicle of PLAYER_LINEUP)
     // Start on the quay road under the first gangway.
     Object.assign(s.player, { x: g0, z: PORT.quayRoad - 8, angle: Math.PI, vx: 0, vz: 0, speed: 8 });
     let maxY = 0, lowest = 99, splashes = 0;
-    // Up the first gangway, along the deck, a full turn in the middle of
-    // the deck (between the gangways, 20 m beam), down the second gangway.
-    const mx = (g0 + g1) / 2;
+    // Up the first gangway, a full lap of the deck loop (four turns, past
+    // the containers and the explosive kit), and down the same gangway.
+    const zA = A.z - 7, zB = A.z + 7;
     const path = [
-      { x: g0, z: PORT.quayRoad }, { x: g0, z: A.z }, { x: mx - 6, z: A.z - 1 },
-      { x: mx + 5, z: A.z + 3 }, { x: mx + 2, z: A.z + 7 }, { x: mx - 6, z: A.z + 5 }, { x: mx - 8, z: A.z - 2 }, { x: mx - 2, z: A.z - 6 }, { x: mx + 6, z: A.z - 3 },
-      { x: g1 - 6, z: A.z - 4 }, { x: g1, z: A.zN - 1 }, { x: g1, z: PORT.quay - 2 }, { x: g1, z: PORT.quayRoad },
+      { x: g0, z: PORT.quayRoad }, { x: g0, z: zA }, { x: g1, z: zA }, { x: g1, z: zB }, { x: g0, z: zB }, { x: g0, z: zA },
+      { x: g0, z: A.zN - 1 }, { x: g0, z: PORT.quay - 2 }, { x: g0, z: PORT.quayRoad },
     ];
     const f = drive(s, path, 60 * 60, 6, (sim) => {
       const p = sim.player;
-      if (Math.hypot(p.x - (g0 + g1) / 2, p.z - A.z) < 14) maxY = Math.max(maxY, p.y || 0);
+      if (Math.abs(p.z - A.z) < 9 && p.x > g0 - 2 && p.x < g1 + 2) maxY = Math.max(maxY, p.y || 0);
       if (p.z > A.zN + 2 && p.z < A.zS - 2 && p.x > A.xW + 2 && p.x < A.xE - 2) lowest = Math.min(lowest, p.y || 0);
       splashes = sim.stats.splashes || 0;
     });
@@ -114,7 +120,7 @@ test("port: police chase the player up the gangways and onto a deck (no one stuc
     Object.assign(s.player, { x: g0, z: PORT.quayRoad - 4, angle: Math.PI, speed: 10 });
     // Laps over the ship: up one gangway, across, down the other, round
     // the quay road, again.
-    const lap = [{ x: g0, z: PORT.quayRoad }, { x: g0, z: A.z }, { x: g1, z: A.z }, { x: g1, z: PORT.quayRoad }, { x: g0, z: PORT.quayRoad }];
+    const lap = [{ x: g0, z: PORT.quayRoad }, { x: g0, z: A.z - 7 }, { x: g1, z: A.z - 7 }, { x: g1, z: PORT.quayRoad }, { x: g0, z: PORT.quayRoad }];
     const pts = [...lap, ...lap.slice(1), ...lap.slice(1), ...lap.slice(1)];
     const onDeck = new Set();
     const stuckAt = new Map();
@@ -140,14 +146,16 @@ test("port: police chase the player up the gangways and onto a deck (no one stuc
   assert.ok(reached >= 2, `police reached a deck in ${reached} of 3 chases`);
 });
 
-test("port: a car driving off the bow falls in, splashes and is put back on the road; police and the target too", () => {
+test("port: a car thrown off a deck (past the bulwark) falls in, splashes and is put back on the road; police too", () => {
   const s = make(5, "starter");
   s.police = [];
   s.start();
   const A = s.layout.ships[0];
   // On deck, heading out over the bow.
   const bowX = A.stern === "west" ? A.xE : A.xW, dir = A.stern === "west" ? 1 : -1;
-  Object.assign(s.player, { x: bowX - dir * 8, z: A.z, y: PORT.deckH, angle: Math.atan2(-dir, 0), vx: dir * 15, vz: 0, speed: 15, onMound: true, lastMound: s.layout.mounds.find((m) => m.deck && m.ship === A.id) });
+  // (Thrown over the bow bulwark, as by a blast: just past it, at deck
+  // height, still moving out.)
+  Object.assign(s.player, { x: bowX + dir * 1.6, z: A.z, y: PORT.deckH, angle: Math.atan2(-dir, 0), vx: dir * 15, vz: 0, speed: 15, onMound: true, lastMound: s.layout.mounds.find((m) => m.deck && m.ship === A.id) });
   let splashed = false, sunkSeen = false;
   for (let f = 0; f < 60 * 4; f++) {
     s.update(1 / 60, {});

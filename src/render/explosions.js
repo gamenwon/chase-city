@@ -251,6 +251,22 @@ export class ExplosionEffects {
     this.pending.push({ event, at: event.time + (event.delay || 0) });
   }
   start(event, now) {
+    // (An explosion up on something: a ship's deck (event.y): every piece
+    // of it starts that much higher. Without y: as before.)
+    const base = event.y || 0;
+    if (!base) return this.startAt(event, now);
+    const pools = [this.glow, this.fire, this.smoke, this.chunks, this.debris].filter(Boolean);
+    const adds = pools.map((p) => p.add);
+    pools.forEach((p, i) => (p.add = (o) => adds[i].call(p, { ...o, y: (o.y || 0) + base })));
+    const cols = this.columns.length;
+    try {
+      this.startAt(event, now);
+    } finally {
+      pools.forEach((p, i) => (p.add = adds[i]));
+      for (const c of this.columns.slice(cols)) c.y = base;
+    }
+  }
+  startAt(event, now) {
     const s = explosionScale(event);
     this.seed = (event.id * 2654435761) >>> 0 || 1;
     const R = () => this.rand();
@@ -401,7 +417,7 @@ export class ExplosionEffects {
         const a = R() * Math.PI * 2;
         this.smoke.add({
           x: c.x + Math.sin(a) * R() * r,
-          y: 0.8 + R() * 0.6,
+          y: 0.8 + R() * 0.6 + (c.y || 0),
           z: c.z + Math.cos(a) * R() * r,
           vx: (R() - 0.5) * 0.8 + 0.6, // light breeze
           vy: 2.4 + R() * 1.6 + c.s * 0.5,
@@ -423,7 +439,7 @@ export class ExplosionEffects {
           const a = R() * Math.PI * 2,
             r = R() * (0.5 + 0.6 * c.s);
           this.fire.add({
-            x: c.x + Math.sin(a) * r, y: 0.4, z: c.z + Math.cos(a) * r,
+            x: c.x + Math.sin(a) * r, y: 0.4 + (c.y || 0), z: c.z + Math.cos(a) * r,
             vx: (R() - 0.5) * 0.6, vy: 2 + R() * 2, vz: (R() - 0.5) * 0.6,
             born: now, life: 0.6 + R() * 0.5,
             s0: (0.4 + R() * 0.3) * Math.sqrt(c.s), s1: 0.15,

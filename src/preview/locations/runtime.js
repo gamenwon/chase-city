@@ -15,6 +15,7 @@ import { buildGas } from "./gas.js";
 import { GasCollapse } from "./gas-collapse.js";
 import { Gantries, gantryWorld } from "./gantries.js";
 import { GasDepot, GASDEPOT } from "./gasdepot.js";
+import { DeckHazards } from "./hazards.js";
 import { buildCourt, fencePanel, hoop } from "./court.js";
 import { buildPark } from "./park.js";
 import { GAS, COURT, PARK, FOUNTAIN_R } from "./layout.js";
@@ -307,6 +308,8 @@ export class LocationsRuntime {
     });
     // Gas storage depot: tanks, pipes and their chain-reaction blast.
     this.depot = new GasDepot(scene, this);
+    // PORT CITY: the explosive kit on the ships' decks (hazards.js).
+    if ((layout.features || []).some((f) => f.kind === "hazards")) this.hazards = new DeckHazards(scene, layout, this);
     // The shared explosion system (game/blast.js) reaches the locations too.
     sim.blastListeners = [(s, e, R, k, later, depth) => this.blast(s, e, R, k, later, depth)];
     this.stats = { islands: 0, fountain: 0, policeWrecked: 0, knocked: 0, broken: 0, pushed: 0, wrecked: 0 };
@@ -363,6 +366,7 @@ export class LocationsRuntime {
     this.cranes.reset();
     this.buildingCollapse.reset();
     this.depot?.reset();
+    this.hazards?.reset();
     const f = this.park.fountain;
     f.state = "intact";
     f.intact.visible = f.water.visible = true;
@@ -404,6 +408,7 @@ export class LocationsRuntime {
       this.cranes.touch(sim, car, radius, env);
       this.buildingCollapse.touch(sim, car, radius, car === sim.player ? sim.vehicle?.stats.mass || 1 : 1.2, env);
       this.depot?.touch(sim, car, radius, speed);
+      this.hazards?.touch(sim, car, radius, speed * env);
       this.flyers.touch(sim, hit, radius, speed * env);
       if (near(GAS, 13)) this.touchGas(sim, car, radius, speed);
       if (near(PARK, 13)) this.touchFountain(sim, car, radius, speed);
@@ -427,6 +432,7 @@ export class LocationsRuntime {
     }
     this.ads.step(sim, dt);
     this.big.step(sim, dt);
+    this.hazards?.step(sim);
     for (const p of [...this.pending])
       if (sim.elapsed >= p.at) {
         this.pending.splice(this.pending.indexOf(p), 1);
