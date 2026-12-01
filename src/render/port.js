@@ -161,7 +161,8 @@ export class PortRenderer {
       for (let i = 0; i < P.count; i++) {
         const x = P.getX(i), z = P.getZ(i);
         uv.setXY(i, x / 34, z / 34);
-        const near = Math.max(0, Math.min(1, (z - (layout.ground?.z1 ?? 0)) / 60));
+        const g0 = layout.ground ?? { z0: -1e9, z1: 0 };
+        const near = Math.max(0, Math.min(1, Math.max(z - g0.z1, g0.z0 - z) / 60));
         const drift = 0.5 + 0.25 * Math.sin(x * 0.043 + z * 0.021) + 0.25 * Math.sin(x * 0.017 - z * 0.051 + 1.3);
         tmp.copy(shallow).lerp(deep, Math.min(1, near * 0.8 + drift * 0.35));
         col.set([tmp.r, tmp.g, tmp.b], i * 3);
@@ -171,10 +172,13 @@ export class PortRenderer {
       m.receiveShadow = true;
       this.group.add(m);
     }
-    const q = layout.ground.z1;
-    box(parts, 0, -0.88, q + 0.7, 2 * 108, 0.04, 1.2, C.foam);
-    // The quay face (concrete, down into the water) and its kerb.
-    box(parts, 0, -0.55, q + 0.05, 2 * 108, 1.1, 0.3, C.quay);
+    // (Map redesign: a quay on each side of the town.)
+    for (const q of layout.quays || [layout.ground.z1]) {
+      const sd = Math.sign(q) || 1;
+      box(parts, 0, -0.88, q + sd * 0.7, 2 * 108, 0.04, 1.2, C.foam);
+      // The quay face (concrete, down into the water) and its kerb.
+      box(parts, 0, -0.55, q + sd * 0.05, 2 * 108, 1.1, 0.3, C.quay);
+    }
     for (const o of layout.obstacles)
       if (o.kind === "quay") {
         box(parts, o.x, 0.25, o.z, o.w, 0.5, o.d, C.quay);
@@ -285,7 +289,7 @@ export class PortRenderer {
     for (const o of layout.obstacles) {
       if (o.ship !== s.id) continue;
       if (o.kind === "bulwark") {
-        const onDeck = o.z > s.zN - 1; // (deck edge, not a gangway side)
+        const onDeck = !o.gangSide; // (deck edge, not a gangway side)
         if (onDeck) {
           box(list, o.x, H + 0.55, o.z, o.w, 1.1, o.d, WALE);
           box(list, o.x, H + 1.15, o.z, o.w + 0.1, 0.14, o.d + 0.25, TRIM);
@@ -398,7 +402,7 @@ export class PortRenderer {
       box(list, o.x, 0.95, o.z, o.w + 0.1, 0.12, o.d + 0.1, CAP);
     }
     // Lamps along the pier, a ring of bollards round the lighthouse lawn.
-    for (let z = 8; z < P.plat.z0; z += 14) for (const sd of [-1, 1]) {
+    for (let z = L.ground.z1 + 6; z < P.plat.z0; z += 7) for (const sd of [-1, 1]) {
       box(list, P.x + sd * (hw + 0.3), 2.4, z, 0.18, 3.0, 0.18, 0x2a2624);
       box(list, P.x + sd * (hw + 0.3), 4.0, z, 0.5, 0.5, 0.5, 0xffe6a0);
     }

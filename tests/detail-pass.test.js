@@ -12,7 +12,7 @@ import { Simulation } from "../src/game/simulation.js";
 import { generateCity } from "../src/world/citygen.js";
 import { createLayout } from "../src/world/layout.js";
 import { breakPillar, overpassGapAt, pillarSolids } from "../src/game/overpass.js";
-import { generatePort, PIER } from "../src/world/port.js";
+import { generatePort, PIER, PORT } from "../src/world/port.js";
 import { BuildingCellsRenderer } from "../src/render/cells.js";
 import { createBuildingCells } from "../src/game/buildings.js";
 import { Cranes } from "../src/preview/locations/cranes.js";
@@ -101,7 +101,7 @@ test("harbour kit and dressing: barrels, crates, wooden railings, a capstan; mar
   const count = (k) => fl.filter((f) => f.kind === k).length;
   assert.ok(count("barrel") >= 30 && count("woodCrate") >= 20 && count("woodRail") >= 40, `${count("barrel")} barrels, ${count("woodCrate")} crates, ${count("woodRail")} railings`);
   assert.equal(L.features.filter((f) => f.deck === "A" || f.deck === "B").flatMap((f) => f.flyers).filter((f) => f.kind === "depotFence").length, 0, "no modern fences on the ships");
-  const apronStalls = fl.filter((f) => f.kind === "stall" && f.z > -8 && f.z < -2);
+  const apronStalls = fl.filter((f) => f.kind === "stall" && Math.abs(f.z) > PORT.quay - 6 && Math.abs(f.z) < PORT.quay); // (both quays)
   assert.ok(apronStalls.length >= 8, `${apronStalls.length} waterfront stalls`);
   const P = PIER.plat;
   assert.equal(L.buildings.filter((b) => b.pier).length, 3, "three waterfront shops");

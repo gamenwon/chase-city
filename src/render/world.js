@@ -148,7 +148,12 @@ export class GeneratedWorld {
     // port renderer draws the sea.)
     const G = L.ground || { x0: -H, x1: H, z0: -H, z1: H };
     if (L.ground) {
-      for (const [x, z, w, d] of [[0, -(H + 46), 2 * H + 184, 92], [-(H + 46), (G.z0 + G.z1) / 2, 92, G.z1 - G.z0], [H + 46, (G.z0 + G.z1) / 2, 92, G.z1 - G.z0]]) cbox(flat, x, -0.7, z, w, 1, d, theme.grass);
+      // (Grass beside the land only: on a side where the map's ground
+      // stops short of the edge, that side is sea.)
+      const strips = [[-(H + 46), (G.z0 + G.z1) / 2, 92, G.z1 - G.z0], [H + 46, (G.z0 + G.z1) / 2, 92, G.z1 - G.z0]];
+      if (G.z0 <= -H + 0.5) strips.push([0, -(H + 46), 2 * H + 184, 92]);
+      if (G.z1 >= H - 0.5) strips.push([0, H + 46, 2 * H + 184, 92]);
+      for (const [x, z, w, d] of strips) cbox(flat, x, -0.7, z, w, 1, d, theme.grass);
     } else for (const [x, z, w, d] of [[0, -(H + 46), 2 * H + 184, 92], [0, H + 46, 2 * H + 184, 92], [-(H + 46), 0, 92, 2 * H], [H + 46, 0, 92, 2 * H]]) cbox(flat, x, -0.7, z, w, 1, d, theme.grass);
     // Asphalt under the whole city: whatever the raised pavement does not
     // cover is road, so junctions are road right up to their kerbs.

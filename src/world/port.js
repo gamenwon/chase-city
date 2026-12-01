@@ -1,24 +1,28 @@
 // PORT CITY (MAP 02): a harbour on the downtown frame (216 x 216 m, the same
-// edge, ring and gates), built from the same pieces so every shared system
+// edge and gates), built from the same pieces so every shared system
 // (driving, collision, camera, road navigation, police, target, boss, city
 // life, destruction, CITY CHAOS) runs on it as on downtown.
 //
-//   land     the north two thirds (z < 36): a 5 x 3 lattice of streets, the
-//            quay road along the water (z = 20) and a 10 m paved apron to
-//            the quay edge; blocks of warehouses (long, low, they collapse
-//            under enough hits; a drive-through shed in some), container
-//            yards with gantry cranes, the fuel depot by the water, a fuel
-//            station, a court and a small park (the facility modules the
-//            game's locations expect)
-//   water    the south third (z > 36): about 33 % of the map
-//   ships    two moored cargo ships along the quay, each with two gangways
-//            (ramps from the apron up to the deck, 4 m up); the decks are
-//            wide (20 m) and open at both ends of the road across them;
-//            container stacks, railings and cargo on deck all break; hulls,
-//            bulwarks and gangways do not
+//   land     (map redesign) a band across the middle, |z| < 52: a 5 x 2
+//            lattice of blocks between the two quay roads (z = +-36) and
+//            the middle avenue (z = 0, the stone viaduct), 10 m paved
+//            aprons to the quay edges; blocks of historic houses, timber
+//            warehouses (they collapse; a drive-through hall in some), the
+//            fuel depot, a fuel station and a small park. Which block is
+//            which is shuffled every run (by the seed), as are the houses,
+//            hills, sites and the third gate.
+//   water    north of the north quay and south of the south quay: about
+//            half the map
+//   ships    ship 1 (A) off the north quay, ship 2 (B) off the south quay,
+//            fixed; two gangways each (ramps from the apron up to the
+//            deck, 4 m up); decks 80 x 32 m with a loop road; railings,
+//            cargo and the explosive kit on deck break; hulls, bulwarks
+//            and gangways do not
+//   pier     the red lighthouse on a stone pier off the south quay's west
+//            end
 //   edges    the downtown edge wall and gates (with the NO ENTRY sign) on
-//            the three land sides; the quay edge has a low kerb, open only
-//            at the gangways
+//            the two land sides (west, east); the quay edges have a low
+//            kerb, open only at the gangways and the pier
 //
 // Heights (decks, gangways) are mounds (game/jumps.js): every car (player,
 // police, target, boss, traffic) rides them with the same physics as the
@@ -39,13 +43,17 @@ export const PORT = Object.freeze({
   // (Refinement: the land ends at z = -2, half the map is harbour; the
   // ships are the big playground: decks 80 x 32 m, twice the first ones,
   // with the same-size railings, containers and fittings.)
-  quay: -2, // quay edge (z): water beyond
-  quayRoad: -18, // the quay road's centre line
+  // (Map redesign: the town is a band across the middle, |z| < 52, the
+  // harbour on both sides; ship 1 moored off the north quay, ship 2 off
+  // the south quay, so the cargo run crosses the town.)
+  quay: 52, // quay edges at z = +-52: water beyond
+  quayRoad: 36, // the quay roads' centre lines (z = +-36)
   deckH: 4, // ship deck height
   ships: Object.freeze([
-    // centre, half length (along x), half beam, the two gangway x's
-    Object.freeze({ id: "A", x: -48, z: 34, len: 40, beam: 16, gangways: [-54, -14], stern: "west", color: 0xb8322a }),
-    Object.freeze({ id: "B", x: 54, z: 34, len: 40, beam: 16, gangways: [26, 62], stern: "east", color: 0x1f4f8c }),
+    // centre, half length (along x), half beam, the two gangway x's; side:
+    // -1 north of the town, +1 south
+    Object.freeze({ id: "A", side: -1, x: -48, z: -84, len: 40, beam: 16, gangways: [-54, -14], stern: "west", color: 0xb8322a }),
+    Object.freeze({ id: "B", side: 1, x: 54, z: 84, len: 40, beam: 16, gangways: [26, 62], stern: "east", color: 0x1f4f8c }),
   ]),
   lane: 7, // the deck loop's two lanes: ship centre line +- this
   gangwayW: 4.5, // half width of a gangway (9 m: wide boarding ramps)
@@ -59,18 +67,20 @@ const worldOf = (c) => -CITY_HALF + c + 0.5;
 // modules; the ships' gangways come off the quay road at x = -54, -14, 26
 // and 62.)
 const XS = [-90, -54, -14, 26, 62, 90];
-const ZS = [-90, -54, PORT.quayRoad];
+const ZS = [-PORT.quayRoad, 0, PORT.quayRoad];
 export const VIADUCT = Object.freeze([-40, 53]);
 // The lighthouse pier (off the west end of the quay, clear of ship A's
 // stern): a 9 m stone pier out to a platform with a loop road round the
 // red lighthouse. Ground level, walled both sides (a low parapet).
+// (Map redesign: off the south quay's west end, the platform 14 m out.)
+const PZ = 6; // (the platform's z shift from its first place)
 export const PIER = Object.freeze({
-  x: -101, w: 9, z0: -2, z1: 62, // the pier strip
+  x: -101, w: 9, z0: 52, z1: 66, // the pier strip
   // (Detail pass: the platform reaches east into a waterfront plaza with
   // a terrace of small shops, cafe tables and cargo.)
-  plat: Object.freeze({ x0: -107, x1: -45, z0: 60, z1: 98 }), // the platform
-  loop: Object.freeze([[-101, 66], [-74, 66], [-74, 90], [-101, 90]]),
-  light: Object.freeze({ x: -87.5, z: 78 }),
+  plat: Object.freeze({ x0: -107, x1: -45, z0: 66, z1: 104 }), // the platform
+  loop: Object.freeze([[-101, 72], [-74, 72], [-74, 96], [-101, 96]]),
+  light: Object.freeze({ x: -87.5, z: 84 }),
 });
 
 function graphFor() {
@@ -78,17 +88,17 @@ function graphFor() {
   const nodes = [];
   const at = (i, j) => nodes[i * J + j];
   for (let i = 0; i < I; i++) for (let j = 0; j < J; j++) nodes.push({ id: nodes.length, i, j, x: XS[i], z: ZS[j], ring: i === 0 || i === I - 1 || j === 0 || j === J - 1 });
-  const AV_X = 3, AV_Z = 1; // avenues: x = 26, z = -54
+  const AV_X = 3, AV_Z = 1; // avenues: x = 26, z = 0
   const wx = XS.map((_, i) => (i === 0 || i === I - 1 ? 11 : i === AV_X ? 14 : 11));
   // (The z = -54 avenue carries the stone viaduct: 18 m, a lane either
   // side of its ramps and piers, as downtown's elevated road.)
-  const wz = ZS.map((_, j) => (j === 0 ? 11 : j === J - 1 ? 12 : j === AV_Z ? 18 : 11));
+  const wz = ZS.map((_, j) => (j === 0 || j === J - 1 ? 12 : j === AV_Z ? 18 : 11));
   const edges = [];
   const add = (a, b, o) => edges.push({ id: edges.length, a: a.id, b: b.id, kind: "road", curve: 0, pts: [{ x: a.x, z: a.z }, { x: b.x, z: b.z }], ...o });
   for (let i = 0; i < I; i++)
     for (let j = 0; j < J; j++) {
       const n = at(i, j);
-      if (i < I - 1) add(n, at(i + 1, j), { width: wz[j], ring: j === 0 || j === J - 1, avenue: j === AV_Z, quay: j === J - 1, cell: [i, j, "h"] });
+      if (i < I - 1) add(n, at(i + 1, j), { width: wz[j], ring: j === 0 || j === J - 1, avenue: j === AV_Z, quay: j === 0 || j === J - 1, cell: [i, j, "h"] });
       if (j < J - 1) add(n, at(i, j + 1), { width: wx[i], ring: i === 0 || i === I - 1, avenue: i === AV_X, cell: [i, j, "v"] });
     }
   // The old town's stone viaduct: an elevated road on arches along the
@@ -109,8 +119,8 @@ function graphFor() {
 function shipMounds(s) {
   const H = PORT.deckH;
   const deck = { x: s.x, z: s.z, ux: 1, uz: 0, len: s.len, w: s.beam, h: H, deck: true, cliff: true, hill: true, ship: s.id, takeoff: 99 };
-  const len = (s.z - s.beam - PORT.quay) / 2;
-  const ramps = s.gangways.map((gx) => ({ x: gx, z: PORT.quay + len, ux: 0, uz: 1, len: len + 0.6, w: PORT.gangwayW, h: H, ramp: true, cliff: true, hill: true, ship: s.id, takeoff: 99 }));
+  const sd = s.side, len = (Math.abs(s.z) - s.beam - PORT.quay) / 2;
+  const ramps = s.gangways.map((gx) => ({ x: gx, z: sd * (PORT.quay + len), ux: 0, uz: sd, len: len + 0.6, w: PORT.gangwayW, h: H, ramp: true, cliff: true, hill: true, ship: s.id, takeoff: 99 }));
   return [deck, ...ramps];
 }
 
@@ -118,12 +128,16 @@ export function buildPort(seed) {
   const R = mulberry32(seed);
   const graph = graphFor();
   const { at } = graph;
-  // ---- exits: one gate in each land side (north, west, east).
+  // ---- exits: the town's two land sides (west, east), a gate on the
+  // middle avenue each side and a third on a quay road's end (by seed;
+  // never the south-west one, the road out to the lighthouse pier).
   const exits = [];
+  const I = XS.length - 1;
+  const third = [[0, 0, -1], [I, 0, 1], [I, 2, 1]][Math.floor(R() * 3)];
   for (const s of [
-    { name: "NORTH GATE", id: "north", dx: 0, dz: -1, n: at(2 + Math.floor(R() * 2), 0) },
     { name: "WEST GATE", id: "west", dx: -1, dz: 0, n: at(0, 1) },
-    { name: "EAST GATE", id: "east", dx: 1, dz: 0, n: at(XS.length - 1, 1) },
+    { name: "EAST GATE", id: "east", dx: 1, dz: 0, n: at(I, 1) },
+    { name: third[2] < 0 ? "WEST GATE" : "EAST GATE", id: third[2] < 0 ? "west" : "east", dx: third[2], dz: 0, n: at(third[0], third[1]) },
   ]) {
     const n = s.n;
     exits.push({ id: `${s.id}-${Math.round(s.dx ? n.z : n.x)}`, name: s.name, dx: s.dx, dz: s.dz, x: s.dx ? s.dx * 140 : n.x, z: s.dz ? s.dz * 140 : n.z, anchor: { x: n.x, z: n.z } });
@@ -138,20 +152,34 @@ export function buildPort(seed) {
   for (let r = 0; r < N; r++)
     for (let c = 0; c < N; c++) {
       const x = worldOf(c), z = worldOf(r), i = r * N + c;
-      if (z > QUAY) kind[i] = KIND.OUT; // water (drawn by the port renderer)
+      if (Math.abs(z) > QUAY) kind[i] = KIND.OUT; // water (drawn by the port renderer)
       else if (Math.max(Math.abs(x), Math.abs(z)) > CITY_HALF - 0.5) kind[i] = KIND.OUT;
-      else if ((Math.abs(x) > KERB || z < -KERB || z > PORT.quayRoad + 6 + SIDEWALK) && kind[i] !== KIND.ROAD) kind[i] = KIND.PARKING;
+      else if ((Math.abs(x) > KERB || Math.abs(z) > PORT.quayRoad + 6 + SIDEWALK) && kind[i] !== KIND.ROAD) kind[i] = KIND.PARKING;
     }
   const cellsIn = (x0, x1, z0, z1, fn) => {
     const lo = (v) => Math.max(0, Math.ceil(v + CITY_HALF - 0.5)), hi = (v) => Math.min(N - 1, Math.floor(v + CITY_HALF - 0.5));
     for (let r = lo(z0 + 0.01); r <= hi(z1 - 0.01); r++) for (let c = lo(x0 + 0.01); c <= hi(x1 - 0.01); c++) fn(r * N + c, worldOf(c), worldOf(r));
   };
   // ---- blocks: the old town (rows of narrow historic houses, mini
-  // passages between some), the fountain square, timber warehouses on
-  // the harbour side, the harbour fuel depot and a fuel station.
+  // passages between some), the fountain square, timber warehouses, the
+  // harbour fuel depot and a fuel station. (Map redesign: shuffled every
+  // run by the seed; the three facility modules only on blocks wide
+  // enough for them, columns 0-3.)
   const blocks = latticeBlocks(graph);
-  const TYPES = { "3,0": "park", "3,1": "gas", "0,1": "gasDepot", "2,1": "warehouse", "4,1": "warehouse" };
-  for (const b of blocks) b.type = TYPES[`${b.i0},${b.j0}`] || "houses";
+  const shuffle = (a) => {
+    for (let k = a.length - 1; k > 0; k--) {
+      const m = Math.floor(R() * (k + 1));
+      [a[k], a[m]] = [a[m], a[k]];
+    }
+    return a;
+  };
+  for (const b of blocks) b.type = "houses";
+  const wide = shuffle(blocks.filter((b) => b.i0 <= 3));
+  // (Not two modules side by side in one row: a town, not an estate.)
+  const picks = [];
+  for (const b of wide) if (picks.length < 3 && !picks.some((q) => q.j0 === b.j0 && Math.abs(q.i0 - b.i0) === 1)) picks.push(b);
+  ["park", "gas", "gasDepot"].forEach((t, k) => (picks[k].type = t));
+  for (const b of shuffle(blocks.filter((q) => q.type === "houses")).slice(0, 2)) b.type = "warehouse";
   const loc = {};
   for (const name of ["gas", "park", "gasDepot"]) {
     const b = blocks.find((q) => q.type === name);
@@ -220,48 +248,37 @@ export function buildPort(seed) {
     b.destructible = !!(b.destructible && b.through);
   }
   for (const q of passages) cellsIn(q.x0, q.x1, q.z0, q.z1, (i) => kind[i] !== KIND.ROAD && (kind[i] = KIND.ALLEY));
-  // ---- the north strip (past the ring road): the town's market, cafés
-  // and little squares (sites.js: stalls, crates, parasols, café terraces,
-  // a statue and flags; all of it breaks), between the corners and the
-  // north gate.
-  const segs = [];
-  {
-    const cut = exits.find((e) => e.dz === -1).anchor.x;
-    for (const [lo, hi] of [[-KERB, cut - 8.5], [cut + 8.5, KERB]]) {
-      const n = Math.floor((hi - lo + 1) / 24.5);
-      if (n < 1) continue;
-      const gap = (hi - lo - 19 * n) / (n + 1);
-      for (let k = 0; k < n; k++) segs.push({ x: lo + gap * (k + 1) + 19 * k + 9.5, z: -101.75, along: "x", out: [0, -1] });
-    }
-  }
-  const SITE_KINDS = ["market", "cafe", "plaza", "cafe", "market", "plaza", "cafe"];
-  // (One rotation of the list per town: always a market and cafés.)
+  // (Map redesign: no north strip, the harbour is there; the town's
+  // market, café and square sites are on the west and east strips.)
   const off = Math.floor(R() * 3);
-  const yards = sitePlan(segs, segs.map((_, i) => SITE_KINDS[(i + off) % SITE_KINDS.length]), false);
+  const yards = [];
   // ---- ships, gangways, the quay.
   const mounds = PORT.ships.flatMap(shipMounds);
   const obstacles = [...ramps, ...locationSolids()];
   trees.push(...locationTrees());
   const shipSolids = [], deckFeatures = [];
   for (const s of PORT.ships) {
-    const H = PORT.deckH, zN = s.z - s.beam, zS = s.z + s.beam, xW = s.x - s.len, xE = s.x + s.len;
+    // (sd: the ship's side of the town; zN, the deck edge toward the quay
+    // (the gangway side), zS the outer one: on ship 1 (north) zN > zS.)
+    const sd = s.side, Q = sd * QUAY;
+    const H = PORT.deckH, zN = s.z - sd * s.beam, zS = s.z + sd * s.beam, xW = s.x - s.len, xE = s.x + s.len;
     // Bulwarks (the hull's edge, solid, never breaks): along both long
     // sides (open where the gangways come on), the ends open (a car
     // driving off the bow or stern drops into the water).
     const gaps = s.gangways.map((g) => [g - PORT.gangwayW - 0.4, g + PORT.gangwayW + 0.4]).sort((a, b) => a[0] - b[0]);
     let from = xW;
     for (const [g0, g1] of [...gaps, [xE, xE]]) {
-      if (g0 - from > 0.5) shipSolids.push({ x: (from + g0) / 2, z: zN - 0.3, w: g0 - from, d: 0.6, kind: "bulwark", ship: s.id, top: H + 1.1 });
+      if (g0 - from > 0.5) shipSolids.push({ x: (from + g0) / 2, z: zN - sd * 0.3, w: g0 - from, d: 0.6, kind: "bulwark", ship: s.id, top: H + 1.1 });
       from = g1;
     }
-    shipSolids.push({ x: s.x, z: zS + 0.3, w: 2 * s.len, d: 0.6, kind: "bulwark", ship: s.id, top: H + 1.1 });
+    shipSolids.push({ x: s.x, z: zS + sd * 0.3, w: 2 * s.len, d: 0.6, kind: "bulwark", ship: s.id, top: H + 1.1 });
     // The bow end: closed too (a car taking a lane corner wide near the
     // bow must not go in the water); railings on it, decoration.
     const bowEdge = s.stern === "west" ? xE + 0.3 : xW - 0.3;
     shipSolids.push({ x: bowEdge, z: s.z, w: 0.6, d: 2 * s.beam, kind: "bulwark", ship: s.id, top: H + 1.1, bow: true });
     // Gangway sides.
     for (const g of s.gangways)
-      for (const sd of [-1, 1]) shipSolids.push({ x: g + sd * (PORT.gangwayW + 0.3), z: (QUAY + zN) / 2, w: 0.6, d: zN - QUAY, kind: "bulwark", ship: s.id, top: H / 2 + 1.1 });
+      for (const sx of [-1, 1]) shipSolids.push({ x: g + sx * (PORT.gangwayW + 0.3), z: (Q + zN) / 2, w: 0.6, d: Math.abs(zN - Q), kind: "bulwark", ship: s.id, top: H / 2 + 1.1, gangSide: true });
     // The stern castle across the whole stern (west end of A, east end of
     // B), wall to wall: no pocket beside it to get wedged in; a raised
     // quarterdeck in front of it, bulwark to bulwark (its stairs inside
@@ -286,20 +303,20 @@ export function buildPort(seed) {
     for (let x = xW + 1.5; x < xE - 1.5; x += 2.4) {
       if (gaps.some(([a0, a1]) => x > a0 - 1 && x < a1 + 1)) continue;
       if (Math.abs(x - sternX) < 8) continue;
-      f.flyers.push({ kind: "woodRail", x, z: zN + 0.5, y: Y, ry: 0 });
-      f.flyers.push({ kind: "woodRail", x, z: zS - 0.5, y: Y, ry: 0 });
+      f.flyers.push({ kind: "woodRail", x, z: zN + sd * 0.5, y: Y, ry: 0 });
+      f.flyers.push({ kind: "woodRail", x, z: zS - sd * 0.5, y: Y, ry: 0 });
     }
     const bowEnd = s.stern === "west" ? xE - 0.6 : xW + 0.6;
-    for (let z = zN + 1.5; z < zS - 1; z += 2.4) f.flyers.push({ kind: "woodRail", x: bowEnd - (s.stern === "west" ? 0.4 : -0.4), z, y: Y, ry: Math.PI / 2 });
+    for (let z = s.z - s.beam + 1.5; z < s.z + s.beam - 1; z += 2.4) f.flyers.push({ kind: "woodRail", x: bowEnd - (s.stern === "west" ? 0.4 : -0.4), z, y: Y, ry: Math.PI / 2 });
     // Along both sides (outside the lanes): barrels, crate stacks (two and
     // one on top), rope coils, in a varied order; the north side leaves
     // the gangway routes clear.
-    const keep = [[row(-12), s.z - 13], [row(12), s.z + 13], [row(1), s.z - 13]];
+    const keep = [[row(-12), s.z - sd * 13], [row(12), s.z + sd * 13], [row(1), s.z - sd * 13]];
     let n = 0;
     for (const side of [-1, 1])
       for (let x = Math.min(g0, g1) - 2; x <= Math.max(g0, g1) + 2; x += 4.6) {
         const z = s.z + side * 13.6;
-        if (side < 0 && s.gangways.some((g) => Math.abs(g - x) < 7)) continue;
+        if (side === -sd && s.gangways.some((g) => Math.abs(g - x) < 7)) continue;
         if (keep.some(([kx, kz]) => Math.abs(kx - x) < 2.6 && Math.abs(kz - z) < 2)) continue;
         const kind = (n++ + Math.floor(R() * 2)) % 4;
         if (kind === 0) for (const [dx, dz] of [[-0.5, 0], [0.4, -0.35], [0.4, 0.45]]) f.flyers.push({ kind: "barrel", x: x + dx, z: z + dz, y: Y, ry: R() * 3 });
@@ -347,9 +364,10 @@ export function buildPort(seed) {
     deckFeatures.push(hz);
     deckFeatures.push(f);
   }
-  // The quay kerb: low and solid, open at the gangways.
+  // The quay kerbs (north and south): low and solid, open at the
+  // gangways (and the south one at the pier).
   const quaySolids = [];
-  const mouths = [...PORT.ships.flatMap((s) => s.gangways).map((g) => [g - PORT.gangwayW - 0.4, g + PORT.gangwayW + 0.4]), [PIER.x - PIER.w / 2 - 0.2, PIER.x + PIER.w / 2 + 0.2]].sort((a, b) => a[0] - b[0]);
+  const mouthsOf = (sd) => [...PORT.ships.filter((s) => s.side === sd).flatMap((s) => s.gangways).map((g) => [g - PORT.gangwayW - 0.4, g + PORT.gangwayW + 0.4]), ...(sd > 0 ? [[PIER.x - PIER.w / 2 - 0.2, PIER.x + PIER.w / 2 + 0.2]] : [])].sort((a, b) => a[0] - b[0]);
   // The pier's parapets (low stone walls, solid) and the lighthouse.
   const pierSolids = [];
   {
@@ -369,33 +387,33 @@ export function buildPort(seed) {
     wall(P.x0, PIER.x - hw, P.z0, P.z0 + 0.6);
     pierSolids.push({ x: PIER.light.x, z: PIER.light.z, w: 7.2, d: 7.2, kind: "lighthouse" });
   }
-  let qx = -CITY_HALF;
-  for (const [g0, g1] of [...mouths, [CITY_HALF, CITY_HALF]]) {
-    // (In pieces under 40 m: a container shoved against it still stops.)
-    for (let a = qx; a < g0 - 0.5; a += 36) {
-      const b = Math.min(g0, a + 36);
-      quaySolids.push({ x: (a + b) / 2, z: QUAY - 0.35, w: b - a, d: 0.7, kind: "quay" });
+  for (const sd of [-1, 1]) {
+    let qx = -CITY_HALF;
+    for (const [g0, g1] of [...mouthsOf(sd), [CITY_HALF, CITY_HALF]]) {
+      // (In pieces under 40 m: a container shoved against it still stops.)
+      for (let a = qx; a < g0 - 0.5; a += 36) {
+        const b = Math.min(g0, a + 36);
+        quaySolids.push({ x: (a + b) / 2, z: sd * (QUAY - 0.35), w: b - a, d: 0.7, kind: "quay" });
+      }
+      qx = g1;
     }
-    qx = g1;
   }
   // Ship-to-shore cranes on the apron (their legs solid, the road under
-  // them clear): one beside each ship's middle.
+  // them clear): one beside each ship's middle, the jib out over its water.
   const quayCranes = PORT.ships.map((s) => {
-    const cx = (s.gangways[0] + s.gangways[1]) / 2, cz = QUAY - 5;
-    return { x: cx, z: cz, ry: 0, legs: [[-7, -4.5], [7, -4.5], [-7, 4.5], [7, 4.5]].map(([dx, dz]) => ({ x: cx + dx, z: cz + dz })) };
+    const cx = (s.gangways[0] + s.gangways[1]) / 2, cz = s.side * (QUAY - 5);
+    return { x: cx, z: cz, ry: s.side > 0 ? 0 : Math.PI, side: s.side, legs: [[-7, -4.5], [7, -4.5], [-7, 4.5], [7, 4.5]].map(([dx, dz]) => ({ x: cx + dx, z: cz + dz })) };
   });
   // (Detail pass: the timber harbour cranes come down: cranes.js, a hard
   // hit or a blast at a leg buckles them; their feet are their solids.)
-  const craneFeatures = quayCranes.map((c) => ({ kind: "harborCrane", crane: { x: c.x, z: c.z, ry: 0, h: 11, footU: 7, footV: 4.5 }, block: { S: 9 }, items: [], flyers: [], vehicles: [], solids: c.legs.map((l) => ({ x: l.x, z: l.z, w: 1, d: 1, kind: "craneFoot" })) }));
-  // A low edge wall on the three land sides, open at the gates.
-  for (const [axis, s] of [["x", -1], ["z", -1], ["z", 1]]) {
-    const ex = exits.find((e) => (axis === "x" ? e.dz === s : e.dx === s));
-    const cut = ex ? (axis === "x" ? ex.anchor.x : ex.anchor.z) : null;
-    const lo0 = -CITY_HALF, hi0 = axis === "z" ? QUAY : CITY_HALF;
-    const spans = cut == null ? [[lo0, hi0]] : [[lo0, cut - 7], [cut + 7, hi0]];
-    for (const [lo, hi] of spans) {
-      const c = (lo + hi) / 2, L = hi - lo, o = s * 107.6;
-      obstacles.push(axis === "x" ? { x: c, z: o, w: L, d: 0.8, kind: "edge-wall" } : { x: o, z: c, w: 0.8, d: L, kind: "edge-wall" });
+  const craneFeatures = quayCranes.map((c) => ({ kind: "harborCrane", crane: { x: c.x, z: c.z, ry: c.ry, h: 11, footU: 7, footV: 4.5 }, block: { S: 9 }, items: [], flyers: [], vehicles: [], solids: c.legs.map((l) => ({ x: l.x, z: l.z, w: 1, d: 1, kind: "craneFoot" })) }));
+  // A low edge wall on the two land sides (west, east), open at the gates.
+  for (const s of [-1, 1]) {
+    const cuts = exits.filter((e) => e.dx === s).map((e) => e.anchor.z).sort((a, b) => a - b);
+    let lo = -QUAY;
+    for (const hi of [...cuts.map((c) => c - 7), QUAY]) {
+      if (hi - lo > 0.5) obstacles.push({ x: s * 107.6, z: (lo + hi) / 2, w: 0.8, d: hi - lo, kind: "edge-wall" });
+      lo = hi + 14;
     }
   }
   // ---- the graph with the gangways and decks (flat: the mounds carry the
@@ -410,17 +428,17 @@ export function buildPort(seed) {
   const link = (a, b, width, o = {}) => edges.push({ id: edges.length, a: a.id, b: b.id, kind: "road", width, curve: 0, deck: true, pts: [{ x: a.x, z: a.z }, { x: b.x, z: b.z }], ...o });
   const decks = [];
   for (const s of PORT.ships) {
-    const zN = s.z - s.beam;
+    const zN = s.z - s.side * s.beam;
     // Up each gangway onto a loop round the middle of the deck (two lanes
     // along the ship, one across at each gangway): round and round, a
     // chase never runs into a dead end on board.
     const [ga, gb] = [...s.gangways].sort((a, b) => a - b);
-    const zA = s.z - PORT.lane, zB = s.z + PORT.lane;
+    const zA = s.z - s.side * PORT.lane, zB = s.z + s.side * PORT.lane;
     const corner = { [`${ga},${zA}`]: null };
     const loop = [[ga, zA], [gb, zA], [gb, zB], [ga, zB]].map(([x, z]) => (corner[`${x},${z}`] = node(x, z)));
     for (const gx of [ga, gb]) {
-      const q = nodes.find((n) => n.x === gx && n.z === PORT.quayRoad);
-      const foot = node(gx, QUAY), top = node(gx, zN);
+      const q = nodes.find((n) => n.x === gx && n.z === s.side * PORT.quayRoad);
+      const foot = node(gx, s.side * QUAY), top = node(gx, zN);
       link(q, foot, 2 * PORT.gangwayW, { apron: true });
       link(foot, top, 2 * PORT.gangwayW, { gangway: true, ship: s.id });
       link(top, corner[`${gx},${zA}`], 9, { ship: s.id });
@@ -445,9 +463,9 @@ export function buildPort(seed) {
   for (const y of yards) obstacles.push(...y.solids);
   const allSolids = [...obstacles, ...shipSolids, ...quaySolids];
   const modules = Object.values(loc);
-  const inYard = (x, z) => z < -KERB;
+  const inYard = () => false; // (no north strip now)
   const offPier = (x, z, pad) => !(x > PIER.plat.x0 - pad && x < PIER.x + PIER.w / 2 + pad + 2 && z > PORT.quayRoad - 8 - pad);
-  const clearOf = (x, z, pad) => z < QUAY - 1 && offPier(x, z, pad) && !inYard(x, z) && !modules.some((m) => Math.abs(m.x - x) < 10 + pad && Math.abs(m.z - z) < 10 + pad) && !allSolids.some((q) => Math.abs(q.x - x) < q.w / 2 + pad && Math.abs(q.z - z) < q.d / 2 + pad);
+  const clearOf = (x, z, pad) => Math.abs(z) < QUAY - 1 && offPier(x, z, pad) && !inYard(x, z) && !modules.some((m) => Math.abs(m.x - x) < 10 + pad && Math.abs(m.z - z) < 10 + pad) && !allSolids.some((q) => Math.abs(q.x - x) < q.w / 2 + pad && Math.abs(q.z - z) < q.d / 2 + pad);
   // Hill streets: some old-town streets roll up and down (dunes.js), the
   // houses along them on stone bases.
   const hs = hillStreets({ graph, kind, buildings, R, avoid: [...ramps, ...(graph.overpass?.pillars || [])], cellOf, N, KIND, MODULE, SIDEWALK });
@@ -478,24 +496,25 @@ export function buildPort(seed) {
   // The waterfront market: rows of stalls along the apron (between the
   // quay kerb and the quay road, facing the road), produce, cafe sets and
   // barrels; the gangway mouths, the crane feet and the pier mouth clear.
-  {
-    const busy = [...mouths.map(([a0, a1]) => [a0 - 2.5, a1 + 2.5]), ...quayCranes.map((c) => [c.x - 8.2, c.x + 8.2])].sort((p, q) => p[0] - q[0]);
+  for (const sd of [-1, 1]) {
+    const busy = [...mouthsOf(sd).map(([a0, a1]) => [a0 - 2.5, a1 + 2.5]), ...quayCranes.filter((c) => c.side === sd).map((c) => [c.x - 8.2, c.x + 8.2])].sort((p, q) => p[0] - q[0]);
     const free = [];
     let from = -95;
     for (const [a0, a1] of [...busy, [95, 95]]) {
       if (a0 - from > 4) free.push([from, Math.min(a0, 95)]);
       from = Math.max(from, a1);
     }
+    const qz = (o) => sd * (QUAY - o), face = sd > 0 ? 0 : Math.PI;
     let k = 0;
     for (const [a0, a1] of free) {
       const n = Math.floor((a1 - a0) / 4.6);
       for (let i = 0; i < n; i++) {
         const x = a0 + 2.3 + i * 4.6 + ((a1 - a0) - n * 4.6) / 2;
         if (k % 3 !== 2) {
-          FL("stall", x, QUAY - 3.4, 0);
-          FL(["crateRed", "crateOrange", "crateGreen"][k % 3], x + 1.2, QUAY - 5.6, R());
-          if (k % 2) FL("barrel", x - 1.4, QUAY - 5.4, R());
-        } else cluster(x, QUAY - 4.2, 0, k + (R() < 0.5 ? 2 : 0));
+          FL("stall", x, qz(3.4), face);
+          FL(["crateRed", "crateOrange", "crateGreen"][k % 3], x + 1.2, qz(5.6), R());
+          if (k % 2) FL("barrel", x - 1.4, qz(5.4), R());
+        } else cluster(x, qz(4.2), face, k + (R() < 0.5 ? 2 : 0));
         k++;
       }
     }
@@ -507,38 +526,54 @@ export function buildPort(seed) {
   const pierHz = { kind: "hazards", items: [], flyers: [], vehicles: [], solids: [], hazards: [], deck: "P" };
   {
     const P = PIER.plat, sx0 = P.x1 - 0.6 - 7.2, sx1 = P.x1 - 0.6;
-    [[64, 72.5], [72.5, 80.5], [80.5, 89]].forEach(([z0, z1], i) =>
+    [[64 + PZ, 72.5 + PZ], [72.5 + PZ, 80.5 + PZ], [80.5 + PZ, 89 + PZ]].forEach(([z0, z1], i) =>
       buildings.push({ x: (sx0 + sx1) / 2, z: (z0 + z1) / 2, w: sx1 - sx0, d: z1 - z0, h: 6 + i * 0.8, color: i, district: "residential", style: "historic", street: [i === 2, i === 0, false, true], pier: true }));
     // Plaza (x -67 .. -53): cafe sets and stalls in two loose rows.
     const px = [-63.5, -57.5];
-    [[px[0], 66, 2], [px[1], 67, 0], [px[0], 73, 1], [px[1], 75, 2], [px[0], 81, 3], [px[1], 83, 2], [px[0], 89.5, 0], [px[1], 91, 5]].forEach(([x, z, k], i) => {
+    [[px[0], 66, 2], [px[1], 67, 0], [px[0], 73, 1], [px[1], 75, 2], [px[0], 81, 3], [px[1], 83, 2], [px[0], 89.5, 0], [px[1], 91, 5]].forEach(([x, z0, k], i) => {
+      const z = z0 + PZ;
       if (k === 0) FL("stall", x, z, Math.PI / 2);
       else cluster(x, z, Math.PI / 2, k + i);
     });
     for (let x = -101; x <= -50; x += 4.5) cluster(x, P.z1 - 1.6, 0, (x * 7) & 3 ? 0 : 1);
-    for (const [x, z] of [[-94.5, 72], [-80.5, 72], [-94.5, 84], [-80.5, 84], [-54, 92], [-54, 63], [-66, 95.5]]) pierHz.hazards.push({ id: pierHz.hazards.length, type: "keg", x, z, y: 0.05, ry: 0, ship: "P" });
+    for (const [x, z] of [[-94.5, 72], [-80.5, 72], [-94.5, 84], [-80.5, 84], [-54, 92], [-54, 63], [-66, 95.5]].map(([x, z]) => [x, z + PZ])) pierHz.hazards.push({ id: pierHz.hazards.length, type: "keg", x, z, y: 0.05, ry: 0, ship: "P" });
   }
-  // The town's outer strips (west and east of the ring road, and the gaps
-  // on the north strip): more market, cafe and square sites, and the
-  // same small clusters between them.
+  // The town's outer strips (west and east of the ring road, between the
+  // gates): market, cafe and square sites, and the same small clusters
+  // between them. (A strip too short for a site gets clusters only.)
   const sideSegs = [];
-  for (const sd of [-1, 1])
-    // (West: the strip stops short of the road out to the lighthouse pier.)
-    for (const [lo, hi] of [[-95.5, -62.5], [-45.5, sd < 0 ? -25 : -6]]) {
-      const n = Math.max(1, Math.floor((hi - lo + 1) / 24.5));
-      const gap = (hi - lo - 19 * n) / (n + 1);
-      for (let k = 0; k < n; k++) sideSegs.push({ x: sd * 101.75, z: lo + gap * (k + 1) + 19 * k + 9.5, along: "z", out: [sd, 0] });
-      for (let z = lo + 2; z < hi - 2; z += 5.5)
+  for (const sd of [-1, 1]) {
+    const cuts = exits.filter((e) => e.dx === sd).map((e) => e.anchor.z);
+    // (The south-west corner stops short of the road out to the pier.)
+    const top = sd < 0 ? PORT.quayRoad - 9 : QUAY - 3;
+    const spans = [];
+    let lo = -QUAY + 3;
+    for (const c of [...cuts].sort((a, b) => a - b)) {
+      if (c - 8.5 > lo) spans.push([lo, c - 8.5]);
+      lo = Math.max(lo, c + 8.5);
+    }
+    if (top > lo) spans.push([lo, top]);
+    for (const [lo2, hi] of spans) {
+      const n = Math.floor((hi - lo2 + 1) / 24.5);
+      const gap = (hi - lo2 - 19 * n) / (n + 1);
+      for (let k = 0; k < n; k++) sideSegs.push({ x: sd * 101.75, z: lo2 + gap * (k + 1) + 19 * k + 9.5, along: "z", out: [sd, 0] });
+      for (let z = lo2 + 2; z < hi - 2; z += 5.5)
         if (!sideSegs.some((g) => Math.abs(g.z - z) < 11.5 && Math.sign(g.x) === sd)) cluster(sd * 101.5, z, Math.PI / 2, Math.floor(R() * 6));
     }
-  const sideYards = sitePlan(sideSegs, sideSegs.map((_, i) => ["cafe", "market", "plaza"][(i + off) % 3]), false);
+  }
+  // (Always a market and a café among them.)
+  const SITE_KINDS = off % 2 ? ["market", "cafe", "plaza"] : ["cafe", "market", "plaza"];
+  const sideYards = sitePlan(sideSegs, sideSegs.map((_, i) => SITE_KINDS[i % 3]), false);
   yards.push(...sideYards);
   for (const y of sideYards) obstacles.push(...y.solids);
-  for (let x = -94; x <= 94; x += 6.5)
-    if (!yards.some((y) => y.along === "x" && Math.abs(y.x - x) < 12) && Math.abs(x - exits.find((e) => e.dz === -1).anchor.x) > 10) cluster(x, -102, 0, Math.floor(R() * 6));
-  // Trees along the outer strips (breakable, as in town).
-  // (Not on the west road out to the lighthouse pier: x -101 from z -18.)
-  for (const sd of [-1, 1]) for (const z of sd < 0 ? [-99, -58, -32] : [-99, -58, -10]) trees.push({ x: sd * 99.5, z });
+  // Trees along the outer strips (breakable, as in town), clear of the
+  // sites and the gates.
+  for (const sd of [-1, 1])
+    for (const z of [-44, -26, 26, 44]) {
+      if (sd < 0 && z > PORT.quayRoad - 12) continue; // (the road out to the pier)
+      if (sideSegs.some((g) => Math.sign(g.x) === sd && Math.abs(g.z - z) < 12) || exits.some((e) => e.dx === sd && Math.abs(e.anchor.z - z) < 10)) continue;
+      trees.push({ x: sd * 99.5, z });
+    }
   for (const f of hs.features) f.road = PORT_THEME.road; // (cobbled hills)
   const features = [...parkPlan([], 0.4), ...specialFeatures, ...hs.features, ...deckFeatures, dress, pierHz, ...craneFeatures];
   features.push({ kind: "gasdepot", items: [], vehicles: [], flyers: depotFlyers(), solids: [] });
@@ -551,7 +586,7 @@ export function buildPort(seed) {
   // (The old town keeps its shop names on the awnings, but no giant roof
   // sculptures or billboards.)
   for (const b of buildings) delete b.sculpture, delete b.billboard;
-  const startEdge = { x: 26, z: -36 };
+  const startEdge = { x: 26, z: -16 };
   const start = { x: startEdge.x, z: startEdge.z, angle: 0, along: { x: 0, z: -1 } };
   return {
     id: "port",
@@ -587,13 +622,16 @@ export function buildPort(seed) {
     arches: [],
     mounds,
     // Map-only data for the port renderer and the water handling.
-    water: [{ x0: -CITY_HALF - 60, x1: CITY_HALF + 60, z0: QUAY, z1: CITY_HALF + 60 }],
-    ground: { x0: -CITY_HALF, x1: CITY_HALF, z0: -CITY_HALF, z1: QUAY },
-    ships: PORT.ships.map((s) => ({ ...s, deckH: PORT.deckH, zN: s.z - s.beam, zS: s.z + s.beam, xW: s.x - s.len, xE: s.x + s.len })),
+    water: [{ x0: -CITY_HALF - 60, x1: CITY_HALF + 60, z0: -CITY_HALF - 60, z1: -QUAY }, { x0: -CITY_HALF - 60, x1: CITY_HALF + 60, z0: QUAY, z1: CITY_HALF + 60 }],
+    ground: { x0: -CITY_HALF, x1: CITY_HALF, z0: -QUAY, z1: QUAY },
+    // (zN: the gangway-side deck edge, zS: the outer one; zMin / zMax the
+    // deck's span in z whichever side of the town.)
+    ships: PORT.ships.map((s) => ({ ...s, deckH: PORT.deckH, zN: s.z - s.side * s.beam, zS: s.z + s.side * s.beam, zMin: s.z - s.beam, zMax: s.z + s.beam, xW: s.x - s.len, xE: s.x + s.len })),
     decks,
     pier: PIER,
     lighthouse: { ...PIER.light, fall: { x: 0, z: 1 } },
     dry: [{ x0: PIER.x - PIER.w / 2 - 0.6, x1: PIER.x + PIER.w / 2 + 0.6, z0: QUAY - 1, z1: PIER.plat.z0 + 1 }, { ...PIER.plat }],
+    quays: [-QUAY, QUAY],
     quayCranes,
     raster: { kind, near, N, CELL: 1, half: CITY_HALF },
   };
@@ -646,6 +684,9 @@ export function validatePort(L) {
 
 export function generatePort(seed = randomSeed()) {
   const tried = [];
+  // (The shuffled town does not always leave a street for a hill: a
+  // valid town with one is preferred, within a few tries.)
+  let fallback = null;
   for (let attempt = 0; attempt < 12; attempt++) {
     const s = (seed + attempt * 7919) >>> 0;
     const L = buildPort(s);
@@ -654,9 +695,13 @@ export function generatePort(seed = randomSeed()) {
       L.seed = seed;
       L.mapSeed = s;
       L.attempts = attempt + 1;
-      return L;
+      if (L.counts.hills > 0) return L;
+      fallback ||= L;
+      if (attempt >= 5) return fallback;
+      continue;
     }
     tried.push({ seed: s, problems: v.problems.slice(0, 4) });
   }
+  if (fallback) return fallback;
   throw new Error(`No valid port for seed ${seed}: ${JSON.stringify(tried.slice(-2))}`);
 }
