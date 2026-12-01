@@ -138,6 +138,7 @@ export class Simulation {
     this.tally = createTally();
     this.pin = createPin();
     this.pickups = [];
+    this.checkpoints = []; // driving practice (training)
     this.target = null; // TARGET HUNT: the fleeing car (target.js)
     resetDestroyer(this); // the hostile ram truck (destroyer.js)
     this.chaos = null; // CITY CHAOS state (chaos.js), set by its setup

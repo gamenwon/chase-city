@@ -11,7 +11,7 @@ import { MISSIONS } from "./missions.js";
 // targetHunt stay defined (links, tests) but are not listed.)
 export const DEFAULT_MISSION_ORDER = Object.freeze(["cityChaos"]);
 // Training Mode, easiest first.
-export const TRAINING_ORDER = Object.freeze(["trainParcels", "trainCoins", "trainHunt", "trainEscape"]);
+export const TRAINING_ORDER = Object.freeze(["trainDrive", "trainParcels", "trainCoins", "trainHunt", "trainEscape"]);
 
 export function missionOrder(config = globalThis.CHASE_CITY_CONFIG) {
   const wanted = Array.isArray(config?.missionOrder)

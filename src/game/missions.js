@@ -175,6 +175,67 @@ export const MISSIONS = Object.freeze({
   // ground (world/training.js), easiest first. Optional and replayable;
   // placements come from the map's data, the logic is the missions'.
 
+  // 0. Driving practice, the very first lesson: follow the floating yellow
+  // arrows through their checkpoints (straight, left, right, a U-turn;
+  // facing all four ways). No police, enemies, parcels or coins, no clock,
+  // no damage; leaving the route costs nothing (the next checkpoint stays
+  // shown, with the guide arrow when it is behind or far).
+  trainDrive: Object.freeze({
+    id: "trainDrive",
+    type: "drive",
+    training: true,
+    title: "드라이빙 연습",
+    objective: "노란 화살표를 따라 체크포인트를 차례로 통과하세요. 직진, 좌회전, 우회전, 유턴을 연습합니다. 경찰·제한 시간·차량 손상이 없습니다.",
+    mapId: "training",
+    durationClass: "short",
+    timeLimit: null,
+    target: TP.drive.length,
+    reward: Object.freeze({ type: "credits", amount: 50 }),
+    rules: Object.freeze({ police: false, damage: false }),
+    failOn: Object.freeze([]),
+    continueOn: Object.freeze([]),
+    progressLabel: "체크포인트",
+    unit: "개",
+    // Passed: within this distance of the checkpoint, or across its line
+    // (the width of the road) going either way.
+    passRadius: 7,
+    progress: (sim) => sim.checkpoints.filter((c) => c.passed).length,
+    setup(sim) {
+      const V = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
+      sim.checkpoints = TP.drive.map((c, i) => ({ id: i, x: c.x, z: c.z, dx: V[c.dir][0], dz: V[c.dir][1], passed: false, passedAt: null }));
+    },
+    update(sim) {
+      const c = sim.checkpoints.find((q) => !q.passed);
+      if (c) {
+        const p = sim.player, q = sim.previousPlayer;
+        const near = Math.hypot(c.x - p.x, c.z - p.z) < this.passRadius;
+        const along = (b) => (b.x - c.x) * c.dx + (b.z - c.z) * c.dz;
+        const side = Math.abs((p.x - c.x) * c.dz - (p.z - c.z) * c.dx);
+        const crossed = q && along(q) < 0 && along(p) >= 0 && side < 9;
+        if (near || crossed) {
+          c.passed = true;
+          c.passedAt = sim.elapsed;
+          sim.events.push({ id: ++sim.eventId, type: "checkpoint", x: c.x, z: c.z, time: sim.elapsed });
+        }
+      }
+      if (sim.checkpoints.every((q) => q.passed)) {
+        sim.mission.progress = sim.checkpoints.length;
+        completeMission(sim);
+      }
+    },
+    // The guide arrow: only when the next checkpoint is behind the car or
+    // far away (otherwise the floating arrows show the way).
+    guide: (sim) => {
+      const c = sim.checkpoints.find((q) => !q.passed);
+      if (!c) return null;
+      const p = sim.player, d = Math.hypot(c.x - p.x, c.z - p.z);
+      const fx = -Math.sin(p.angle), fz = -Math.cos(p.angle);
+      const ahead = ((c.x - p.x) * fx + (c.z - p.z) * fz) / (d || 1);
+      return d > 30 || ahead < 0.5 ? { x: c.x, z: c.z, name: "체크포인트" } : null;
+    },
+    hud: (sim) => `체크포인트 ${sim.mission.progress} / ${TP.drive.length}`,
+  }),
+
   // 1. Package collection, the first lesson: no police, no clock, no
   // damage. One parcel at a time (the next one shows when one is picked
   // up) along a route with left and right turns.

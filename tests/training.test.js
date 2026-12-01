@@ -59,22 +59,23 @@ test("training ground: roads keep clearance; start, parcels, coins and exits are
   for (const e of L.exits) for (const d of [5, 12, 17, 25]) assert.ok(clear(e.anchor.x + e.dx * d, e.anchor.z + e.dz * d, 3), `exit ${e.id} +${d}`);
 });
 
-test("Training Mode lists the four lessons, easiest first; the main list keeps CITY CHAOS", () => {
-  assert.deepEqual([...TRAINING_ORDER], ["trainParcels", "trainCoins", "trainHunt", "trainEscape"]);
+test("Training Mode lists the five lessons, easiest first; the main list keeps CITY CHAOS", () => {
+  assert.deepEqual([...TRAINING_ORDER], ["trainDrive", "trainParcels", "trainCoins", "trainHunt", "trainEscape"]);
   assert.deepEqual(missionOrder(), ["cityChaos"]);
   for (const id of TRAINING_ORDER) assert.equal(MISSIONS[id].mapId, "training");
   // The city missions are still defined (links, tests), on downtown.
   for (const id of ["survival60", "parcels", "targetHunt", "cityChaos"]) assert.equal(MISSIONS[id].mapId, "downtown");
+  assert.equal(nextMission("trainDrive"), "trainParcels");
   assert.equal(nextMission("trainParcels"), "trainCoins");
   assert.equal(nextMission("trainEscape"), null);
   // Optional and replayable: all open, a cleared one marked.
   const list = trainingMissions(TRAINING_ORDER, (id) => (id === "trainParcels" ? { clears: 1 } : null));
   assert.ok(list.every((m) => m.enabled));
-  assert.deepEqual(list.map((m) => !!m.done), [true, false, false, false]);
+  assert.deepEqual(list.map((m) => !!m.done), [false, true, false, false, false]);
 });
 
 test("collection practice: no police, no clock, no damage; pursuit only in the escape lesson", () => {
-  for (const id of ["trainParcels", "trainCoins"]) {
+  for (const id of ["trainDrive", "trainParcels", "trainCoins"]) {
     const s = make(id);
     assert.equal(s.layout, L);
     assert.equal(s.police.length, 0);
@@ -214,4 +215,66 @@ test("restart and switching maps: training and downtown runs alternate cleanly",
   assert.equal(s.layout, L);
   assert.equal(s.navigation.bound, TRAINING.bound);
   assert.ok(s.coins.length >= 25 && s.coins.every((c) => c.route != null));
+});
+
+// ---- Driving practice (lesson 1) ----
+const DRIVE_ROUTE = [P(0, 22), P(0, -36), P(36, -36), P(36, 0), P(-36, 0), P(-36, 36), P(-6, 36), P(2, 38), P(4, 42), P(2, 46), P(-6, 48), P(-30, 48)];
+
+test("driving practice: checkpoints with arrows cover straight, left, right, a U-turn and all four headings; nothing else spawns", () => {
+  const s = make("trainDrive");
+  const cps = s.checkpoints;
+  assert.equal(cps.length, TRAINING_PLACEMENTS.drive.length);
+  // All four headings.
+  assert.deepEqual(new Set(cps.map((c) => `${c.dx},${c.dz}`)), new Set(["0,-1", "1,0", "0,1", "-1,0"]));
+  // Turns between successive arrows: right (+90), left (-90), straight, and
+  // a U-turn (heading reversed over two checkpoints).
+  const turn = (a, b) => Math.sign(a.dx * b.dz - a.dz * b.dx); // +1 right, -1 left (screen: x east, z south)
+  const turns = cps.slice(1).map((c, i) => turn(cps[i], c));
+  assert.ok(turns.includes(1) && turns.includes(-1) && turns.includes(0));
+  assert.ok(cps.some((c, i) => i >= 2 && c.dx === -cps[i - 2].dx && c.dz === -cps[i - 2].dz && (c.dx || c.dz)), "a U-turn");
+  // Every checkpoint is on paved, clear ground inside the training ground.
+  const solids = [...L.buildings, ...L.obstacles];
+  for (const c of cps) {
+    assert.ok(!solids.some((q) => resolveBuilding({ x: c.x, z: c.z }, q, 3)), `${c.x},${c.z} clear`);
+    assert.ok(Math.max(Math.abs(c.x), Math.abs(c.z)) < TRAINING.bound - 3);
+  }
+  assert.equal(s.police.length + s.pickups.length + s.coins.length, 0);
+  assert.equal(s.target, null);
+  assert.equal(s.mission.definition.timeLimit, null);
+  assert.equal(s.noDamage, true);
+  assert.deepEqual([...s.mission.definition.failOn], []);
+});
+
+for (const vehicle of PLAYER_LINEUP)
+  test(`driving practice completes with the ${vehicle}: every checkpoint in order, no collisions`, () => {
+    const s = make("trainDrive", vehicle);
+    s.start();
+    const drive = follow(DRIVE_ROUTE, 6);
+    const order = [];
+    let f = 0;
+    for (; f < 60 * 60 && !s.result; f++) {
+      s.update(1 / 60, drive(s));
+      for (const c of s.checkpoints) if (c.passed && !order.includes(c.id)) order.push(c.id);
+    }
+    assert.equal(s.result, "success", `${vehicle}: ${s.mission.progress} after ${(f / 60).toFixed(0)} s`);
+    assert.deepEqual(order, s.checkpoints.map((c) => c.id));
+    assert.equal(s.collisions, 0);
+    assert.equal(s.health, 100);
+  });
+
+test("driving practice: leaving the route costs nothing; checkpoints only count in order; the guide shows when needed", () => {
+  const s = make("trainDrive");
+  s.start();
+  // Drive circles on the practice pad and the crossing for 40 s (off route).
+  for (let f = 0; f < 60 * 40; f++) s.update(1 / 60, { left: true });
+  assert.equal(s.result, null, "no fail for leaving the route");
+  const passed = s.checkpoints.filter((c) => c.passed).map((c) => c.id);
+  assert.deepEqual(passed, passed.map((_, i) => i), "only in order");
+  // Facing away from the next checkpoint: the guide arrow points to it.
+  const next = s.checkpoints.find((c) => !c.passed);
+  Object.assign(s.player, { x: next.x + next.dx * 25, z: next.z + next.dz * 25, angle: Math.atan2(-next.dx, -next.dz) });
+  assert.ok(s.mission.definition.guide(s), "guide when behind");
+  // Close and ahead: no guide (the floating arrow is enough).
+  Object.assign(s.player, { x: next.x - next.dx * 12, z: next.z - next.dz * 12, angle: Math.atan2(-next.dx, -next.dz) });
+  assert.equal(s.mission.definition.guide(s), null);
 });

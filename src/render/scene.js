@@ -32,6 +32,7 @@ import { jumpPitch } from "../game/jumps.js";
 import { setLocations } from "../preview/locations/layout-consts.js";
 import { TargetRenderer } from "./target.js";
 import { PickupRenderer } from "./pickups.js";
+import { CheckpointRenderer } from "./checkpoints.js";
 import { MAPS, DEFAULT_MAP } from "../world/maps.js";
 import { K, buildingGroup, coloredGeometry, playerCar, policeCar, parkBench, bakeStatic } from "./kit.js";
 const palette = [0xf34b32, 0xffbf22, 0x087cba, 0x13a783, 0xf38617, 0x2364ce];
@@ -137,6 +138,7 @@ export class CityRenderer {
     this.cityLife = new CityLifeRenderer(this.scene);
     this.cityLife.gfx = this.gfx.on ? this.gfx : null;
     this.pickups = new PickupRenderer(this.scene);
+    this.checkpoints = new CheckpointRenderer(this.scene);
     this.targetView = new TargetRenderer(this.scene);
     if (this.gfx.on) this.targetView.setGfx(this.gfx);
     this.destroyerView = new DestroyerRenderer(this.scene);
@@ -521,6 +523,7 @@ export class CityRenderer {
     this.player.updateMatrixWorld(true);
     this.roadEvents.update(sim, this.camera);
     this.pickups.update(sim, this.camera);
+    this.checkpoints.update(sim);
     this.chaos.update(sim, this.camera);
     this.targetView.update(sim, this.camera, (k) => this.cameraRig.kick(k));
     this.destroyerView.update(sim, this.camera);
@@ -701,6 +704,7 @@ export class CityRenderer {
     this.officers.reset();
     this.cityLife.reset();
     this.pickups.reset();
+    this.checkpoints.reset();
     this.chaos.reset();
     this.targetView.reset();
     this.destroyerView.reset();

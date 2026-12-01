@@ -277,7 +277,10 @@ export class Interface {
         localStorage.setItem("chase-city-best", String(this.best));
       } catch {}
     }
-    if (sim.result === "success") {
+    if (sim.result === "success" && def.training) {
+      // Training completion: RETRY, the next lesson (below), main screen.
+      this.show("TRAINING COMPLETE!", `${def.title} 완료!`, `훈련을 마쳤습니다 · 주행 시간 ${formatTime(sim.elapsed)}`, "RETRY →");
+    } else if (sim.result === "success") {
       this.show(
         def.type === "chase" ? "ESCAPED!" : "MISSION COMPLETE!",
         def.type === "chase" ? "도시 탈출 성공!" : `${def.title} 성공!`,

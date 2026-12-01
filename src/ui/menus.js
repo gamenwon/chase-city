@@ -218,7 +218,7 @@ export class Menus {
 export function trainingMissions(order, record = () => null) {
   return order.map((id, i) => {
     const def = MISSIONS[id], done = (record(id)?.clears || 0) > 0;
-    const rules = def.rules.police ? "경찰 추격" : def.type === "hunt" ? "타깃 추격" : "경찰·시간 제한 없음";
+    const rules = def.rules.police ? "경찰 추격" : def.type === "hunt" ? "타깃 추격" : def.type === "drive" ? "기본 조작 · 화살표 따라가기" : "경찰·시간 제한 없음";
     return { id, number: i + 1, enabled: true, done, tag: `LESSON ${i + 1}`, meta: done ? `완료 · ${rules}` : `${rules} · 첫 완료 ${def.reward.amount} 코인` };
   });
 }

@@ -43,6 +43,25 @@ function segDist(px, pz, ax, az, bx, bz) {
 // faces north (-z) on the south arm of the cross.
 export const TRAINING_PLACEMENTS = Object.freeze({
   start: Object.freeze({ x: 0, z: 22, angle: 0 }),
+  // Driving practice (the very first lesson): checkpoints with an arrow
+  // each (dir: the way to drive through, as heading N/E/S/W or between),
+  // straight up the cross (north), three right turns (east, south, west),
+  // straight over the crossing, two left turns (south, east), then a
+  // U-turn out on the paved run-off by the south gate (east to west).
+  drive: Object.freeze([
+    { x: 0, z: 4, dir: "N" },
+    { x: 0, z: -22, dir: "N" },
+    { x: 18, z: -36, dir: "E" }, // right
+    { x: 36, z: -18, dir: "S" }, // right
+    { x: 18, z: 0, dir: "W" }, // right
+    { x: -18, z: 0, dir: "W" }, // straight over the crossing
+    { x: -36, z: 18, dir: "S" }, // left
+    { x: -18, z: 36, dir: "E" }, // left
+    { x: -6, z: 36, dir: "E" },
+    { x: 4, z: 42, dir: "S" }, // U-turn: round to the right...
+    { x: -6, z: 48, dir: "W" }, // ...and back the other way
+    { x: -22, z: 48, dir: "W" },
+  ]),
   // Package collection (the first lesson): seven parcels, one at a time
   // (the next one shows when one is picked up): straight up the cross,
   // three left turns round the west half, straight over the crossing, two

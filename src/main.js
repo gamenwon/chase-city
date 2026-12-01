@@ -649,7 +649,8 @@ function frame(ms) {
     }
   }
   if (state === "running") {
-    const taken = sim.pickups.filter((q) => q.taken).length;
+    // (A parcel picked up or a practice checkpoint passed: a chime.)
+    const taken = sim.pickups.filter((q) => q.taken).length + (sim.checkpoints || []).filter((q) => q.passed).length;
     if (taken > (frame.taken || 0)) audio.voice("tone", 1, 988);
     frame.taken = taken;
   } else frame.taken = 0;
