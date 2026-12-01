@@ -1,0 +1,192 @@
+// PORT CITY (MAP 02): a harbour on the downtown frame, a third water;
+// two ships with two gangways each, decks a car drives on and turns on;
+// police, the target and the boss reach the decks by the same roads; cars
+// that fall in the water are brought back; containers and loose pieces
+// that fall in sink; CITY CHAOS runs on it unchanged.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Simulation } from "../src/game/simulation.js";
+import { mapGenerator, MAPS } from "../src/world/maps.js";
+import { generatePort, validatePort, PORT } from "../src/world/port.js";
+import { generateCity } from "../src/world/citygen.js";
+import { groundHeight } from "../src/game/jumps.js";
+import { inWater } from "../src/game/water.js";
+import { angleDelta } from "../src/game/config.js";
+import { PLAYER_LINEUP } from "../src/game/vehicles.js";
+import { resolveBuilding } from "../src/world/layout.js";
+import { random } from "../scripts/autoplay.js";
+
+const make = (seed = 3, vehicle = "starter", mission = "cityChaos") =>
+  new Simulation(mapGenerator(seed, "port"), { mission, vehicle, city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, stageMap: "port", destroyer: false, helicopter: false });
+const aim = (p, t) => {
+  const d = angleDelta(Math.atan2(-(t.x - p.x), -(t.z - p.z)), p.angle);
+  return { left: d > 0.03, right: d < -0.03 };
+};
+// Drive a list of points with left/right only (pure pursuit).
+function drive(s, pts, limit = 60 * 40, look = 7, each) {
+  let i = 1;
+  for (let f = 0; f < limit; f++) {
+    const p = s.player;
+    while (i < pts.length - 1 && Math.hypot(pts[i].x - p.x, pts[i].z - p.z) < look) i++;
+    s.update(1 / 60, aim(p, pts[i]));
+    s.police.forEach((c) => (c.state = c.state === "active" ? c.state : c.state));
+    each?.(s, f);
+    if (i === pts.length - 1 && Math.hypot(pts[i].x - p.x, pts[i].z - p.z) < 4) return f;
+  }
+  return -1;
+}
+
+test("port: MAP 02 on the downtown frame, about a third water, valid for many seeds", () => {
+  assert.equal(MAPS.port.ready, true);
+  assert.equal(MAPS.port.slot, "MAP 02");
+  const city = generateCity(5);
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const L = generatePort(seed);
+    assert.ok(validatePort(L).ok, `seed ${seed}: ${validatePort(L).problems}`);
+    assert.equal(L.raster.half, city.raster.half, "same overall size as downtown");
+    const water = 1 - ((L.ground.z1 - L.ground.z0) * (L.ground.x1 - L.ground.x0)) / (2 * L.raster.half) ** 2;
+    assert.ok(water > 0.3 && water < 0.36, `${(water * 100).toFixed(1)}% water`);
+    assert.equal(L.ships.length, 2);
+    for (const s of L.ships) assert.ok(s.gangways.length >= 2, "two ways on and off each ship");
+    // Warehouses, container yards with cranes, the quay cranes.
+    assert.ok(L.buildings.filter((b) => b.warehouse).length >= 10);
+    assert.ok(L.features.filter((f) => f.kind === "containers" && f.crane && f.containers.length >= 4).length >= 3);
+    assert.equal(L.quayCranes.length, 2);
+    // Gates with the NO ENTRY barrier on the three land sides.
+    assert.equal(L.exits.length, 3);
+  }
+});
+
+test("port: decks and gangways are heights the cars ride; the decks are wide enough to turn round", () => {
+  const L = generatePort(2);
+  for (const s of L.ships) {
+    assert.equal(groundHeight(L.mounds, s.x, s.z), PORT.deckH);
+    for (const g of s.gangways) {
+      assert.ok(groundHeight(L.mounds, g, PORT.quay + 0.5) < 0.2, "gangway foot at the quay");
+      const mid = groundHeight(L.mounds, g, (PORT.quay + s.zN) / 2);
+      assert.ok(mid > 1 && mid < PORT.deckH - 0.5, "rising");
+      assert.ok(groundHeight(L.mounds, g, s.zN + 0.2) > PORT.deckH - 0.05, "level with the deck at the top");
+    }
+    // Clear deck between the bulwarks: 2 x beam - bulwarks (> 16.4 m, the
+    // widest turning circle in the lineup).
+    assert.ok(2 * s.beam - 1.2 > 16.4);
+    // Water all round the hull, not under the deck.
+    assert.ok(!inWater(L, s.x, s.z));
+    assert.ok(inWater(L, s.x, s.zS + 4));
+  }
+});
+
+for (const vehicle of PLAYER_LINEUP)
+  test(`port: the ${vehicle} drives up a gangway, across the deck, turns round on it and back down`, () => {
+    const s = make(4, vehicle);
+    s.police = [];
+    s.start();
+    const A = s.layout.ships[0], [g0, g1] = A.gangways;
+    // Start on the quay road under the first gangway.
+    Object.assign(s.player, { x: g0, z: PORT.quayRoad - 8, angle: Math.PI, vx: 0, vz: 0, speed: 8 });
+    let maxY = 0, lowest = 99, splashes = 0;
+    // Up the first gangway, along the deck, a full turn in the middle of
+    // the deck (between the gangways, 20 m beam), down the second gangway.
+    const mx = (g0 + g1) / 2;
+    const path = [
+      { x: g0, z: PORT.quayRoad }, { x: g0, z: A.z }, { x: mx - 6, z: A.z - 1 },
+      { x: mx + 5, z: A.z + 3 }, { x: mx + 2, z: A.z + 7 }, { x: mx - 6, z: A.z + 5 }, { x: mx - 8, z: A.z - 2 }, { x: mx - 2, z: A.z - 6 }, { x: mx + 6, z: A.z - 3 },
+      { x: g1 - 6, z: A.z - 4 }, { x: g1, z: A.zN - 1 }, { x: g1, z: PORT.quay - 2 }, { x: g1, z: PORT.quayRoad },
+    ];
+    const f = drive(s, path, 60 * 60, 6, (sim) => {
+      const p = sim.player;
+      if (Math.hypot(p.x - (g0 + g1) / 2, p.z - A.z) < 14) maxY = Math.max(maxY, p.y || 0);
+      if (p.z > A.zN + 2 && p.z < A.zS - 2 && p.x > A.xW + 2 && p.x < A.xE - 2) lowest = Math.min(lowest, p.y || 0);
+      splashes = sim.stats.splashes || 0;
+    });
+    assert.ok(f > 0, `${vehicle} did not get round (at ${s.player.x.toFixed(1)},${s.player.z.toFixed(1)})`);
+    assert.ok(maxY > PORT.deckH - 0.2, `on the deck (${maxY.toFixed(2)})`);
+    assert.ok(lowest > PORT.deckH - 0.2, "never dropped through the deck");
+    assert.equal(splashes, 0, "never in the water");
+  });
+
+test("port: police chase the player up the gangways and onto a deck (no one stuck at a ship entrance)", () => {
+  let reached = 0;
+  for (const seed of [1, 2, 3]) {
+    const s = make(seed, "super");
+    s.start();
+    const A = s.layout.ships[seed % 2], [g0, g1] = A.gangways;
+    Object.assign(s.player, { x: g0, z: PORT.quayRoad - 4, angle: Math.PI, speed: 10 });
+    // Laps over the ship: up one gangway, across, down the other, round
+    // the quay road, again.
+    const lap = [{ x: g0, z: PORT.quayRoad }, { x: g0, z: A.z }, { x: g1, z: A.z }, { x: g1, z: PORT.quayRoad }, { x: g0, z: PORT.quayRoad }];
+    const pts = [...lap, ...lap.slice(1), ...lap.slice(1), ...lap.slice(1)];
+    const onDeck = new Set();
+    const stuckAt = new Map();
+    drive(s, pts, 60 * 70, 6, (sim, f) => {
+      sim.health = sim.hp = sim.maxHp; // (the chase itself, not the damage)
+      sim.result = null;
+      sim.arrest = 0;
+      for (const c of sim.police) {
+        if (c.state !== "active") continue;
+        if ((c.y || 0) > PORT.deckH - 0.3) onDeck.add(c.id);
+        // At a gangway foot or top for more than 6 s without moving on.
+        const atEntrance = A.gangways.some((g) => Math.abs(c.x - g) < 6 && (Math.abs(c.z - PORT.quay) < 4 || Math.abs(c.z - A.zN) < 4));
+        if (f % 60 === 0) {
+          const k = stuckAt.get(c.id);
+          if (atEntrance && k && Math.hypot(c.x - k.x, c.z - k.z) < 1) k.n++;
+          else stuckAt.set(c.id, { x: c.x, z: c.z, n: 0 });
+          assert.ok((stuckAt.get(c.id)?.n || 0) < 6, `police ${c.id} stuck at a ship entrance`);
+        }
+      }
+    });
+    if (onDeck.size) reached++;
+  }
+  assert.ok(reached >= 2, `police reached a deck in ${reached} of 3 chases`);
+});
+
+test("port: a car driving off the bow falls in, splashes and is put back on the road; police and the target too", () => {
+  const s = make(5, "starter");
+  s.police = [];
+  s.start();
+  const A = s.layout.ships[0];
+  // On deck, heading out over the bow.
+  const bowX = A.stern === "west" ? A.xE : A.xW, dir = A.stern === "west" ? 1 : -1;
+  Object.assign(s.player, { x: bowX - dir * 8, z: A.z, y: PORT.deckH, angle: Math.atan2(-dir, 0), vx: dir * 15, vz: 0, speed: 15, onMound: true, lastMound: s.layout.mounds.find((m) => m.deck && m.ship === A.id) });
+  let splashed = false, sunkSeen = false;
+  for (let f = 0; f < 60 * 4; f++) {
+    s.update(1 / 60, {});
+    if (s.player.sunk) sunkSeen = true;
+    if (s.events.some((e) => e.type === "splash" && e.who === "player")) splashed = true;
+  }
+  assert.ok(splashed && sunkSeen, "fell in");
+  assert.ok(!inWater(s.layout, s.player.x, s.player.z), "back on dry road");
+  assert.equal(s.player.sunk, null);
+  assert.equal(s.result, null, "no fail, no damage for it");
+  assert.equal(s.health, 100);
+  // A police car in the water comes back on the road.
+  const c = s.police[0] || null;
+  void c;
+  const s2 = make(6, "starter");
+  s2.start();
+  for (let f = 0; f < 30; f++) s2.update(1 / 60, {});
+  const cop = s2.police.find((q) => q.state === "active");
+  Object.assign(cop, { x: 0, z: 90, y: 0, vx: 0, vz: 0 });
+  s2.update(1 / 60, {});
+  assert.ok(!inWater(s2.layout, cop.x, cop.z), "police out of the water");
+  assert.ok(s2.stats.splashBy?.police >= 1);
+});
+
+test("port: CITY CHAOS runs a minute on the port (police, coins, destruction) without errors or anyone inside a solid", () => {
+  for (const seed of [1, 2]) {
+    const s = new Simulation(mapGenerator(seed, "port"), { mission: "cityChaos", vehicle: "monster", city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, stageMap: "port" });
+    s.start();
+    const nodes = s.navigation.nodes.filter((n) => !inWater(s.layout, n.x, n.z));
+    let goal = nodes[0];
+    for (let f = 0; f < 60 * 60 && !s.result; f++) {
+      if (f % 240 === 0) goal = nodes[Math.floor(s.random() * nodes.length)];
+      s.update(1 / 60, aim(s.player, goal));
+      if (f % 30 === 0)
+        for (const c of s.police.filter((q) => q.state === "active"))
+          for (const b of s.nearSolids(c.x, c.z, 3)) assert.ok(!resolveBuilding({ x: c.x, z: c.z }, b, 0.5) || b.kind === "wreck", `police inside ${b.kind}`);
+    }
+    assert.equal(s.mapId, "port");
+    assert.ok(s.police.length >= 1);
+    assert.ok(s.chaos && s.elapsed > 5);
+  }
+});

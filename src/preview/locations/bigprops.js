@@ -81,7 +81,8 @@ export class BigProps {
     const feats = layout.features || [];
     // ---- containers
     this.containers = [];
-    for (const f of feats) if (f.kind === "containers") for (const c of f.containers) this.containers.push({ spec: c, feature: f });
+    // (PORT CITY: "cargo" stacks too, on the apron and on the ship decks.)
+    for (const f of feats) if (f.kind === "containers" || f.kind === "cargo") for (const c of f.containers || []) this.containers.push({ spec: c, feature: f });
     if (this.containers.length) {
       this.cmesh = new THREE.InstancedMesh(pieceGeometry(containerBuild), bakedMaterial, this.containers.length);
       this.cmesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.containers.length * 3), 3);
@@ -289,8 +290,10 @@ export class BigProps {
   // A car against the ground-level containers (an oriented box each).
   touchContainers(sim, car, radius, isPlayer) {
     for (const c of this.containers) {
-      if (c.mode === "stack" || c.mode === "anim" || c.level > 0) continue;
+      if (c.mode === "stack" || c.mode === "anim" || c.level > 0 || c.mode === "sunk") continue;
       if (Math.abs(car.x - c.x) > 6 || Math.abs(car.z - c.z) > 6) continue;
+      // (Only a car at the container's own level: on a deck or below it.)
+      if (Math.abs((car.y || 0) - (c.y - 0.05)) > 2) continue;
       const cs = Math.cos(c.ry), sn = Math.sin(c.ry);
       const dx = car.x - c.x, dz = car.z - c.z;
       const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
@@ -352,7 +355,7 @@ export class BigProps {
     const out = CONTAINER.d / 2 + CONTAINER.h / 2 + 0.2 + c.level * 0.6;
     const to = { x: c.x + sn * side * out, z: c.z + cs * side * out };
     c.mode = "anim";
-    this.anims.push({ c, t0: sim.elapsed, dur: 0.55 + c.level * 0.15, from: { x: c.x, y: c.y, z: c.z, roll: c.roll }, to: { x: to.x, y: 0.05, z: to.z, roll: side * Math.PI / 2 }, domino, dir: { x: dx, z: dz } });
+    this.anims.push({ c, t0: sim.elapsed, dur: 0.55 + c.level * 0.15, from: { x: c.x, y: c.y, z: c.z, roll: c.roll }, to: { x: to.x, y: this.floorAt(to.x, to.z), z: to.z, roll: side * Math.PI / 2 }, domino, dir: { x: dx, z: dz } });
     this.stats.toppled++;
     sim.city?.events.push({ id: ++sim.city.eventId, type: "container", action: "topple", x: c.x, z: c.z, strength: 12, sound: "topple" });
   }
@@ -361,14 +364,28 @@ export class BigProps {
     const side = Math.sign(dx * sn + dz * cs) || 1;
     c.mode = "anim";
     const out = CONTAINER.h / 2 - CONTAINER.d / 2 + 0.4;
-    this.anims.push({ c, t0: sim.elapsed, dur: 0.6, from: { x: c.x, y: c.y, z: c.z, roll: c.roll }, to: { x: c.x + sn * side * out, y: 0.05, z: c.z + cs * side * out, roll: side * Math.PI / 2 }, domino: 0, dir: { x: dx, z: dz } });
+    const ox = c.x + sn * side * out, oz = c.z + cs * side * out;
+    this.anims.push({ c, t0: sim.elapsed, dur: 0.6, from: { x: c.x, y: c.y, z: c.z, roll: c.roll }, to: { x: ox, y: this.floorAt(ox, oz), z: oz, roll: side * Math.PI / 2 }, domino: 0, dir: { x: dx, z: dz } });
     this.stats.overturned++;
     sim.city?.events.push({ id: ++sim.city.eventId, type: "container", action: "overturn", x: c.x, z: c.z, strength: 12, sound: "topple" });
+  }
+  // The ground under a point: a deck, the road, or the water (PORT CITY:
+  // in the water it sinks out of sight). Without water and decks: 0.05.
+  floorAt(x, z) {
+    return this.runtime?.floorAt ? this.runtime.floorAt(x, z) : 0.05;
   }
   landContainer(sim, a) {
     const c = a.c;
     Object.assign(c, { x: a.to.x, y: a.to.y, z: a.to.z, roll: a.to.roll, level: 0, mode: "down", across: CONTAINER.h, vx: a.dir.x * 1.5, vz: a.dir.z * 1.5 });
     c.animY = null;
+    if (a.to.y < -1) {
+      // Into the harbour: a splash, and it is gone.
+      c.mode = "sunk";
+      c.vx = c.vz = 0;
+      sim.events.push({ id: ++sim.eventId, type: "splash", who: "container", x: c.x, z: c.z, size: 1.6, time: sim.elapsed });
+      this.stats.sunk = (this.stats.sunk || 0) + 1;
+      return;
+    }
     // Crushes what is under it.
     const cs = Math.cos(c.ry), sn = Math.sin(c.ry);
     const under = (o) => {
@@ -409,8 +426,18 @@ export class BigProps {
         else (o.x += c.x - before.x), (o.z += c.z - before.z);
       }
       // Not into buildings or other solids.
+      // Off the edge of a deck or the quay: it falls (onto what is below,
+      // or into the water).
+      const floor = this.floorAt(c.x, c.z);
+      if (floor < c.y - 0.6 && !this.above(c).length) {
+        c.mode = "anim";
+        this.anims.push({ c, t0: sim.elapsed, dur: 0.5, from: { x: c.x, y: c.y, z: c.z, roll: c.roll }, to: { x: c.x + c.vx * 0.3, y: this.floorAt(c.x + c.vx * 0.3, c.z + c.vz * 0.3), z: c.z + c.vz * 0.3, roll: c.roll }, domino: 0, dir: { x: c.vx, z: c.vz } });
+        continue;
+      }
       for (const box of sim.nearSolids(c.x, c.z, 4)) {
-        if (box.kind === "craneFoot" || box.kind === "craneMast" || box.w > 60) continue;
+        // (The quay kerb and a ship's bulwark are low: a container shoved hard
+        // goes over them, into the water.)
+        if (box.kind === "craneFoot" || box.kind === "craneMast" || box.kind === "quay" || box.kind === "bulwark" || box.w > 60) continue;
         const px = box.w / 2 + 1.3 - Math.abs(c.x - box.x), pz = box.d / 2 + 1.3 - Math.abs(c.z - box.z);
         if (px > 0 && pz > 0) {
           if (px < pz) (c.x += Math.sign(c.x - box.x || 1) * px), (c.vx = 0);

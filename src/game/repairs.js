@@ -15,7 +15,7 @@ function rng(seed) {
 export function placeRepairs(sim) {
   const L = sim.layout;
   const R = rng((L.seed || 1) * 4241 + 7);
-  const roads = (L.graph?.edges || []).filter((e) => e.kind === "road" && e.pts?.length >= 2);
+  const roads = (L.graph?.edges || []).filter((e) => e.kind === "road" && !e.deck && e.pts?.length >= 2);
   const out = [];
   const clear = (x, z) =>
     Math.max(Math.abs(x), Math.abs(z)) < 100 &&

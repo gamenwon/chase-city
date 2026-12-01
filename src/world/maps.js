@@ -22,6 +22,7 @@
 import { createLayout } from "./layout.js";
 import { generateCity } from "./citygen.js";
 import { generateTraining } from "./training.js";
+import { generatePort } from "./port.js";
 
 const DOWNTOWN_THEME = Object.freeze({
   // Approved art direction: vivid colours, dark asphalt (art-district.html).
@@ -70,7 +71,14 @@ export const MAPS = Object.freeze({
     label: "PORT CITY / 02",
     slot: "MAP 02",
     stage: true,
-    ready: false,
+    tagline: "부두와 화물선 위로 달려라.",
+    // A new harbour every run (seeded): same quay, ships and gangways,
+    // different yards, warehouses, gates and street life.
+    generate: (seed) => generatePort(seed),
+    createLayout: () => generatePort(1),
+    city: true,
+    theme: DOWNTOWN_THEME,
+    ready: true,
   }),
   mountain: Object.freeze({
     id: "mountain",

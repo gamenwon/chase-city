@@ -23,7 +23,14 @@ export function mountHeight(m, x, z) {
   // (crest: a hill street, easing in from the flat and firm over the top,
   // so a fast car takes off there; smooth: a cosine hill; otherwise a
   // ramp with a sharp crest.)
-  const along = m.crest ? m.h * Math.pow(1 - a / m.len, m.pow ?? 1.7) : m.smooth ? m.h * (0.5 + 0.5 * Math.cos((Math.PI * a) / m.len)) : m.h * (1 - a / m.len);
+  // (PORT CITY: deck, a flat top over its whole length; ramp, a one-way
+  // gangway rising toward +axis, eased at both ends.)
+  let along;
+  if (m.deck) along = m.h;
+  else if (m.ramp) {
+    const t = Math.max(0, Math.min(1, ((dx * m.ux + dz * m.uz) / m.len + 1) / 2));
+    along = m.h * t * t * (3 - 2 * t);
+  } else along = m.crest ? m.h * Math.pow(1 - a / m.len, m.pow ?? 1.7) : m.smooth ? m.h * (0.5 + 0.5 * Math.cos((Math.PI * a) / m.len)) : m.h * (1 - a / m.len);
   return b <= m.w ? along : along * (1 - (b - m.w) / JUMP.side);
 }
 // On the steep side band of the highest mound there (past its top width).
@@ -76,6 +83,16 @@ export function updateJump(sim, body, dt, mass = 1) {
         body.hillThudAt = sim.elapsed;
         sim.city?.events.push({ id: ++sim.city.eventId, type: "impact", x: body.x, z: body.z, strength: 8, sound: "thud" });
       }
+      return;
+    }
+    // Off the edge of a ship's deck or gangway (cliff mounds): the ground
+    // falls away under it, it drops (PORT CITY; other mounds as before).
+    if (body.lastMound?.cliff && h < y0 - 0.45) {
+      body.air = true;
+      body.vy = Math.min(0, body.jumpVy || 0);
+      body.y = y0;
+      body.jumpFrom = { x: body.x, z: body.z, t: sim.elapsed };
+      body.onMound = false;
       return;
     }
     // Where its own upward speed would carry it this step: if the ground

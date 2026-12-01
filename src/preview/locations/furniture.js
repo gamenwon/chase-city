@@ -456,7 +456,10 @@ export class FlyerSystem {
       it.z += it.vz * dt;
       this.q2.setFromAxisAngle(it.w.axis, it.w.rate * dt);
       it.q.premultiply(this.q2);
-      const floor = (it.spec.y ?? it.baseY ?? 0.05) + (it.def.side ?? 0.1) * 0.5;
+      // (PORT CITY: the ground where it is now: a deck, the road or the
+      // water, where it sinks out of sight.)
+      const base = it.spec.y ?? it.baseY ?? 0.05;
+      const floor = (this.floorAt ? this.floorAt(it.x, it.z, base) : base) + (it.def.side ?? 0.1) * 0.5;
       if (it.y <= floor && it.vy < 0) {
         if (it.bounced < (it.def.bounces ?? 1) && it.vy < -3) {
           // Bounces (light boxes and posts twice), losing most energy.

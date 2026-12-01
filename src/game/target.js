@@ -374,7 +374,7 @@ export function updateTarget(sim, dt) {
 // The road it was on is blocked (a stall, a barricade ahead): block it for
 // a while (both ways), pick another road from the nearest junction whose
 // way in is clear, and get there along a real route round the obstacle.
-function replanTarget(sim, t) {
+export function replanTarget(sim, t) {
   t.replans++;
   t.blocked.set(segKey(t.from, t.to), sim.elapsed + 25);
   t.blocked.set(segKey(t.to, t.from), sim.elapsed + 25);

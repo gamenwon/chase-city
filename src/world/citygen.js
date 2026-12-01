@@ -412,7 +412,7 @@ const isOpen = (k) => k === ROAD || k === WALK || k === ALLEY || k === LOT || k 
 const cellOf = (v) => Math.floor((v + CITY_HALF) / CELL);
 const worldOf = (c) => -CITY_HALF + (c + 0.5) * CELL;
 
-function rasterRoads(graph, exits) {
+export function rasterRoads(graph, exits) {
   const kind = new Uint8Array(N * N);
   const near = new Float32Array(N * N).fill(Infinity); // to the nearest road centre minus half width
   const stamp = (pts, width) => {
@@ -499,7 +499,7 @@ const rectWorld = (q) => ({
 // blocks; the outer strip between the ring road and the city edge holds
 // the yard sites (parking, car wash, construction, market, café, depot,
 // plaza), with buildings past the edge behind some of them.
-const MODULE = 12; // raster: a facility module draws its own ground
+export const MODULE = 12; // raster: a facility module draws its own ground
 const LANDMARKS = ["gas", "court", "park", "gasDepot"];
 const YARD_BASE = ["parking", "carwash", "construction", "market", "cafe", "depot", "plaza"];
 // The rest, weighted to the sites with vehicles (car parks, building
@@ -938,7 +938,7 @@ function coverRects(b, inSet) {
 // Street furniture along the pavements (the same kinds as downtown):
 // lamps, trees, bins, signs and hydrants, clear of junctions, alleys and
 // each other.
-function placeStreetProps(graph, kind, near, R, buildings) {
+export function placeStreetProps(graph, kind, near, R, buildings) {
   // As dense as the old downtown (about four pieces per 30 m of kerb, both
   // sides): lamps, bins, trees, signs, a hydrant now and then; clear of
   // the junction corners, alleys and each other.
@@ -983,7 +983,7 @@ function placeStreetProps(graph, kind, near, R, buildings) {
 // of the street props and of each other.
 const FCOL = [0xd62f2a, 0x2457c5, 0x2fa36b, 0xf5c01a, 0xf0781e, 0xe0367a, 0x1f6e6a, 0x7a3fb8];
 export const SIDEWALK_Y = 0.4;
-function placeFlyers({ graph, kind, near, R, buildings, streetProps, plazas, markets, lots, stations, parks }) {
+export function placeFlyers({ graph, kind, near, R, buildings, streetProps, plazas, markets, lots, stations, parks }) {
   const out = [];
   const surface = (x, z) => {
     const c = cellOf(x), r = cellOf(z);
@@ -1107,7 +1107,7 @@ function placeFlyers({ graph, kind, near, R, buildings, streetProps, plazas, mar
 }
 
 // Cars parked along the kerb of wider straight streets.
-function kerbParking(graph, kind, R) {
+export function kerbParking(graph, kind, R) {
   const out = [];
   for (const e of graph.edges) {
     if (e.curve || e.width < 11 || e.ring) continue;

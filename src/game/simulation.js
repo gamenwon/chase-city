@@ -13,6 +13,7 @@ import { clearSegment } from "./navigation.js";
 import { createMission, updateMission, getMission } from "./missions.js";
 import { controlMode, controlSteering, DEFAULT_CONTROL } from "./controls.js";
 import { isStageMap } from "../world/maps.js";
+import { updateWater, playerSinking } from "./water.js";
 import { getVehicle } from "./vehicles.js";
 import { createTally, recordCityEvent } from "./tally.js";
 import { createPin, updatePin, cordonVerdict, clearCordonVerdict } from "./pin.js";
@@ -758,6 +759,8 @@ export class Simulation {
   }
   drivePlayer(dt, input) {
     const p = this.player;
+    // (Fell in the water: sinking, then back on the road; water.js.)
+    if (playerSinking(this, dt)) return;
     // (Control mode: A the left/right buttons as always; C a joystick
     // direction turned into the same steering amount, controls.js.)
     const ctl = controlMode(this.controlMode);
@@ -1287,6 +1290,8 @@ export class Simulation {
     if (this.city) updateCity(this, dt);
     for (const c of this.police)
       if (c.state === "active" && c.health <= 0) this.explodePolice(c);
+    // Anything that ended up in the water (PORT CITY; water.js).
+    updateWater(this);
     // Explosions damage, shove and set off what is around them (blast.js).
     updateBlasts(this);
     if (this.overpasses.length) updateOverpasses(this, dt);

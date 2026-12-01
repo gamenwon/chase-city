@@ -33,6 +33,7 @@ import { setLocations } from "../preview/locations/layout-consts.js";
 import { TargetRenderer } from "./target.js";
 import { PickupRenderer } from "./pickups.js";
 import { CheckpointRenderer } from "./checkpoints.js";
+import { PortRenderer } from "./port.js";
 import { MAPS, DEFAULT_MAP } from "../world/maps.js";
 import { K, buildingGroup, coloredGeometry, playerCar, policeCar, parkBench, bakeStatic } from "./kit.js";
 const palette = [0xf34b32, 0xffbf22, 0x087cba, 0x13a783, 0xf38617, 0x2364ce];
@@ -139,6 +140,10 @@ export class CityRenderer {
     this.cityLife.gfx = this.gfx.on ? this.gfx : null;
     this.pickups = new PickupRenderer(this.scene);
     this.checkpoints = new CheckpointRenderer(this.scene);
+    // PORT CITY scenery (water, ships, gangways, quay cranes, splashes):
+    // built only while the port is the map, dropped with it.
+    this.port = new PortRenderer(this.scene);
+    this.port.setLayout(layout);
     this.targetView = new TargetRenderer(this.scene);
     if (this.gfx.on) this.targetView.setGfx(this.gfx);
     this.destroyerView = new DestroyerRenderer(this.scene);
@@ -293,6 +298,7 @@ export class CityRenderer {
     if (this.cameraRig.bounds) this.cameraRig.bounds = (layout.raster?.half ?? CITY_HALF) + 8;
     this.occlusion = new BuildingOcclusion(this.buildings);
     this.night.setLayout(layout);
+    this.port.setLayout(layout);
     this.overpass.setLayout(layout);
     this.cells.setLayout(layout);
     this.layout = layout;
@@ -524,6 +530,7 @@ export class CityRenderer {
     this.roadEvents.update(sim, this.camera);
     this.pickups.update(sim, this.camera);
     this.checkpoints.update(sim);
+    this.port.update(sim, dt);
     this.chaos.update(sim, this.camera);
     this.targetView.update(sim, this.camera, (k) => this.cameraRig.kick(k));
     this.destroyerView.update(sim, this.camera);
@@ -705,6 +712,7 @@ export class CityRenderer {
     this.cityLife.reset();
     this.pickups.reset();
     this.checkpoints.reset();
+    this.port.reset();
     this.chaos.reset();
     this.targetView.reset();
     this.destroyerView.reset();

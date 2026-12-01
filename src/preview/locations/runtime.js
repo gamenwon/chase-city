@@ -5,6 +5,8 @@
 // falling or burning. Everything broken stays broken until the run is
 // restarted (sim.runNumber changes). Settled pieces stop updating.
 import { disposeTree } from "../../render/dispose.js";
+import { groundHeight } from "../../game/jumps.js";
+import { inWater } from "../../game/water.js";
 import { hurt } from "../../game/durability.js";
 import * as THREE from "three";
 import { CONFIG } from "../../game/config.js";
@@ -223,6 +225,14 @@ export class LocationsRuntime {
     // Container yard, amusement park, landmark statues.
     this.big = new BigProps(scene, layout, this, this.storefronts);
     this.buildingCollapse = new BuildingCollapse(scene, layout, this);
+    // (Maps with water and ship decks: the real ground under a point.)
+    if (layout.water?.length) {
+      this.floorAt = (x, z) => {
+        const h = groundHeight(layout.mounds || [], x, z);
+        if (h > 0.05) return h + 0.05;
+        return inWater(layout, x, z) ? -4 : 0.05;
+      };
+    }
     this.flyers = new FlyerSystem(this.batch, groups.flatMap((f) => f.flyers || []), {
       outside: (it) => {
         const sim = this.sim;
@@ -235,6 +245,7 @@ export class LocationsRuntime {
         }
       },
     });
+    if (this.floorAt) this.flyers.floorAt = this.floorAt;
     // Basketballs.
     this.ballMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.12, 1), new THREE.MeshStandardMaterial({ color: C.ball, roughness: 0.6, flatShading: true }), this.court.balls.length);
     this.ballMesh.castShadow = true;

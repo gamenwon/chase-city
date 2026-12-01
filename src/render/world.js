@@ -142,10 +142,15 @@ export class GeneratedWorld {
     // Grass only round the city (not under it: no hidden overdraw).
     // (H: the map's half size, from its raster; downtown 108.)
     const H = L.raster?.half ?? 108;
-    for (const [x, z, w, d] of [[0, -(H + 46), 2 * H + 184, 92], [0, H + 46, 2 * H + 184, 92], [-(H + 46), 0, 92, 2 * H], [H + 46, 0, 92, 2 * H]]) cbox(flat, x, -0.7, z, w, 1, d, theme.grass);
+    // (A map with water (PORT CITY): land only where its ground is; the
+    // port renderer draws the sea.)
+    const G = L.ground || { x0: -H, x1: H, z0: -H, z1: H };
+    if (L.ground) {
+      for (const [x, z, w, d] of [[0, -(H + 46), 2 * H + 184, 92], [-(H + 46), (G.z0 + G.z1) / 2, 92, G.z1 - G.z0], [H + 46, (G.z0 + G.z1) / 2, 92, G.z1 - G.z0]]) cbox(flat, x, -0.7, z, w, 1, d, theme.grass);
+    } else for (const [x, z, w, d] of [[0, -(H + 46), 2 * H + 184, 92], [0, H + 46, 2 * H + 184, 92], [-(H + 46), 0, 92, 2 * H], [H + 46, 0, 92, 2 * H]]) cbox(flat, x, -0.7, z, w, 1, d, theme.grass);
     // Asphalt under the whole city: whatever the raised pavement does not
     // cover is road, so junctions are road right up to their kerbs.
-    cbox(flat, 0, -0.12, 0, 2 * H, 0.3, 2 * H, theme.road);
+    cbox(flat, (G.x0 + G.x1) / 2, -0.12, (G.z0 + G.z1) / 2, G.x1 - G.x0, 0.3, G.z1 - G.z0, theme.road);
     // Roads, alleys, exit roads; junction discs.
     for (const e of L.graph.edges) {
       if (e.kind === "exit") {
@@ -182,7 +187,7 @@ export class GeneratedWorld {
     // Markings: dashed centre line (double yellow on wide roads), zebra
     // crossings near the junctions.
     for (const e of L.graph.edges) {
-      if (e.kind !== "road") continue;
+      if (e.kind !== "road" || e.deck) continue;
       const pts = e.pts;
       const elen = J.lens.get(e.id) ?? makePath(pts).len;
       const t0 = Math.max(J.trims.get(`${e.id}:a:L`) ?? 0, J.trims.get(`${e.id}:a:R`) ?? 0) + 2;

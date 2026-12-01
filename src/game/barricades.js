@@ -24,7 +24,7 @@ export function planBarricade(player, navigation, solids, active, fleet, id) {
       // Generated city: mid-street nodes of straight streets that run
       // close to an axis (a barricade is an axis-aligned box).
       const e = graph.edges[node.edge];
-      if (!e || e.kind !== "road" || e.pts.length !== 2 || node.neighbors.length !== 2) continue;
+      if (!e || e.kind !== "road" || e.deck || e.pts.length !== 2 || node.neighbors.length !== 2) continue;
       const a = e.pts[0], b = e.pts[1], L = Math.hypot(b.x - a.x, b.z - a.z);
       if (Math.min(Math.hypot(node.x - a.x, node.z - a.z), Math.hypot(node.x - b.x, node.z - b.z)) < 10) continue;
       vertical = Math.abs(b.z - a.z) / L > 0.97;

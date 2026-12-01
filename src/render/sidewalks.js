@@ -64,7 +64,7 @@ const norm = (x, z) => {
 // Corner arcs, trims (how far from each junction a band starts, per edge
 // end and side) and the junction polygons.
 export function junctionGeometry(L) {
-  const edges = L.graph.edges.filter((e) => e.kind === "road" || e.kind === "exit");
+  const edges = L.graph.edges.filter((e) => (e.kind === "road" || e.kind === "exit") && !e.deck);
   const at = new Map();
   for (const n of L.graph.nodes) at.set(n.id, []);
   // Exit stubs attach to the ring junction they start from.
@@ -158,7 +158,7 @@ export function sidewalkBands(L, J) {
   const bands = [];
   const alleyEnds = (L.alleys || []).flatMap((a) => a.pts);
   for (const e of L.graph.edges) {
-    if (e.kind !== "road" && e.kind !== "exit") continue;
+    if ((e.kind !== "road" && e.kind !== "exit") || e.deck) continue;
     const path = makePath(e.pts);
     for (const side of ["L", "R"]) {
       const sg = side === "L" ? 1 : -1;
@@ -208,7 +208,7 @@ export function crossings(L, J) {
   for (const poly of J.polygons) {
     if (poly.degree < 3 || poly.foot) continue;
     for (const it of J.incident.get(poly.n.id)) {
-      if (it.e.kind !== "road" || it.w < 8) continue;
+      if (it.e.kind !== "road" || it.e.deck || it.w < 8) continue;
       const sides = it.end === "a" ? ["L", "R"] : ["R", "L"];
       const t = Math.max(...sides.map((sd) => J.trims.get(`${it.e.id}:${it.end}:${sd}`) ?? 0)) + 1.8;
       if (it.len < 2 * t + 6) continue;

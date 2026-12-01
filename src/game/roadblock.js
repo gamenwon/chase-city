@@ -32,7 +32,7 @@ export function playerRoad(player, sim = null) {
 }
 function graphRoad(player, graph, fx, fz) {
   for (const e of graph.edges) {
-    if (e.kind !== "road" || e.pts.length !== 2) continue;
+    if (e.kind !== "road" || e.deck || e.pts.length !== 2) continue;
     const a = e.pts[0], b = e.pts[1], L = Math.hypot(b.x - a.x, b.z - a.z);
     const ux = (b.x - a.x) / L, uz = (b.z - a.z) / L;
     const al = fx * ux + fz * uz;

@@ -61,7 +61,7 @@ export function buildLanes(graph) {
 export function buildWalks(graph) {
   const walks = [];
   for (const e of graph.edges) {
-    if (e.kind !== "road") continue;
+    if (e.kind !== "road" || e.deck) continue; // (no pavement on a gangway or deck)
     for (const side of [1, -1]) walks.push({ id: walks.length, edge: e.id, ...makePath(offset(e.pts, side * (e.width / 2 + 1.2))) });
   }
   return walks;
