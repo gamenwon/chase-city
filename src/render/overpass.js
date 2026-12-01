@@ -17,6 +17,10 @@ import { overpassLocal } from "../game/overpass.js";
 // parapets, pillars) stays concrete.
 const SIDE = 0xa8a299, PARAPET = 0xe9e5dd, LINE = 0xf2efe6, UNDER = 0x8d877f;
 const ASPHALT = 0x37363b;
+// PORT CITY's viaduct (op.style "stone"): warm sandstone, cobbled deck, a
+// row of arches hanging under each side between the piers (drawn only:
+// the clearance under it is the elevated road's own).
+const STONE = Object.freeze({ road: 0x6f6459, side: 0xc2a47e, parapet: 0xd9c6a0, under: 0x9a8466, column: 0xb59a74, cap: 0xc9b28a, foot: 0x8a7558, arch: 6, archDepth: 1.2 });
 
 // Flat-coloured triangles into position/colour arrays.
 function quad(pos, col, a, b, c, d, hex) {
@@ -89,9 +93,10 @@ export class OverpassRenderer {
         g.dispose();
         arr.dispose();
       };
-      box(0, h / 2, 0, q.w, h, q.d, 0xbab5ac);
-      box(0, h - 0.35, 0, W - 1.2, 0.7, 1.6, 0xa8a299);
-      box(0, 0.25, 0, q.w + 0.5, 0.5, q.d + 0.5, 0x8d877f);
+      const st = op.style === "stone";
+      box(0, h / 2, 0, q.w + (st ? 0.4 : 0), h, q.d + (st ? 0.4 : 0), st ? STONE.column : 0xbab5ac);
+      box(0, h - 0.35, 0, W - 1.2, 0.7, 1.6, st ? STONE.cap : 0xa8a299);
+      box(0, 0.25, 0, q.w + 0.5 + (st ? 0.4 : 0), 0.5, q.d + 0.5 + (st ? 0.4 : 0), st ? STONE.foot : 0x8d877f);
       if (q.weak) for (let i = 0; i < 4; i++) box(0, 0.75 + i * 0.36, 0, q.w + 0.04, 0.18, q.d + 0.04, i % 2 ? 0x232227 : 0xf5c01a);
       const m = new THREE.Mesh(geometry(pp, pc), this.pillarMat);
       m.position.set(q.x, 0, q.z);
@@ -120,8 +125,11 @@ export class OverpassRenderer {
   // drop and tilt as a whole).
   piece(op, path, s0, s1, solidTo) {
     const W = op.W, T = 0.7;
+    const st = op.style === "stone";
+    const ROAD = st ? STONE.road : this.road, SIDEC = st ? STONE.side : SIDE, PAR = st ? STONE.parapet : PARAPET, UND = st ? STONE.under : UNDER;
     const ss = new Set([s0, s1]);
-    for (let s = Math.ceil(s0 / 2) * 2; s < s1; s += 2) ss.add(s);
+    const step = st ? 1 : 2;
+    for (let s = Math.ceil(s0 / step) * step; s < s1; s += step) ss.add(s);
     for (const c of path.cum) if (c > s0 && c < s1) ss.add(c);
     const S = [...ss].sort((a, b) => a - b);
     const P = S.map((s) => {
@@ -136,16 +144,25 @@ export class OverpassRenderer {
     const pt = (p, lat, y) => [p.x + p.nx * lat - c.x, y - c.y, p.z + p.nz * lat - c.z];
     for (let i = 1; i < P.length; i++) {
       const a = P[i - 1], b = P[i];
-      quad(pos, col, pt(a, -W / 2, a.top), pt(b, -W / 2, b.top), pt(b, W / 2, b.top), pt(a, W / 2, a.top), this.road);
-      quad(pos, col, pt(a, -W / 2, a.bot), pt(a, W / 2, a.bot), pt(b, W / 2, b.bot), pt(b, -W / 2, b.bot), UNDER);
+      quad(pos, col, pt(a, -W / 2, a.top), pt(b, -W / 2, b.top), pt(b, W / 2, b.top), pt(a, W / 2, a.top), ROAD);
+      quad(pos, col, pt(a, -W / 2, a.bot), pt(a, W / 2, a.bot), pt(b, W / 2, b.bot), pt(b, -W / 2, b.bot), UND);
+      // Stone: the arches under each side (a semicircle every 6 m on the
+      // high part, from the deck's underside down 1.2 m at the springing).
+      const archD = (p) => {
+        if (!st || p.bot <= 0.05 || p.top - T < OVERPASS.clear) return 0;
+        const u = (((p.s - solidTo) % STONE.arch) + STONE.arch) % STONE.arch / STONE.arch;
+        return STONE.archDepth * (1 - Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2)));
+      };
+      const da = archD(a), db = archD(b);
       for (const side of [-1, 1]) {
-        quad(pos, col, pt(a, (side * W) / 2, a.bot), pt(b, (side * W) / 2, b.bot), pt(b, (side * W) / 2, b.top), pt(a, (side * W) / 2, a.top), SIDE);
+        quad(pos, col, pt(a, (side * W) / 2, a.bot), pt(b, (side * W) / 2, b.bot), pt(b, (side * W) / 2, b.top), pt(a, (side * W) / 2, a.top), SIDEC);
+        if (da > 0 || db > 0) quad(pos, col, pt(a, (side * W) / 2, a.bot - da), pt(b, (side * W) / 2, b.bot - db), pt(b, (side * W) / 2, b.bot), pt(a, (side * W) / 2, a.bot), SIDEC);
         const o = side * (W / 2 - 0.15);
-        for (const d of [-0.15, 0.15]) quad(pos, col, pt(a, o + d, a.top), pt(b, o + d, b.top), pt(b, o + d, b.top + 0.9), pt(a, o + d, a.top + 0.9), PARAPET);
-        quad(pos, col, pt(a, o - 0.15, a.top + 0.9), pt(b, o - 0.15, b.top + 0.9), pt(b, o + 0.15, b.top + 0.9), pt(a, o + 0.15, a.top + 0.9), PARAPET);
+        for (const d of [-0.15, 0.15]) quad(pos, col, pt(a, o + d, a.top), pt(b, o + d, b.top), pt(b, o + d, b.top + 0.9), pt(a, o + d, a.top + 0.9), PAR);
+        quad(pos, col, pt(a, o - 0.15, a.top + 0.9), pt(b, o - 0.15, b.top + 0.9), pt(b, o + 0.15, b.top + 0.9), pt(a, o + 0.15, a.top + 0.9), PAR);
       }
       // Dashed centre line, as on the streets (2 m dash every 4 m, 0.12 m).
-      if (Math.floor((a.s + 1e-6) / 2) % 2 === 0) quad(pos, col, pt(a, -0.06, a.top + 0.015), pt(b, -0.06, b.top + 0.015), pt(b, 0.06, b.top + 0.015), pt(a, 0.06, a.top + 0.015), LINE);
+      if (!st && Math.floor((a.s + 1e-6) / 2) % 2 === 0) quad(pos, col, pt(a, -0.06, a.top + 0.015), pt(b, -0.06, b.top + 0.015), pt(b, 0.06, b.top + 0.015), pt(a, 0.06, a.top + 0.015), LINE);
     }
     // Street lamps on the parapets every 16 m (alternating sides), part of
     // the piece (they fall with it; the night lights go out with it).
@@ -166,7 +183,7 @@ export class OverpassRenderer {
       lamps.push({ s: p.s, x: h[0] + c.x, z: h[2] + c.z, y: h[1] + c.y, ground: p.top });
     }
     // Broken ends: close the piece's end faces (seen once a span has gone).
-    for (const e of [P[0], P[P.length - 1]]) quad(pos, col, pt(e, -W / 2, e.bot), pt(e, W / 2, e.bot), pt(e, W / 2, e.top), pt(e, -W / 2, e.top), SIDE);
+    for (const e of [P[0], P[P.length - 1]]) quad(pos, col, pt(e, -W / 2, e.bot), pt(e, W / 2, e.bot), pt(e, W / 2, e.top), pt(e, -W / 2, e.top), SIDEC);
     const mesh = new THREE.Mesh(geometry(pos, col), this.deckMat);
     mesh.position.set(c.x, c.y, c.z);
     mesh.castShadow = mesh.receiveShadow = true;

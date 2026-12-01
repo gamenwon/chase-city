@@ -26,6 +26,7 @@ import { asphaltTextures, pavingTextures, brickTextures, plasterTextures } from 
 import { K, WALL_COLORS } from "./kit.js";
 import { buildDetailed, PLAYER_MODELS, TRAFFIC_TYPES, policeCar, INTERIOR, DASH, LENS } from "./cartoon.js";
 import { scaled } from "./kit.js";
+import { PORT_THEME } from "../world/port.js";
 
 export class MaterialPass {
   constructor(renderer, scene, theme) {
@@ -43,6 +44,8 @@ export class MaterialPass {
       uPvD: { value: pv.detail }, uPvN: { value: pv.normal },
       uBrD: { value: br.detail }, uBrN: { value: br.normal },
       uRoad: { value: new THREE.Color(theme.road) },
+      // (PORT CITY's cobbled streets: the paving texture, smaller.)
+      uCobble: { value: new THREE.Color(PORT_THEME.road) },
       uWalk: { value: new THREE.Color(K.walk) },
       uBrick: { value: new THREE.Color(K.brick) },
       uPlD: { value: pl.detail }, uPlN: { value: pl.normal },
@@ -88,7 +91,7 @@ export class MaterialPass {
 varying vec3 vPbrWorld;
 uniform float uPbr, uNormalScale;
 uniform sampler2D uAsD, uAsN, uPvD, uPvN, uBrD, uBrN, uPlD, uPlN;
-uniform vec3 uRoad, uWalk, uBrick, uGlass;
+uniform vec3 uRoad, uWalk, uBrick, uGlass, uCobble;
 uniform vec3 uWalls[${WALL_COLORS.length - 1}];
 uniform float uNight;
 float pbrHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
@@ -130,6 +133,11 @@ vec3 pbrRoom(vec3 p, vec3 v, vec3 N) {
       diffuseColor.rgb *= texture2D(uAsD, uv).r * 2.0;
       pbrNM = texture2D(uAsN, uv).xyz * 2.0 - 1.0;
       pbrKind = 1.0;
+    } else if (pbrWN.y > 0.6 && distance(vc, uCobble) < 0.02) {
+      vec2 uv = vPbrWorld.xz / 1.1;
+      diffuseColor.rgb *= texture2D(uPvD, uv).r * 2.0;
+      pbrNM = texture2D(uPvN, uv).xyz * 2.0 - 1.0;
+      pbrKind = 2.0;
     } else if (pbrWN.y > 0.6 && distance(vc, uWalk) < 0.02) {
       vec2 uv = vPbrWorld.xz / 2.0;
       diffuseColor.rgb *= texture2D(uPvD, uv).r * 2.0;

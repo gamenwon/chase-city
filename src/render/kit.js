@@ -521,3 +521,139 @@ export function parkBench(p, x, z, ry, len = 2.6) {
   for (let i = 0; i < 2; i++) B(pb, len, 0.12, 0.04, 0xb5703a, 0, 0.62 + i * 0.2, 0.3);
   return pb;
 }
+
+// ------------------------------------------------- historic harbour town --
+// PORT CITY's old town (b.style === "historic"): narrow plastered houses in
+// soft colours, dark timber framing on the upper floors of some, shutters,
+// a stone ground floor with a door and, on street faces, a shop window
+// under a striped awning; a steep gabled roof in terracotta, red, slate,
+// green or blue, its ridge along the longer side, a chimney. Warehouses
+// (b.warehouse) are timber: plank walls, battens, a big loading door, a
+// dark gabled roof. Same footprint and height rules as buildingGroup (the
+// body stands on the 0.4 m pavement, nothing past 0.08 m off a wall on the
+// ground floor except the awning, which is above 2.6 m).
+const PLASTER = [0xf2e6cf, 0xe9c98f, 0xe7b3a0, 0xb9d3de, 0xf6f1e6, 0xc9d6b4, 0xe2a46f, 0xd7c2e0];
+const ROOFS = [0xb5482e, 0x9e2f25, 0x4b5563, 0x3f6b4a, 0x2f4f7a, 0xc8642e];
+const TIMBER = 0x4a3426, STONE = 0x9c8f7e, SHUTTERS = [0x2f6b4f, 0x2f4f7a, 0x8a2f2a, 0x5a6b3a];
+const AWNINGS = [[0xd62f2a, 0xf6f1e6], [0x2f6b4f, 0xf6f1e6], [0x2f4f7a, 0xf2e6cf], [0xe0a020, 0xf6f1e6]];
+// A triangular prism (gable fill) w across, h high, len along x, at y.
+function gablePrism(p, w, h, len, c, y, alongX) {
+  const hw = w / 2, hl = len / 2;
+  const P = (a, b, l) => (alongX ? [l, b, a] : [a, b, l]);
+  const tri = [[-hw, 0], [hw, 0], [0, h]];
+  const v = [];
+  const push = (...pts) => pts.forEach((q) => v.push(...q));
+  // Ends.
+  push(P(tri[0][0], tri[0][1], hl), P(tri[1][0], tri[1][1], hl), P(tri[2][0], tri[2][1], hl));
+  push(P(tri[1][0], tri[1][1], -hl), P(tri[0][0], tri[0][1], -hl), P(tri[2][0], tri[2][1], -hl));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  return add(p, g, c, 0, y, 0);
+}
+// Gabled roof over a w x d body (ridge along the longer side) at y.
+function gableRoof(p, w, d, top, rh, color, gableColor) {
+  const alongX = w >= d;
+  const span = alongX ? d : w, len = (alongX ? w : d) + 0.5;
+  const half = span / 2 + 0.45;
+  const slope = Math.hypot(half, rh + 0.25);
+  const ang = Math.atan2(rh + 0.25, half);
+  for (const s of [-1, 1]) {
+    const g = new THREE.Group();
+    g.position.set(alongX ? 0 : (s * half) / 2, top - 0.25 + (rh + 0.25) / 2, alongX ? (s * half) / 2 : 0);
+    p.add(g);
+    const m = B(g, alongX ? len : 0.22, 0.22, alongX ? 0.22 : len, color, 0, -0.11, 0);
+    if (alongX) m.scale.z = slope / 0.22, (g.rotation.x = s * ang);
+    else m.scale.x = slope / 0.22, (g.rotation.z = -s * ang);
+  }
+  gablePrism(p, span, rh, alongX ? w : d, gableColor, top, alongX);
+}
+export function historicGroup(b, seed) {
+  const g = new THREE.Group();
+  const base = 0.4, top = base + b.h;
+  const alongX = b.w >= b.d;
+  if (b.warehouse) {
+    const wood = [0x7a5232, 0x8a5a35, 0x6b4a2e, 0x94653c][seed % 4];
+    B(g, b.w, b.h, b.d, wood, 0, base, 0);
+    B(g, b.w + 0.1, 0.8, b.d + 0.1, STONE, 0, base, 0);
+    const faces = [
+      { ry: 0, span: b.w, half: b.d / 2 },
+      { ry: Math.PI, span: b.w, half: b.d / 2 },
+      { ry: Math.PI / 2, span: b.d, half: b.w / 2 },
+      { ry: -Math.PI / 2, span: b.d, half: b.w / 2 },
+    ];
+    faces.forEach((f, k) => {
+      const fg = G(g, 0, 0, 0, f.ry);
+      const n = Math.max(2, Math.round(f.span / 3.2));
+      for (let i = 0; i <= n; i++) B(fg, 0.22, b.h, 0.08, 0x3e2a1c, -f.span / 2 + (i * f.span) / n, base, f.half + 0.04);
+      B(fg, f.span, 0.22, 0.1, 0x3e2a1c, 0, base + b.h * 0.55, f.half + 0.05);
+      if (k < 2 || f.span > 9) {
+        B(fg, Math.min(4.2, f.span * 0.4), 3.6, 0.06, 0x2d1f15, 0, base + 0.05, f.half + 0.03); // loading door
+        B(fg, 1.2, 0.9, 0.04, K.glass, -f.span / 4, base + b.h * 0.7, f.half + 0.02);
+        B(fg, 1.2, 0.9, 0.04, K.glass, f.span / 4, base + b.h * 0.7, f.half + 0.02);
+      }
+    });
+    gableRoof(g, b.w, b.d, top, Math.min(b.w, b.d) * 0.28, 0x3b3330, wood);
+    return g;
+  }
+  const wall = PLASTER[seed % PLASTER.length];
+  const roof = ROOFS[(seed >> 2) % ROOFS.length];
+  const timbered = seed % 5 < 3;
+  const shutter = SHUTTERS[(seed >> 3) % SHUTTERS.length];
+  const GF = 3.2, FH = 2.9;
+  B(g, b.w, b.h, b.d, wall, 0, base, 0);
+  B(g, b.w + 0.06, GF, b.d + 0.06, STONE, 0, base, 0); // stone ground floor
+  band(g, b.w, b.d, base + GF, 0.2, 0.1, timbered ? TIMBER : 0xd9cbb0);
+  const floors = Math.max(1, Math.floor((b.h - GF - 0.3) / FH));
+  const sf = b.street || [true, true, true, true];
+  const faces = [
+    { ry: 0, span: b.w, half: b.d / 2, street: sf[0] },
+    { ry: Math.PI, span: b.w, half: b.d / 2, street: sf[1] },
+    { ry: Math.PI / 2, span: b.d, half: b.w / 2, street: sf[2] },
+    { ry: -Math.PI / 2, span: b.d, half: b.w / 2, street: sf[3] },
+  ];
+  faces.forEach((f, k) => {
+    const fg = G(g, 0, 0, 0, f.ry);
+    const nWin = f.span >= 7 ? 2 : 1;
+    const wxs = nWin === 2 ? [-f.span / 4, f.span / 4] : [0];
+    if (f.street) {
+      // Door and shop window; a striped awning over the window.
+      const aw = AWNINGS[(seed + k) % AWNINGS.length];
+      B(fg, 1.1, 2.2, 0.05, 0x5a3a26, f.span / 2 - 1.1, base, f.half + 0.025);
+      const sw = Math.max(1.4, f.span - 3.4);
+      B(fg, sw, 1.7, 0.04, K.glass, -0.6, base + 0.7, f.half + 0.02);
+      B(fg, sw + 0.3, 0.12, 0.08, TIMBER, -0.6, base + 2.4, f.half + 0.04);
+      const stripes = Math.max(2, Math.round(sw / 0.7));
+      for (let i = 0; i < stripes; i++) {
+        const m = B(fg, sw / stripes, 0.06, 1.3, i % 2 ? aw[1] : aw[0], -0.6 - sw / 2 + (i + 0.5) * (sw / stripes), base + 2.75, f.half + 0.6);
+        m.rotation.x = 0.38;
+      }
+    } else for (const wx of wxs) B(fg, 0.9, 1.1, 0.03, K.glass, wx, base + 1.3, f.half + 0.015);
+    for (let fl = 0; fl < floors; fl++) {
+      const y = base + GF + 0.2 + fl * FH;
+      if (y + FH > top + 0.01) break;
+      for (const wx of wxs) {
+        B(fg, 0.95, 1.35, 0.04, K.glass, wx, y + 0.75, f.half + 0.02);
+        B(fg, 1.15, 0.1, 0.16, 0xf6f1e6, wx, y + 0.65, f.half + 0.08); // sill
+        for (const s of [-1, 1]) B(fg, 0.42, 1.35, 0.05, shutter, wx + s * 0.72, y + 0.75, f.half + 0.03);
+      }
+      if (timbered) {
+        // Posts at the corners and beside the windows, a braced panel
+        // between, a rail at each floor.
+        const posts = [-f.span / 2 + 0.12, f.span / 2 - 0.12, ...wxs.flatMap((wx) => [wx - 1.05, wx + 1.05])];
+        for (const px of posts) B(fg, 0.2, FH, 0.07, TIMBER, px, y, f.half + 0.035);
+        B(fg, f.span, 0.18, 0.07, TIMBER, 0, y + FH - 0.18, f.half + 0.035);
+        if (nWin === 2) {
+          const br = B(fg, 0.16, Math.hypot(FH * 0.8, 1.2), 0.06, TIMBER, 0, y + 0.1, f.half + 0.04);
+          br.rotation.z = seed % 2 ? 0.5 : -0.5;
+        }
+      }
+    }
+  });
+  // Steep gable roof, chimney.
+  const span = Math.min(b.w, b.d);
+  gableRoof(g, b.w, b.d, top, Math.max(2.2, span * 0.45), roof, wall);
+  const cx = alongX ? b.w * 0.25 * (seed % 2 ? 1 : -1) : 0, cz = alongX ? 0 : b.d * 0.25 * (seed % 2 ? 1 : -1);
+  B(g, 0.7, Math.max(2.2, span * 0.45) + 0.9, 0.7, 0x8a5a44, cx + (alongX ? 0 : 0.6), top, cz + (alongX ? 0.6 : 0));
+  return g;
+}

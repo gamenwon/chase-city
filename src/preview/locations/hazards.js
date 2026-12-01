@@ -22,7 +22,20 @@ export const HAZARD = Object.freeze({
   pump: { strength: 2.6, ram: 6, speed: 11, reach: 9, half: [0.8, 1.7] },
   hazmat: { strength: 2.4, ram: 9, speed: 14, reach: 9, half: [3.05, 1.25] },
   drums: { strength: 1.3, ram: 4, speed: 6, reach: 7, half: [0.9, 0.9] },
+  // The wooden sailing ships (PORT CITY redesign):
+  //   magazine  a powder magazine: kegs stacked under a tarp  strength 3.0 (major)
+  //   powder    a stack of black-powder crates                strength 2.4
+  //   keg       oak barrels, banded                           strength 1.4 (any knock)
+  //   mast      a mast with yards and furled sails: a hard hit (or a blast)
+  //             topples it over the side; no explosion
+  //   cabin     a small deckhouse: a ram smashes it to a frame; no explosion
+  magazine: { strength: 3.0, ram: 9, speed: 14, reach: 11, half: [3.4, 1.5] },
+  powder: { strength: 2.4, ram: 8, speed: 13, reach: 9, half: [3.05, 1.25] },
+  keg: { strength: 1.4, ram: 4, speed: 6, reach: 7, half: [0.9, 0.9] },
+  mast: { inert: true, ram: 6, speed: 10, reach: 8, half: [0.6, 0.6] },
+  cabin: { inert: true, ram: 6, speed: 9, reach: 7, half: [1.7, 1.5] },
 });
+const OAKB = 0x8a5a35, IRON = 0x3a3836, TARP = 0x6b6a4a, SAIL = 0xf1e9d4, SPAR = 0x5a3a22;
 const ORANGE = 0xf0781e, YELLOW = 0xf5c01a, WHITE = 0xf2efe6, RED = 0xd62f2a, DARK = 0x2a2624, SOOT = 0x3b3633, STEEL = 0x8a8d93;
 
 function tank(g, burnt) {
@@ -80,7 +93,76 @@ function drums(g, burnt) {
     }
   });
 }
-const BUILD = { tank, pump, hazmat, drums };
+function barrel(g, x, z, y = 0, c = OAKB) {
+  cyl(g, 0.36, 0.32, 1.0, c, x, y, z, 10);
+  for (const h of [0.18, 0.78]) cyl(g, 0.37, 0.37, 0.07, IRON, x, y + h, z, 10);
+}
+function magazine(g, burnt) {
+  B(g, 6.6, 0.25, 2.8, burnt ? SOOT : 0x6b4a2e, 0, 0, 0);
+  if (burnt) {
+    for (const [x, z] of [[-2.2, -0.6], [1.4, 0.5]]) barrel(g, x, z, 0.25, DARK);
+    B(g, 2.4, 0.5, 2.2, 0x141110, 0.6, 0.25, -0.2);
+    return;
+  }
+  for (let i = 0; i < 6; i++) for (const z of [-0.6, 0.6]) barrel(g, -2.6 + i * 1.05, z, 0.25);
+  for (let i = 0; i < 4; i++) barrel(g, -1.6 + i * 1.05, 0, 1.25);
+  B(g, 5.2, 0.12, 2.0, TARP, 0, 2.3, 0); // tarp
+  B(g, 0.9, 0.9, 0.05, RED, 0, 1.0, 1.42); // DANGER board
+  B(g, 0.6, 0.6, 0.06, YELLOW, 0, 1.15, 1.44);
+}
+function powder(g, burnt) {
+  const cs = burnt ? [DARK, DARK, DARK] : [0x9a6a3e, 0x8a5a35, 0xa77b4c];
+  for (let i = 0; i < 4; i++) for (const z of [-0.6, 0.6]) {
+    if (burnt && (i + (z > 0 ? 1 : 0)) % 2) continue;
+    B(g, 1.4, 1.1, 1.1, cs[(i + (z > 0)) % 3], -2.2 + i * 1.45, 0, z);
+    if (!burnt) B(g, 0.6, 0.6, 0.04, RED, -2.2 + i * 1.45, 0.25, z + 0.57);
+  }
+  if (!burnt) for (let i = 0; i < 3; i++) B(g, 1.4, 1.1, 1.1, cs[i], -1.5 + i * 1.45, 1.1, 0);
+}
+function keg(g, burnt) {
+  [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]].forEach(([x, z], i) => {
+    if (burnt && i % 2) return;
+    if (burnt) {
+      const d = cyl(g, 0.36, 0.32, 1.0, DARK, x, 0, z, 10);
+      d.rotation.z = Math.PI / 2;
+      d.position.y = 0.36;
+    } else barrel(g, x, z, 0, i === 3 ? 0x6b4a2e : OAKB);
+  });
+}
+function mast(g, burnt) {
+  if (burnt) {
+    cyl(g, 0.45, 0.5, 1.4, SPAR, 0, 0, 0, 8); // the stump
+    return;
+  }
+  cyl(g, 0.32, 0.45, 18, SPAR, 0, 0, 0, 8);
+  B(g, 1.6, 0.25, 1.6, SPAR, 0, 12.5, 0); // top
+  for (const [y, w] of [[5.5, 13], [10.5, 10], [15.5, 7]]) {
+    const yard = cyl(g, 0.16, 0.16, w, SPAR, 0, 0, 0, 6);
+    yard.rotation.x = Math.PI / 2;
+    yard.position.set(0, y, 0);
+    // A furled sail under it (a long soft roll), and a sail set on the
+    // lowest yard.
+    B(g, 0.5, 0.5, w * 0.92, SAIL, 0, y - 0.55, 0);
+  }
+  B(g, 0.12, 4.0, 11.5, SAIL, 0.3, 1.2, 0); // the course, set
+  B(g, 0.5, 0.8, 0.05, RED, 0, 18, 0.03); // pennant
+  B(g, 0.05, 0.6, 2.2, RED, 0, 17.6, 1.1);
+}
+function cabin(g, burnt) {
+  if (burnt) {
+    for (const [x, z] of [[-1.6, -1.4], [1.6, -1.4], [-1.6, 1.4], [1.6, 1.4]]) B(g, 0.25, 1.2 + Math.abs(x) * 0.2, 0.25, DARK, x, 0, z);
+    B(g, 3.4, 0.4, 3.0, SOOT, 0, 0, 0);
+    B(g, 1.6, 0.3, 1.2, 0x6b4a2e, 0.6, 0.4, -0.3, 0.5);
+    return;
+  }
+  B(g, 3.4, 2.4, 3.0, 0x9a6a3e, 0, 0, 0);
+  for (const [x, z] of [[-1.62, -1.42], [1.62, -1.42], [-1.62, 1.42], [1.62, 1.42]]) B(g, 0.2, 2.4, 0.2, SPAR, x, 0, z);
+  B(g, 3.8, 0.25, 3.4, 0x7a2f22, 0, 2.4, 0);
+  B(g, 0.9, 0.7, 0.05, 0xf1d27a, 0.6, 1.2, 1.51);
+  B(g, 0.8, 1.8, 0.05, 0x3a2416, -0.9, 0, 1.51);
+  cyl(g, 0.15, 0.15, 0.9, IRON, 1.1, 2.6, -0.8, 6); // stove pipe
+}
+const BUILD = { tank, pump, hazmat, drums, magazine, powder, keg, mast, cabin };
 
 export class DeckHazards {
   constructor(scene, layout, runtime) {
@@ -100,7 +182,7 @@ export class DeckHazards {
           m.visible = show;
           scene.add(m);
         }
-        this.list.push({ spec: h, def: HAZARD[h.type], live: a, wreck: b, state: "intact" });
+        this.list.push({ spec: h, def: HAZARD[h.type], live: a, wreck: b, state: "intact", q0: a.quaternion.clone() });
       }
     }
     this.pending = [];
@@ -109,6 +191,8 @@ export class DeckHazards {
   reset() {
     for (const h of this.list) {
       h.state = "intact";
+      h.fall = null;
+      h.live.quaternion.copy(h.q0);
       h.live.visible = true;
       h.wreck.visible = false;
     }
@@ -129,8 +213,33 @@ export class DeckHazards {
       if (Math.hypot(dx, dz) > radius + 0.35) continue;
       const nx = s.x - car.x, nz = s.z - car.z, n = Math.hypot(nx, nz) || 1;
       const closing = ((car.vx || 0) * nx + (car.vz || 0) * nz) / n;
-      if (closing >= h.def.ram || speed >= h.def.speed) this.explode(sim, h, 0);
+      if (closing >= h.def.ram || speed >= h.def.speed) {
+        if (h.def.inert) this.smash(sim, h, Math.atan2(car.vx || nx, car.vz || nz), 0);
+        else this.explode(sim, h, 0);
+      }
     }
+  }
+  // A mast topples (away from what hit it, over the side or along the
+  // deck, it only looks: nothing on the way is blocked) or a deckhouse
+  // breaks to its frame. Coins as a big prop.
+  smash(sim, h, heading, depth) {
+    if (h.state === "gone" || h.state === "falling") return;
+    const s = h.spec;
+    this.stats.smashed = (this.stats.smashed || 0) + 1;
+    awardCoins(sim, `hazard:${s.ship}:${s.id}`, "prop", s.x, s.z, depth);
+    for (let i = 0; i < (s.type === "cabin" ? 8 : 4); i++) this.rt.throwChunk(i % 2, s.x, s.z, 4 + Math.random() * 6, heading + (Math.random() - 0.5) * 1.6, s.y + 1.2);
+    if (s.type === "cabin") {
+      h.state = "gone";
+      h.live.visible = false;
+      h.wreck.visible = true;
+      return;
+    }
+    // A mast: tips over round its foot, toward the heading (snapped to
+    // across the ship, so it falls over the side, not down the lanes).
+    h.state = "falling";
+    const side = Math.cos(heading) >= 0 ? 1 : -1;
+    h.fall = { t0: sim.elapsed, axis: new THREE.Vector3(side, 0, 0), sign: side };
+    h.wreck.visible = true;
   }
   // Explosions nearby (any: a police car, a tank, a pump...) set them off,
   // a moment later: the chain.
@@ -144,6 +253,10 @@ export class DeckHazards {
         if (h.state !== "intact" || h === e.hazard) continue;
         const d = Math.hypot(e.x - h.spec.x, e.z - h.spec.z);
         const reach = h.def.reach * Math.sqrt((e.strength || (e.cause === "gas" ? 2.6 : 1.4)) / 2);
+        if (d < reach && h.def.inert) {
+          this.smash(sim, h, Math.atan2(h.spec.x - e.x, h.spec.z - e.z), (e.chainDepth || 0) + 1);
+          continue;
+        }
         if (d < reach) {
           h.state = "lit";
           this.pending.push({ at: sim.elapsed + 0.3 + Math.random() * 0.45, h, depth: (e.chainDepth || 0) + 1 });
@@ -170,6 +283,23 @@ export class DeckHazards {
   }
   step(sim) {
     this.watch(sim);
+    // Falling masts: an eased topple to about 80 degrees over ~1.3 s; a
+    // splash where the top comes down past the hull.
+    for (const h of this.list) {
+      if (h.state !== "falling") continue;
+      const u = Math.min(1, (sim.elapsed - h.fall.t0) / 1.3);
+      const a = 1.4 * u * u;
+      // (Rotate round the world x axis: the mast leans along z.)
+      this._q ||= new THREE.Quaternion();
+      this._q.setFromAxisAngle(this._ax || (this._ax = new THREE.Vector3(1, 0, 0)), h.fall.sign * a);
+      h.live.quaternion.copy(this._q).multiply(h.q0);
+      if (u >= 1) {
+        h.state = "gone";
+        const tipZ = h.spec.z + h.fall.sign * 17.5;
+        sim.events.push({ id: ++sim.eventId, type: "splash", x: h.spec.x, z: tipZ, size: 1.6, time: sim.elapsed });
+        if (sim.events.length > 64) sim.events.shift();
+      }
+    }
     for (const p of [...this.pending])
       if (sim.elapsed >= p.at) {
         this.pending.splice(this.pending.indexOf(p), 1);
