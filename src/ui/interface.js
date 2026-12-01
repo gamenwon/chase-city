@@ -103,6 +103,7 @@ export class Interface {
       notice.textContent = "ESCAPE ROUTE OPEN!";
     else if (sim.barricadeWarning)
       notice.textContent = `${Math.max(1, Math.ceil(sim.barricadeWarning.time - sim.elapsed))}초 후 전방 도로 통제 · 다른 도로로 우회하세요`;
+    else if (sim.cargo?.note && sim.elapsed - sim.cargo.note.at < 2.5) notice.textContent = sim.cargo.note.text;
     else notice.textContent = "";
     const guidance = document.querySelector("#escape-guidance");
     guidance.hidden = !escapeView;

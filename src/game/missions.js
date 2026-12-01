@@ -26,6 +26,9 @@ import { createChaos, updateChaos } from "./chaos.js";
 import { TRAINING_PLACEMENTS as TP } from "../world/training.js";
 
 const SURVIVAL_SECONDS = 60;
+// Map missions: COIN RUSH (downtown) and CARGO RUN (port).
+export const COIN_RUSH = Object.freeze({ groups: 8, perGroup: 4, step: 3 });
+export const CARGO = Object.freeze({ count: 6, capacity: 2, time: 180, pickRadius: 4.2, dropRadius: 6 });
 const TRAINING_SURVIVAL = 40;
 
 export const MISSIONS = Object.freeze({
@@ -94,6 +97,92 @@ export const MISSIONS = Object.freeze({
       sim.escape.phase === "locked"
         ? `생존 ${Math.floor(sim.mission.progress)} / ${SURVIVAL_SECONDS}초`
         : "탈출 · 최종 게이트로 이동",
+  }),
+
+  // ---- Map missions (main stage, one per map, with the police and the
+  // DESTROYER boss as in a chase): listed under each map's CITY CHAOS.
+
+  // DOWNTOWN: COIN RUSH. A set of gold coins in groups across the whole
+  // city (the run's only coins): collect every one before the clock runs
+  // out. The arrow points to the nearest one left.
+  coinRush: Object.freeze({
+    id: "coinRush",
+    type: "collect",
+    mapMission: true,
+    title: "코인 러시",
+    objective: "제한 시간 안에 도시 곳곳의 골드 코인을 모두 모으세요. 경찰과 보스 트럭이 쫓아옵니다.",
+    mapId: "downtown",
+    durationClass: "challenge",
+    timeLimit: 150,
+    target: COIN_RUSH.groups * COIN_RUSH.perGroup,
+    reward: Object.freeze({ type: "credits", amount: 700 }),
+    rules: Object.freeze({ police: true, boss: true }),
+    failOn: Object.freeze(["arrested", "destroyed", "timeout"]),
+    continueOn: Object.freeze(["arrested", "destroyed", "timeout"]),
+    progressLabel: "코인",
+    unit: "개",
+    progress: (sim) => (sim.coins || []).filter((c) => c.rush && c.taken).length,
+    setup(sim) {
+      sim.coins = coinRushCoins(sim);
+    },
+    update(sim) {
+      const rush = sim.coins.filter((c) => c.rush);
+      if (rush.length && rush.every((c) => c.taken)) {
+        sim.mission.progress = rush.length;
+        completeMission(sim);
+      }
+    },
+    guide: (sim) => {
+      const p = sim.player;
+      let best = null, bd = Infinity;
+      for (const c of sim.coins) if (c.rush && !c.taken) {
+        const d = Math.hypot(c.x - p.x, c.z - p.z);
+        if (d < bd) (bd = d), (best = c);
+      }
+      return best ? { x: best.x, z: best.z, name: "코인" } : null;
+    },
+    hud: (sim) => `코인 ${sim.mission.progress} / ${sim.coins.filter((c) => c.rush).length} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
+  }),
+
+  // PORT CITY: CARGO RUN. Crates wait on ship 1's deck; drive up its
+  // gangway, pick them up (two at a time), take them down, along the quay
+  // and up onto ship 2, into the marked zone. Every crate across before
+  // the clock runs out. Falling in the harbour loses what the car carries:
+  // those crates go back to ship 1.
+  cargoRun: Object.freeze({
+    id: "cargoRun",
+    type: "carry",
+    mapMission: true,
+    title: "화물 운송",
+    objective: "1번 배의 화물을 모두 2번 배의 하역 구역으로 옮기세요. 한 번에 2개까지 실을 수 있고, 바다에 빠지면 싣고 있던 화물은 1번 배로 돌아갑니다. 경찰과 보스 트럭이 쫓아옵니다.",
+    mapId: "port",
+    durationClass: "challenge",
+    timeLimit: CARGO.time,
+    target: CARGO.count,
+    reward: Object.freeze({ type: "credits", amount: 800 }),
+    rules: Object.freeze({ police: true, boss: true }),
+    failOn: Object.freeze(["arrested", "destroyed", "timeout"]),
+    continueOn: Object.freeze(["arrested", "destroyed", "timeout"]),
+    progressLabel: "운송",
+    unit: "개",
+    progress: (sim) => sim.cargo?.delivered || 0,
+    setup(sim) {
+      setupCargo(sim);
+    },
+    update(sim) {
+      updateCargo(sim);
+      if (sim.cargo.delivered >= CARGO.count) completeMission(sim);
+    },
+    // The arrow: to the drop zone when the car is full (or nothing is left
+    // to pick up), otherwise to the nearest crate or the zone.
+    guide: (sim) => {
+      const c = sim.cargo;
+      if (!c) return null;
+      const left = sim.pickups.some((q) => q.cargo && !q.taken);
+      if (c.carried.length >= CARGO.capacity || (c.carried.length && !left)) return { x: c.drop.x, z: c.drop.z, name: "하역 구역", only: true };
+      return null;
+    },
+    hud: (sim) => `운송 ${sim.cargo?.delivered || 0} / ${CARGO.count} · 적재 ${sim.cargo?.carried.length || 0}/${CARGO.capacity} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
   }),
 
   // A short no-police mission: proves the system carries other mission
@@ -485,4 +574,103 @@ function placePickups(sim, count) {
       picked.push(s);
   }
   return picked.map((s, i) => ({ id: i, x: s.x, z: s.z, taken: false }));
+}
+
+// COIN RUSH coins: groups of four along the centre of road edges spread
+// over the whole city (farthest from the start and from each other first),
+// none on a hill street; the run's only coins.
+export function coinRushCoins(sim) {
+  const L = sim.layout, p = L.start || { x: 0, z: 0 };
+  const roads = (L.graph?.edges || []).filter((e) => e.kind === "road" && !e.hill && !e.deck && e.pts?.length >= 2 && e.a != null);
+  const mids = roads.map((e) => {
+    const a = e.pts[0], b = e.pts.at(-1), len = Math.hypot(b.x - a.x, b.z - a.z);
+    return { e, a, b, len, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+  }).filter((m) => m.len >= 22 && Math.abs(m.x) < 100 && Math.abs(m.z) < 100);
+  const chosen = [];
+  const R = sim.random || Math.random;
+  while (chosen.length < COIN_RUSH.groups && mids.length) {
+    let best = null, bd = -1;
+    for (const m of mids) {
+      if (chosen.includes(m)) continue;
+      const d = Math.min(Math.hypot(m.x - p.x, m.z - p.z) * 0.6, ...chosen.map((c) => Math.hypot(c.x - m.x, c.z - m.z))) + R() * 8;
+      if (d > bd) (bd = d), (best = m);
+    }
+    if (!best) break;
+    chosen.push(best);
+  }
+  const coins = [];
+  for (const m of chosen) {
+    const ux = (m.b.x - m.a.x) / m.len, uz = (m.b.z - m.a.z) / m.len;
+    for (let k = 0; k < COIN_RUSH.perGroup; k++) {
+      const s = m.len / 2 + (k - (COIN_RUSH.perGroup - 1) / 2) * COIN_RUSH.step;
+      coins.push({ id: coins.length, x: m.a.x + ux * s, z: m.a.z + uz * s, y: 1.0, kind: "road", value: 2, taken: false, rush: true, reach: 0.8 });
+    }
+  }
+  return coins;
+}
+
+// CARGO RUN: the crates on ship 1's deck (on its loop lanes, where a car
+// drives), the drop zone on ship 2's.
+export function setupCargo(sim) {
+  const L = sim.layout, [A, Bs] = L.ships || [];
+  if (!A || !Bs) {
+    sim.cargo = { carried: [], delivered: 0, drop: { x: 0, z: 0 }, seen: 0 };
+    sim.pickups = [];
+    return;
+  }
+  const H = A.deckH;
+  const [g0, g1] = [...A.gangways].sort((a, b) => a - b);
+  const xs = [g0 + 9, (g0 + g1) / 2, g1 - 9];
+  sim.pickups = [];
+  for (const z of [A.z - 7, A.z + 7]) for (const x of xs) sim.pickups.push({ id: sim.pickups.length, x, z, y: H, taken: false, cargo: true, home: { x, z }, name: "화물" });
+  const [h0, h1] = [...Bs.gangways].sort((a, b) => a - b);
+  const drop = { x: (h0 + h1) / 2, z: Bs.z - 7, y: H };
+  // The drop zone (shown when the car carries something) and the crates
+  // stacked there as they arrive.
+  sim.pickups.push({ id: sim.pickups.length, ...drop, taken: false, drop: true, locked: true, name: "하역 구역" });
+  for (let k = 0; k < CARGO.count; k++) sim.pickups.push({ id: sim.pickups.length, x: drop.x - 3.75 + (k % 4) * 2.5, z: drop.z + 3.2 + Math.floor(k / 4) * 2.2, y: H, taken: false, delivered: true, locked: true });
+  sim.cargo = { carried: [], delivered: 0, drop, seen: sim.eventId || 0 };
+}
+export function updateCargo(sim) {
+  const c = sim.cargo, p = sim.player;
+  if (!c) return;
+  const py = p.y || 0;
+  // Fell in the harbour: what it carried goes back to ship 1.
+  for (const e of sim.events) {
+    if (e.id <= c.seen) continue;
+    c.seen = e.id;
+    if (e.type === "splash" && e.who === "player" && c.carried.length) {
+      for (const item of c.carried) item.taken = false;
+      c.carried = [];
+      sim.events.push({ id: ++sim.eventId, type: "cargoLost", x: p.x, z: p.z, time: sim.elapsed });
+      c.note = { text: "화물을 바다에 빠뜨렸습니다 · 1번 배로 돌아갑니다", at: sim.elapsed };
+    }
+  }
+  // Pick up (up on the deck, room in the car).
+  if (c.carried.length < CARGO.capacity && py > 2)
+    for (const item of sim.pickups) {
+      if (!item.cargo || item.taken || c.carried.length >= CARGO.capacity) continue;
+      if (Math.hypot(item.x - p.x, item.z - p.z) < CARGO.pickRadius) {
+        item.taken = true;
+        item.takenAt = sim.elapsed;
+        c.carried.push(item);
+        c.note = { text: c.carried.length >= CARGO.capacity ? "적재 완료 · 2번 배 하역 구역으로!" : `화물 적재 ${c.carried.length}/${CARGO.capacity}`, at: sim.elapsed };
+        sim.events.push({ id: ++sim.eventId, type: "pickup", x: item.x, z: item.z, time: sim.elapsed });
+      }
+    }
+  // Drop off (in the zone on ship 2's deck).
+  const zone = sim.pickups.find((q) => q.drop);
+  zone.locked = !c.carried.length;
+  if (c.carried.length && py > 2 && Math.hypot(c.drop.x - p.x, c.drop.z - p.z) < CARGO.dropRadius) {
+    for (const item of c.carried) {
+      item.delivered = true;
+      const shown = sim.pickups.find((q) => q.delivered && q.locked && !q.cargo);
+      if (shown) shown.locked = false;
+    }
+    c.delivered += c.carried.length;
+    c.note = { text: `하역 완료 · ${c.delivered}/${CARGO.count}`, at: sim.elapsed };
+    c.carried = [];
+    sim.events.push({ id: ++sim.eventId, type: "pickup", x: c.drop.x, z: c.drop.z, time: sim.elapsed, drop: true });
+  }
+  while (sim.events.length > 64) sim.events.shift();
 }

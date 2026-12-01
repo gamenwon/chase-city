@@ -79,7 +79,8 @@ const destroyerPasses = (q) => q.kind === "barricade" || q.kind === "wreck";
 
 export function destroyerEnabled(sim) {
   if (sim.destroyerOption === false) return false;
-  return !!(sim.chaos || sim.destroyerOption) && sim.policeEnabled !== false;
+  // (A mission can bring the boss too: rules.boss, the map missions.)
+  return !!(sim.chaos || sim.destroyerOption || sim.mission?.definition?.rules?.boss) && sim.policeEnabled !== false;
 }
 export function resetDestroyer(sim) {
   sim.destroyer = null;

@@ -244,19 +244,27 @@ export function trainingMissions(order, record = () => null) {
 // map (MAP 01 downtown, MAP 02 port city, then the announced ones,
 // disabled); picking one plays CITY CHAOS there. `current`: the map of the
 // run on screen when it is a main-stage run.
-export function homeMaps(currentMap, maps = MAPS) {
+export function homeMaps(currentMap, maps = MAPS, missions = MISSIONS) {
   return Object.values(maps)
     .filter((m) => m.stage)
-    .map((m) => ({
-      id: `map:${m.id}`,
-      map: m.id,
-      number: (m.slot || "").replace(/^MAP\s*/, ""),
-      enabled: !!m.ready,
-      title: m.name,
-      tag: `${m.slot} · CITY CHAOS`,
-      meta: m.ready ? m.tagline || "점수 도전" : "준비 중",
-      current: m.id === currentMap,
-    }));
+    .flatMap((m) => {
+      const num = (m.slot || "").replace(/^MAP\s*/, "");
+      const card = {
+        id: `map:${m.id}`,
+        map: m.id,
+        number: num,
+        enabled: !!m.ready,
+        title: m.name,
+        tag: `${m.slot} · CITY CHAOS`,
+        meta: m.ready ? m.tagline || "점수 도전" : "준비 중",
+        current: m.id === currentMap,
+      };
+      // The map's own missions under it (timed, police and boss).
+      const own = Object.values(missions)
+        .filter((d) => d.mapMission && d.mapId === m.id && m.ready)
+        .map((d, k) => ({ id: d.id, number: `${num}-${String.fromCharCode(65 + k)}`, enabled: true, tag: `${m.slot} · MISSION`, meta: `${d.timeLimit}초 · 보상 ${d.reward.amount} 코인` }));
+      return [card, ...own];
+    });
 }
 
 // The main screen's mission entries: the catalog's missions (enabled), then

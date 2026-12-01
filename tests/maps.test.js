@@ -15,10 +15,12 @@ test("registry: training, MAP 01 downtown, MAP 02 port city, then announced maps
   assert.equal(MAPS.port.slot, "MAP 02");
   assert.deepEqual(STAGE_MAPS.slice(0, 2), ["downtown", "port"]);
   assert.ok(!MAPS.training.stage, "training is not a main stage (its own tab)");
+  // Each map's CITY CHAOS card, then that map's own missions under it.
   const cards = homeMaps("downtown");
-  assert.deepEqual(cards.slice(0, 2).map((c) => c.map), ["downtown", "port"]);
+  assert.deepEqual(cards.slice(0, 4).map((c) => c.map || c.id), ["downtown", "coinRush", "port", "cargoRun"]);
   assert.equal(cards[0].current, true);
-  for (const c of cards) assert.equal(c.enabled, !!MAPS[c.map].ready);
+  assert.deepEqual(cards.slice(0, 4).map((c) => c.number), ["01", "01-A", "02", "02-A"]);
+  for (const c of cards) if (c.map) assert.equal(c.enabled, !!MAPS[c.map].ready);
 });
 
 test("each run loads only its map; CITY CHAOS follows the chosen stage map; training keeps its own", () => {

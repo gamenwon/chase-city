@@ -2,7 +2,7 @@
 // from the chase camera, and the on-screen arrow to the nearest one.
 import * as THREE from "three";
 
-const MAX = 8;
+const MAX = 16; // (CARGO RUN: 6 crates, the drop zone, 6 delivered)
 
 export class PickupRenderer {
   constructor(scene) {
@@ -42,7 +42,7 @@ export class PickupRenderer {
       r.rotation.x = -Math.PI / 2;
       r.position.y = 0.2;
       g.add(parcel, b, r);
-      g.userData = { parcel, ring: r };
+      g.userData = { parcel, ring: r, beam: b };
       g.visible = false;
       this.group.add(g);
       return g;
@@ -58,19 +58,33 @@ export class PickupRenderer {
       // (Training: a parcel waiting its turn is not shown yet.)
       g.visible = !!item && !item.taken && !item.locked;
       if (!g.visible) return;
-      g.position.set(item.x, 0, item.z);
-      g.userData.parcel.rotation.y = sim.elapsed * 1.6 + i;
-      g.userData.parcel.position.y = 1.2 + 0.25 * Math.sin(sim.elapsed * 3 + i);
-      g.userData.ring.scale.setScalar(1 + 0.08 * Math.sin(sim.elapsed * 4 + i));
+      // (y: an item up on a ship's deck. CARGO RUN: the drop zone is a
+      // big ring and light, no parcel; a delivered crate sits still.)
+      g.position.set(item.x, item.y || 0, item.z);
+      const u = g.userData;
+      u.parcel.visible = !item.drop;
+      u.beam.visible = !item.delivered;
+      u.ring.visible = !item.delivered;
+      if (item.delivered) {
+        u.parcel.rotation.y = 0;
+        u.parcel.position.y = 0.6;
+        return;
+      }
+      u.parcel.rotation.y = sim.elapsed * 1.6 + i;
+      u.parcel.position.y = 1.2 + 0.25 * Math.sin(sim.elapsed * 3 + i);
+      u.ring.scale.setScalar((item.drop ? 2 : 1) * (1 + 0.08 * Math.sin(sim.elapsed * 4 + i)));
     });
     // Arrow to the nearest parcel still out there (or where the mission
     // says: training coins, the next coin of the route).
     const p = sim.player;
     let best = sim.mission?.definition.guide?.(sim) || null;
-    for (const item of list)
+    // (only: the mission's target is the one to go to, e.g. CARGO RUN's
+    // drop zone with a full car; no nearer crate takes the arrow.)
+    if (!best?.only) for (const item of list)
       if (
         !item.taken &&
         !item.locked &&
+        !item.delivered &&
         (!best ||
           Math.hypot(item.x - p.x, item.z - p.z) <
             Math.hypot(best.x - p.x, best.z - p.z))
