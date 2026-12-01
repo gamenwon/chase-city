@@ -7,6 +7,7 @@
 // car from the camera is swapped for its own see-through copy while it
 // fades (camera occlusion, as downtown).
 import * as THREE from "three";
+import { buildGateBoom } from "./gate-boom.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { K, buildingGroup, coloredGeometry } from "./kit.js";
 import { KIND } from "../world/citygen.js";
@@ -109,21 +110,10 @@ export class GeneratedWorld {
     this.booms = [];
     if (layout.modular)
       for (const e of layout.exits) {
-        const g = new THREE.Group();
+        // (Shared gate model with its NO ENTRY sign: render/gate-boom.js.)
+        const { group: g, pivot } = buildGateBoom();
         g.position.set(e.anchor.x + e.dx * 17.2, 0, e.anchor.z + e.dz * 17.2);
         g.rotation.y = Math.atan2(e.dx, e.dz);
-        const pivot = new THREE.Group();
-        pivot.position.set(-6.1, 1.15, 0);
-        g.add(pivot);
-        for (let k = 0; k < 6; k++) {
-          const m = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.22, 0.22), new THREE.MeshStandardMaterial({ color: k % 2 ? 0xffffff : 0xd62f2a, roughness: 0.6 }));
-          m.position.x = 1.05 + k * 2.05;
-          m.castShadow = true;
-          pivot.add(m);
-        }
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.4, 0.5), new THREE.MeshStandardMaterial({ color: 0xf5c01a }));
-        post.position.set(-6.1, 0.7, 0);
-        g.add(post);
         this.group.add(g);
         this.booms.push({ e, pivot, a: 0 });
       }
