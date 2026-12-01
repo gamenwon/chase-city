@@ -59,7 +59,7 @@ export function locationSolids() {
 // in the city (game/city.js), knocked down by a hard hit like any other.
 export function locationTrees() {
   const out = [];
-  for (const x of [-7.0, 4.3]) for (const z of [-7.5, 7.5]) out.push({ x: COURT.x + x, z: COURT.z + z });
+  if (!COURT.off) for (const x of [-7.0, 4.3]) for (const z of [-7.5, 7.5]) out.push({ x: COURT.x + x, z: COURT.z + z });
   for (const x of [-6.8, 6.8]) for (const z of [-6.8, 6.8]) out.push({ x: PARK.x + x, z: PARK.z + z });
   return out;
 }

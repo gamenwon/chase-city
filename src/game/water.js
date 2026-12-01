@@ -19,6 +19,8 @@ export function inWater(layout, x, z) {
   const w = layout?.water;
   if (!w?.length) return false;
   if (!w.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1)) return false;
+  // (Dry ground out in the water: PORT CITY's lighthouse pier.)
+  if (layout.dry?.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1)) return false;
   // (On a gangway or a deck, even where it is still level with the quay:
   // not in the water.)
   for (const m of layout.mounds || []) {

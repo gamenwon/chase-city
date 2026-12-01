@@ -174,6 +174,9 @@ function aheadBlock(sim, road, active, nearest, pace) {
   const stop = (speed * speed) / (2 * CONFIG.blockDecel);
   const along = Math.max((coordOf(road, lead) - start) * road.dir + stop, 14);
   const s = start + road.dir * along;
+  // (Still on this street: never past its ends, e.g. onto a gangway foot
+  // or a pier beyond the junction.)
+  if (road.s0 != null && (s < road.s0 || s > road.s1)) return null;
   const point = pointOn(road, s);
   if (!sim.navigation.allowed(point)) return null;
   const extent = roadExtent(sim, road, point);

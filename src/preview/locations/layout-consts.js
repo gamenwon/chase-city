@@ -14,7 +14,10 @@ export const PARK = { ...DEFAULT_LOCATIONS.park };
 export const GASDEPOT = { ...DEFAULT_LOCATIONS.gasDepot };
 export function setLocations(loc = DEFAULT_LOCATIONS) {
   Object.assign(GAS, loc.gas);
-  Object.assign(COURT, loc.court);
+  // (A map without a court (PORT CITY): parked far off the map, flagged
+  // off, so nothing is built or touched there.)
+  Object.assign(COURT, loc.court || { x: 1e4, z: 1e4 });
+  COURT.off = !loc.court;
   Object.assign(PARK, loc.park);
   Object.assign(GASDEPOT, loc.gasDepot);
 }

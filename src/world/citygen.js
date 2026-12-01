@@ -289,6 +289,18 @@ function placeOverpass(nodes, edges, R, { I, J, ia, ja, at }) {
   const curved = cands.filter((c) => c.curved), straight = cands.filter((c) => !c.curved);
   const pool = curved.length && (R() < 0.5 || !straight.length) ? curved : straight;
   const c = pool[Math.floor(R() * pool.length)];
+  return makeOverpass(nodes, edges, c);
+}
+// Build the elevated road along candidate c ({ pts, feet: [[line, seg],
+// [line, seg]], curved }) into the graph: its feet split the avenue
+// segments they stand in, avenues under it widen to 18 m, pillars go in
+// the median. (Exported: PORT CITY lays its stone viaduct with it.)
+export function makeOverpass(nodes, edges, c, style = null) {
+  const inc = (n) => edges.filter((e) => e.a === n.id || e.b === n.id);
+  const crossW = (n) => Math.max(8, ...inc(n).filter((e) => !e.avenue).map((e) => e.width), ...(inc(n).filter((e) => e.avenue).length > 2 ? [18] : []));
+  const clearH = rampAt(OVERPASS.clear);
+  const dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
+  const dir = (p, q) => ({ x: (q.x - p.x) / dist(p, q), z: (q.z - p.z) / dist(p, q) });
   // Ramp feet become junctions on the avenue (the ground street carries
   // on through; traffic can take the ramp).
   const feet = c.pts.length ? [c.pts[0], c.pts.at(-1)] : [];
@@ -314,7 +326,7 @@ function placeOverpass(nodes, edges, R, { I, J, ia, ja, at }) {
   let L = 0;
   for (let k = 1; k < c.pts.length; k++) L += dist(c.pts[k - 1], c.pts[k]);
   const u = dir(c.pts[0], c.pts[1]), uEnd = dir(c.pts.at(-2), c.pts.at(-1));
-  const op = { pts: c.pts, L, W: OVERPASS.W, H: OVERPASS.H, R: OVERPASS.R, a: { ...c.pts[0] }, u, n: { x: -u.z, z: u.x }, end: { ...c.pts.at(-1) }, uEnd, groundWidth: 18, curved: c.curved, destructible: false };
+  const op = { pts: c.pts, L, W: OVERPASS.W, H: OVERPASS.H, R: OVERPASS.R, a: { ...c.pts[0] }, u, n: { x: -u.z, z: u.x }, end: { ...c.pts.at(-1) }, uEnd, groundWidth: 18, curved: c.curved, destructible: false, ...(style ? { style } : {}) };
   {
     // Middle point (where a collapse would centre; collapse is off).
     let acc = 0;
@@ -833,7 +845,7 @@ function bands(len, R) {
   const a = 7.5 + R() * 2, b = 7.5 + R() * 2;
   return { a, b, mid: len - a - b };
 }
-function packZone(z, R, out, { district, shortcut }) {
+export function packZone(z, R, out, { district, shortcut }) {
   const W = z.x1 - z.x0, D = z.z1 - z.z0;
   if (W < 5 || D < 5) return false;
   const com = district === "commercial";
@@ -895,7 +907,7 @@ function packZone(z, R, out, { district, shortcut }) {
 // too wide. Drawn as alley paving; no street furniture in them. (A random
 // stream of its own, so the rest of the city is as it was.)
 export const MINI_PASSAGE = 1.9;
-function cutMiniPassages(spots, seed) {
+export function cutMiniPassages(spots, seed) {
   const R = mulberry32((seed ^ 0x5bd1e995) >>> 0);
   const order = spots.map((s) => ({ s, k: R() })).sort((a, b) => a.k - b.k).map((o) => o.s);
   const out = [];

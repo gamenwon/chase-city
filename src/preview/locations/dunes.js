@@ -157,7 +157,7 @@ function hillSegment(pos, col, f, sg) {
     // Road.
     {
       const [l0, l1] = road(-hw), [r0, r1] = road(hw);
-      quad(l0, l1, r1, r0, ASPHALT);
+      quad(l0, l1, r1, r0, f.road ?? ASPHALT);
     }
     for (const sg of [1, -1]) {
       const v0 = sg * hw, v1 = sg * (hw + 0.25), v2 = sg * ww;
