@@ -302,7 +302,9 @@ export function buildTerrainMesh(layout) {
   const pos = new Float32Array(n * n * 18), col = new Float32Array(n * n * 18);
   let p = 0;
   const cA = new THREE.Color(), tmp = new THREE.Color();
-  const KCOL = { 1: 0xa8794e, 2: 0xc49465, 3: 0xc79a66, 7: 0xa8683f, 8: 0x8a5a3a, 9: 0xb0623c };
+  // (Four readable kinds: dirt roads (one colour, slopes too), the
+// monster's dark rocky chutes, light sand, red sandstone cliffs.)
+  const KCOL = { 1: 0x96643c, 2: 0xc8986a, 3: 0xc79a66, 7: 0x553627, 8: 0x8a5a3a, 9: 0xb0623c };
   const facet = (a, b, c2) => {
     const ax = V[a], ay = V[a + 1], az = V[a + 2], bx = V[b], by = V[b + 1], bz = V[b + 2], cx = V[c2], cy = V[c2 + 1], cz = V[c2 + 2];
     const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
@@ -311,15 +313,17 @@ export function buildTerrainMesh(layout) {
     const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3, mz = (az + bz + cz) / 3;
     const kd = kindAt(mx, mz);
     let hex;
-    if (kd && KCOL[kd] && !steep) hex = KCOL[kd];
+    if (kd && KCOL[kd] && (!steep || kd === 7 || kd === 1)) hex = KCOL[kd];
     else if (steep) hex = ROCK_LAYERS[((Math.floor(my / 2.6) % ROCK_LAYERS.length) + ROCK_LAYERS.length) % ROCK_LAYERS.length];
-    else hex = my > 24 ? 0xc46e40 : my > 19 ? 0xd28451 : 0xdcaa72;
+    else hex = layout.plan ? (my < 9 ? 0xb8764a : 0xe8c892) : my > 24 ? 0xc46e40 : my > 19 ? 0xd28451 : 0xdcaa72;
     cA.setHex(hex);
+    // (The chutes: dark rock, broken by paler stones.)
+    if (kd === 7 && hash(Math.round(mx * 2), Math.round(mz * 2)) > 0.82) cA.setHex(0x8a6a52);
     // (Sand with patches: redder gravel, paler drifts; a facet's own
     // small shade.)
     const patch = Math.sin(mx * 0.11 + Math.sin(mz * 0.07) * 2) * Math.cos(mz * 0.09 - mx * 0.03);
-    if (!steep && !(kd && KCOL[kd])) cA.lerp(tmp.setHex(patch > 0.35 ? 0xc98a5a : patch < -0.4 ? 0xe6c08c : hex), Math.min(1, Math.abs(patch)));
-    const j = 0.94 + hash(Math.round(mx * 3), Math.round(mz * 3)) * 0.12;
+    if (!steep && !(kd && KCOL[kd])) cA.lerp(tmp.setHex(patch > 0.35 ? (layout.plan ? 0xdcb37c : 0xc98a5a) : patch < -0.4 ? 0xf0d6a4 : hex), Math.min(1, Math.abs(patch)) * (layout.plan ? 0.6 : 1));
+    const j = steep ? 0.92 + hash(Math.round(mx * 3), Math.round(mz * 3)) * 0.16 : 0.97 + hash(Math.round(mx * 3), Math.round(mz * 3)) * 0.06;
     tmp.copy(cA).multiplyScalar(j);
     for (const q of [a, b, c2]) {
       pos[p] = V[q];
@@ -351,14 +355,16 @@ export function buildTerrainMesh(layout) {
   // (a wide base, a narrower cap), no boxes.
   const extra = [];
   const mesa = (x, z, r, h, k) => {
-    const sides = 6 + (k % 3);
-    for (const [rr, y0, hh, hex] of [[r, -2, h * 0.55, 0xbf6a3d], [r * 0.8, h * 0.55 - 2, h * 0.45, 0xb05a35]]) {
-      const q = new THREE.CylinderGeometry(rr * 0.92, rr, hh, sides, 1);
+    // (Three tiers, many-sided and lumpy: buttes, not boxes.)
+    const sides = 9 + (k % 4);
+    for (const [rr, y0, hh, hex] of [[r, -2, h * 0.45, 0xbf6a3d], [r * 0.82, h * 0.45 - 2, h * 0.35, 0xb05a35], [r * 0.6, h * 0.8 - 2, h * 0.2, 0xc4743f]]) {
+      const q = new THREE.CylinderGeometry(rr * 0.88, rr, hh, sides, 1);
       const pos = q.attributes.position;
       for (let i = 0; i < pos.count; i++) {
-        const a = Math.atan2(pos.getZ(i), pos.getX(i)), w = 1 + 0.22 * Math.sin(a * 3 + k) + 0.12 * Math.sin(a * 5 + k * 2);
+        const a = Math.atan2(pos.getZ(i), pos.getX(i)), w = 1 + 0.25 * Math.sin(a * 3 + k) + 0.14 * Math.sin(a * 5 + k * 2) + 0.08 * Math.sin(a * 9 + k);
         pos.setX(i, pos.getX(i) * w);
         pos.setZ(i, pos.getZ(i) * w);
+        if (pos.getY(i) > 0) pos.setY(i, pos.getY(i) + (hash(i, k) - 0.5) * hh * 0.25);
       }
       q.rotateY(k * 0.7);
       q.translate(x, y0 + hh / 2, z);

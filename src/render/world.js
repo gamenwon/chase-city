@@ -16,6 +16,7 @@ import { junctionGeometry, sidewalkBands, crossings, inside, KERB_TOP } from "./
 import { makePath } from "../game/citygraph.js";
 import { groundHeight } from "../game/jumps.js";
 import { buildTerrain, buildTerrainMesh } from "./terrain.js";
+import { planOverlay } from "./plan.js";
 
 const C3 = (hex) => new THREE.Color(hex);
 const SMALL_WALLS = [0xe8dcc4, 0xd9a868, 0xb4553f, 0x7aa6c2, 0xc77a45, 0x9fb07a];
@@ -304,6 +305,8 @@ export class GeneratedWorld {
     m.receiveShadow = true;
     this.group.add(m);
     this.ground = m;
+    // (DESERT MINE: the developer planning overlay, `?plan` only.)
+    if (L.plan && typeof location !== "undefined" && new URLSearchParams(location.search).has("plan")) this.group.add(planOverlay(L));
     const props = [];
     for (const e of L.exits) {
       const a = e.anchor, dx = e.dx, dz = e.dz, y = groundHeight(L.mounds || [], a.x + dx * 19, a.z + dz * 19);
