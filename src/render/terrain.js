@@ -302,7 +302,7 @@ export function buildTerrainMesh(layout) {
   const pos = new Float32Array(n * n * 18), col = new Float32Array(n * n * 18);
   let p = 0;
   const cA = new THREE.Color(), tmp = new THREE.Color();
-  const KCOL = { 1: 0xa8794e, 2: 0xc49465, 3: 0xc79a66, 7: 0x8e4a2c, 8: 0x6e4630 };
+  const KCOL = { 1: 0xa8794e, 2: 0xc49465, 3: 0xc79a66, 7: 0xa8683f, 8: 0x8a5a3a, 9: 0xb0623c };
   const facet = (a, b, c2) => {
     const ax = V[a], ay = V[a + 1], az = V[a + 2], bx = V[b], by = V[b + 1], bz = V[b + 2], cx = V[c2], cy = V[c2 + 1], cz = V[c2 + 2];
     const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
