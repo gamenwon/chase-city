@@ -26,6 +26,7 @@ import { makeHeavyPolice } from "./police.js";
 import { resetCoins, updateCoins, awardCoins } from "./coins.js";
 import { resetRepairs, updateRepairs } from "./repairs.js";
 import { updateDestroyer, resetDestroyer } from "./destroyer.js";
+import { resetMine, mineDrive, roughGround } from "./mine.js";
 import { createOverpasses, pillarSolids, constrainLevels, hitPillar, updateOverpasses, updateFalling, sameLevel } from "./overpass.js";
 import { createBuildingCells, cellSolids, hitWall } from "./buildings.js";
 import { updateRoadblock } from "./roadblock.js";
@@ -204,6 +205,7 @@ export class Simulation {
     // Gold coins for this run (coins.js).
     resetCoins(this);
     resetRepairs(this);
+    resetMine(this);
     const exit = chooseExit(this.staticSolids, this.random, this.lastExitId, this.layout.exits || undefined);
     this.lastExitId = exit.id;
     // (bound: how far out the car may go on this map; downtown 106.)
@@ -408,6 +410,9 @@ export class Simulation {
   // (only the carriageway part stops it), the monster truck goes over it
   // (a hop). Police and traffic are always stopped.
   passesBarricade(body, b, act = true) {
+    // (DESERT MINE: a cliff or retaining wall stops what is below its top;
+    // a car up on the terrace above drives over the edge and drops.)
+    if (b.yMax != null && (body.y || 0) >= b.yMax - 0.35) return true;
     // (MINI_GAP: how much of the carriageway next to the kerb is open to
     // the mini, render/road-events.js draws cones there.)
     // (The DESTROYER, a heavy ram truck, ploughs through barricades and
@@ -763,6 +768,8 @@ export class Simulation {
     const p = this.player;
     // (Fell in the water: sinking, then back on the road; water.js.)
     if (playerSinking(this, dt)) return;
+    // (DESERT MINE: carried through an adit; mine.js.)
+    if (mineDrive(this, dt)) return;
     // (Control mode: A the left/right buttons as always; C a joystick
     // direction turned into the same steering amount, controls.js.)
     const ctl = controlMode(this.controlMode);
@@ -828,11 +835,15 @@ export class Simulation {
     const hitWall = this.move(p, dt, car.radius || CONFIG.radius);
     // Dirt ramps (jumps.js): up the slope, over the crest, through the air.
     updateJump(this, p, dt, car.mass || 1);
-    this.watchWedge(p, hitWall || !!post, steering);
+    roughGround(this, p, dt);
+    // (A slope too steep for this car (DESERT MINE's rocky ramps, a hill
+    // street's side) counts as a wall for getting unstuck.)
+    const slopeHit = p.hillBlocked === this.elapsed;
+    this.watchWedge(p, hitWall || !!post || slopeHit, steering);
     // Pressed against walls or posts for over a second without getting
     // anywhere (a pocket the sideways slide only shuttles about in): turn
     // round towards the most open way out and commit to it.
-    if ((hitWall || post) && !p.postEscape && !steering) {
+    if ((hitWall || post || slopeHit) && !p.postEscape && !steering) {
       const a = p.wallStuck;
       if (!a || Math.hypot(p.x - a.x, p.z - a.z) > 2.5)
         p.wallStuck = { x: p.x, z: p.z, at: this.elapsed };
@@ -1255,7 +1266,7 @@ export class Simulation {
     // DESTROYER: hunts, charges, rams; fights the player's car (destroyer.js).
     updateDestroyer(this, dt);
     for (const c of [p, ...this.police.filter((c) => c.state === "active")]) {
-      if (c === p && p.recover) continue; // gliding out along a clear line
+      if (c === p && (p.recover || p.tunnel)) continue; // gliding out along a clear line / under the ground
       const before = { x: c.x, z: c.z };
       const hit = this.constrain(
         c,
@@ -1277,7 +1288,7 @@ export class Simulation {
     // V2.1: never left inside a building. If all the pushing this step
     // still leaves the car overlapping one, it goes back to its last legal
     // spot (normally the previous frame).
-    if (!p.recover && !p.level) {
+    if (!p.recover && !p.level && !p.tunnel) {
       // (A barricade the car may pass (the mini by the cones, the monster
       // truck over it) does not count.)
       const inside = this.nearSolids(p.x, p.z, CONFIG.radius + 4).some((b) => !this.passesBarricade(p, b, false) && resolveBuilding({ x: p.x, z: p.z }, b, (this.vehicle?.stats.radius || CONFIG.radius) - 0.08));

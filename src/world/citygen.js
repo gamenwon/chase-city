@@ -365,11 +365,18 @@ export function makeOverpass(nodes, edges, c, style = null) {
   return op;
 }
 // Height of the elevated road `s` metres along it (eased ramps).
+// (DESERT MINE's trestles stand on terraces: base0 at the start, base1 at
+// the end, the deck rising evenly between; other maps: 0.)
+export function overpassBase(op, s) {
+  const b0 = op.base0 || 0, b1 = op.base1 ?? b0;
+  return b0 + (b1 - b0) * Math.max(0, Math.min(1, s / op.L));
+}
 export function overpassHeight(op, s) {
-  if (s <= 0 || s >= op.L) return 0;
-  if (s < op.R) return op.H * ease(s / op.R);
-  if (s > op.L - op.R) return op.H * ease((op.L - s) / op.R);
-  return op.H;
+  const b = overpassBase(op, s);
+  if (s <= 0 || s >= op.L) return b;
+  if (s < op.R) return b + op.H * ease(s / op.R);
+  if (s > op.L - op.R) return b + op.H * ease((op.L - s) / op.R);
+  return b + op.H;
 }
 // The part of each ramp a ground car cannot drive under (from 0.7 m up to
 // 3.6 m), as axis-aligned boxes (ramps rise along an avenue). Only the

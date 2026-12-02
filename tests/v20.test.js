@@ -248,7 +248,9 @@ test("maps: downtown is built and playable; other maps are registered but not bu
     mapLayout("downtown").buildings.length,
     createLayout().buildings.length,
   );
-  for (const id of ["mountain", "suburb"]) {
+  // (MAP 03 is DESERT MINE now, built; MAP 04 is still announced only.)
+  assert.equal(MAPS.mine.ready, true);
+  for (const id of ["suburb"]) {
     assert.equal(MAPS[id].ready, false);
     assert.throws(() => getMap(id));
   }

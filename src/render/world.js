@@ -14,6 +14,8 @@ import { K, buildingGroup, historicGroup, coloredGeometry } from "./kit.js";
 import { KIND } from "../world/citygen.js";
 import { junctionGeometry, sidewalkBands, crossings, inside, KERB_TOP } from "./sidewalks.js";
 import { makePath } from "../game/citygraph.js";
+import { groundHeight } from "../game/jumps.js";
+import { buildTerrain, buildTerrainMesh } from "./terrain.js";
 
 const C3 = (hex) => new THREE.Color(hex);
 const SMALL_WALLS = [0xe8dcc4, 0xd9a868, 0xb4553f, 0x7aa6c2, 0xc77a45, 0x9fb07a];
@@ -115,7 +117,7 @@ export class GeneratedWorld {
       for (const e of layout.exits) {
         // (Shared gate model with its NO ENTRY sign: render/gate-boom.js.)
         const { group: g, pivot } = buildGateBoom();
-        g.position.set(e.anchor.x + e.dx * 17.2, 0, e.anchor.z + e.dz * 17.2);
+        g.position.set(e.anchor.x + e.dx * 17.2, layout.terrain ? groundHeight(layout.mounds || [], e.anchor.x + e.dx * 17.2, e.anchor.z + e.dz * 17.2) : 0, e.anchor.z + e.dz * 17.2);
         g.rotation.y = Math.atan2(e.dx, e.dz);
         this.group.add(g);
         this.booms.push({ e, pivot, a: 0 });
@@ -139,6 +141,8 @@ export class GeneratedWorld {
     return m;
   }
   buildGround(L, theme) {
+    // (DESERT MINE: its own height-field ground, render/terrain.js.)
+    if (L.terrain) return this.buildTerrainGround(L);
     const flat = [], raised = [], props = [];
     // Grass outside, pavement under the whole city.
     // Grass only round the city (not under it: no hidden overdraw).
@@ -290,6 +294,27 @@ export class GeneratedWorld {
     this.ground = this.addMerged(flat);
     this.pavement = this.addMerged(raised);
     this.props = this.addMerged(props, { shadow: true });
+  }
+  // DESERT MINE: the height field, the rim, the street lines, the adits
+  // and boulders (terrain.js); gate posts and booths at the exits, up on
+  // the rim; no sidewalks or kerbs (dirt streets).
+  buildTerrainGround(L) {
+    const { field, extra } = L.terrain.mesh ? buildTerrainMesh(L) : buildTerrain(L);
+    const m = new THREE.Mesh(field, this.material);
+    m.receiveShadow = true;
+    this.group.add(m);
+    this.ground = m;
+    const props = [];
+    for (const e of L.exits) {
+      const a = e.anchor, dx = e.dx, dz = e.dz, y = groundHeight(L.mounds || [], a.x + dx * 19, a.z + dz * 19);
+      for (const s of [-1, 1]) cbox(props, a.x + dx * 19 + dz * s * 6.4, y + 1.6, a.z + dz * 19 + dx * s * 6.4, 0.6, 3.2, 0.6, 0x6b4a2e);
+      cbox(props, a.x + dx * 15.5 + dz * 8.6, y + 1.3, a.z + dz * 15.5 + dx * 8.6, 2.2, 2.6, 2.2, 0xb7895c);
+      cbox(props, a.x + dx * 15.5 + dz * 8.6, y + 2.75, a.z + dz * 15.5 + dx * 8.6, 2.6, 0.3, 2.6, 0x7a2f22);
+    }
+    this.pavement = this.addMerged(extra);
+    this.props = this.addMerged(props, { shadow: true });
+    this.junctions = { corners: [], trims: new Map(), lens: new Map() };
+    this.crossings = [];
   }
   // Raised sidewalk bands and corner arc bands: a top face and a kerb face
   // (and the back face where it stands above a low lot).

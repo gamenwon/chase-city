@@ -12,9 +12,24 @@
 // from either side), soft side edges. The hill road's hills are smooth.
 // maxClimb: the steepest rise a car drives up (height per metre moved);
 // steeper (a hill street's side, its retaining wall) stops it like a wall.
-export const JUMP = Object.freeze({ gravity: 21, maxVy: 8.5, side: 1.4, land: 0.05, maxClimb: 1.0, climbStep: 0.12 });
+export const JUMP = Object.freeze({ gravity: 21, maxVy: 8.5, side: 1.4, land: 0.05, maxClimb: 1.0, climbStep: 0.12, climb: 0.36 });
 
+// (DESERT MINE: the whole ground as one height map, 1 m cells, bilinear.)
+export function fieldHeight(m, x, z) {
+  const g = m.grid, n = m.n, fx = x + m.half - 0.5, fz = z + m.half - 0.5;
+  const c = Math.max(0, Math.min(n - 2, Math.floor(fx))), r = Math.max(0, Math.min(n - 2, Math.floor(fz)));
+  const u = Math.max(0, Math.min(1, fx - c)), v = Math.max(0, Math.min(1, fz - r));
+  const i = r * n + c;
+  return (g[i] * (1 - u) + g[i + 1] * u) * (1 - v) + (g[i + n] * (1 - u) + g[i + n + 1] * u) * v;
+}
+const fields = new WeakMap();
+export function fieldOf(mounds) {
+  let f = fields.get(mounds);
+  if (f === undefined) fields.set(mounds, (f = mounds.find((m) => m.field) || null));
+  return f;
+}
 export function mountHeight(m, x, z) {
+  if (m.field) return fieldHeight(m, x, z);
   const dx = x - m.x, dz = z - m.z;
   const a = Math.abs(dx * m.ux + dz * m.uz), b = Math.abs(-dx * m.uz + dz * m.ux);
   if (a >= m.len || b >= m.w + JUMP.side) return 0;
@@ -29,7 +44,9 @@ export function mountHeight(m, x, z) {
   if (m.deck) along = m.h;
   else if (m.ramp) {
     const t = Math.max(0, Math.min(1, ((dx * m.ux + dz * m.uz) / m.len + 1) / 2));
-    along = m.h * t * t * (3 - 2 * t);
+    // (DESERT MINE: a ramp between two terrace heights, from -> h.)
+    const f = m.from || 0;
+    along = f + (m.h - f) * (m.linear ? t : t * t * (3 - 2 * t));
   } else along = m.crest ? m.h * Math.pow(1 - a / m.len, m.pow ?? 1.7) : m.smooth ? m.h * (0.5 + 0.5 * Math.cos((Math.PI * a) / m.len)) : m.h * (1 - a / m.len);
   return b <= m.w ? along : along * (1 - (b - m.w) / JUMP.side);
 }
@@ -41,9 +58,33 @@ function onSide(mounds, x, z) {
   return Math.abs(-dx * m.uz + dz * m.ux) > m.w;
 }
 // The mound under a point (the highest), for its take-off speed.
+// (DESERT MINE: `over` mounds (roads, junctions, steep ramps) are the
+// ground wherever they are, whatever terrace lies under them.)
+const overs = new WeakMap();
+function hasOvers(mounds) {
+  let v = overs.get(mounds);
+  if (v === undefined) overs.set(mounds, (v = mounds.some((m) => m.over)));
+  return v;
+}
+function overAt(mounds, x, z) {
+  let best = null, h = -1;
+  for (const m of mounds) {
+    if (!m.over || Math.abs(x - m.x) > m.len + m.w + 2 || Math.abs(z - m.z) > m.len + m.w + 2) continue;
+    const dx = x - m.x, dz = z - m.z;
+    if (Math.abs(dx * m.ux + dz * m.uz) >= m.len || Math.abs(-dx * m.uz + dz * m.ux) > m.w) continue;
+    const y = mountHeight(m, x, z);
+    if (y > h) (h = y), (best = m);
+  }
+  return best ? { m: best, h } : null;
+}
 export function moundAt(mounds, x, z) {
+  if (hasOvers(mounds)) {
+    const o = overAt(mounds, x, z);
+    if (o) return o.h > 0 ? o.m : null;
+  }
   let best = null, h = 0;
   for (const m of mounds) {
+    if (m.over) continue;
     if (Math.abs(x - m.x) > m.len + m.w + 2 || Math.abs(z - m.z) > m.len + m.w + 2) continue;
     const y = mountHeight(m, x, z);
     if (y > h) (h = y), (best = m);
@@ -51,8 +92,13 @@ export function moundAt(mounds, x, z) {
   return best;
 }
 export function groundHeight(mounds, x, z) {
+  if (hasOvers(mounds)) {
+    const o = overAt(mounds, x, z);
+    if (o) return Math.max(0, o.h);
+  }
   let h = 0;
   for (const m of mounds) {
+    if (m.over) continue;
     if (Math.abs(x - m.x) > m.len + m.w + 2 || Math.abs(z - m.z) > m.len + m.w + 2) continue;
     h = Math.max(h, mountHeight(m, x, z));
   }
@@ -64,6 +110,34 @@ export function updateJump(sim, body, dt, mass = 1) {
   const mounds = sim.layout?.mounds;
   if (!mounds?.length || body.level === 1 || body.falling) return;
   const h = groundHeight(mounds, body.x, body.z);
+  // (DESERT MINE: the height map's slopes. Steeper ahead than the car can
+  // climb (a cliff, a rocky shortcut too steep for it): it is stopped and
+  // pushed back, as by a wall; the monster truck's big tyres climb more.)
+  const fm = !body.air && !body.recover && fieldOf(mounds);
+  if (fm) {
+    const v = Math.hypot(body.vx || 0, body.vz || 0);
+    if (v > 0.3) {
+      const ux = body.vx / v, uz = body.vz / v, ahead = fieldHeight(fm, body.x + ux * 0.7, body.z + uz * 0.7);
+      const g = (ahead - h) / 0.7, y0 = body.y || 0;
+      if (g > climbOf(sim, body) + 0.02 && ahead - y0 > 0.15) {
+        body.x -= (body.vx || 0) * dt * 1.2;
+        body.z -= (body.vz || 0) * dt * 1.2;
+        body.vx = -(body.vx || 0) * 0.3;
+        body.vz = -(body.vz || 0) * 0.3;
+        if (body.speed != null) body.speed *= 0.3;
+        body.hillBlocked = sim.elapsed;
+        if (g < 1.2) {
+          if (body === sim.player) sim.stats.steepFails = (sim.stats.steepFails || 0) + 1;
+        } else if (body === sim.player) sim.stats.cliffStops = (sim.stats.cliffStops || 0) + 1;
+        if (body === sim.player && !(body.hillThudAt > sim.elapsed - 0.4)) {
+          body.hillThudAt = sim.elapsed;
+          sim.city?.events.push({ id: ++sim.city.eventId, type: "impact", x: body.x, z: body.z, strength: 6, sound: "thud" });
+        }
+        return;
+      }
+      if (g > 0.34 && body === sim.player) sim.stats.steepClimbs = (sim.stats.steepClimbs || 0) + dt;
+    }
+  }
   if (!body.air && h <= 0 && !body.onMound) return; // nowhere near a ramp
   if (!body.air) {
     const y0 = body.y || 0;
@@ -84,6 +158,28 @@ export function updateJump(sim, body, dt, mass = 1) {
         sim.city?.events.push({ id: ++sim.city.eventId, type: "impact", x: body.x, z: body.z, strength: 8, sound: "thud" });
       }
       return;
+    }
+    // (DESERT MINE: a steep rocky ramp. A car whose `climb` is less than
+    // its slope cannot drive up it: it slides back. The monster truck's
+    // big tyres take it; going down, anyone can.)
+    if (rise > 0.01 && hasOvers(mounds) && !body.recover) {
+      const m = moundAt(mounds, body.x, body.z);
+      if (m?.steep && climbOf(sim, body) < m.slope) {
+        body.x -= (body.vx || 0) * dt * 1.5;
+        body.z -= (body.vz || 0) * dt * 1.5;
+        body.vx = -(body.vx || 0) * 0.3;
+        body.vz = -(body.vz || 0) * 0.3;
+        if (body.speed != null) body.speed *= 0.25;
+        body.y = groundHeight(mounds, body.x, body.z);
+        body.hillBlocked = sim.elapsed;
+        if (body === sim.player) sim.stats.steepFails = (sim.stats.steepFails || 0) + 1;
+        if (body === sim.player && !(body.hillThudAt > sim.elapsed - 0.4)) {
+          body.hillThudAt = sim.elapsed;
+          sim.city?.events.push({ id: ++sim.city.eventId, type: "impact", x: body.x, z: body.z, strength: 6, sound: "thud" });
+        }
+        return;
+      }
+      if (m?.steep && body === sim.player) sim.stats.steepClimbs = (sim.stats.steepClimbs || 0) + dt;
     }
     // Off the edge of a ship's deck or gangway (cliff mounds): the ground
     // falls away under it, it drops (PORT CITY; other mounds as before).
@@ -135,6 +231,13 @@ export function updateJump(sim, body, dt, mass = 1) {
     if (body === sim.player && hit > 9) body.speed = (body.speed || 0) * 0.92;
     sim.city?.events.push({ id: ++sim.city.eventId, type: "jump", action: "land", x: body.x, z: body.z, strength: Math.min(15, 6 + hit), sound: "thud", dist });
   }
+}
+// How steep a slope a body drives up (DESERT MINE's rocky ramps): the
+// player's car by its stats (the monster truck's big tyres), the boss
+// truck a little more than a police car.
+export function climbOf(sim, body) {
+  if (body === sim.player) return sim.vehicle?.stats?.climb ?? JUMP.climb;
+  return body.isDestroyer ? 0.45 : JUMP.climb;
 }
 // A car's nose-up angle for drawing (positive: nose up).
 export function jumpPitch(body) {

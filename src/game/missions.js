@@ -30,6 +30,11 @@ const SURVIVAL_SECONDS = 60;
 export const COIN_RUSH = Object.freeze({ groups: 8, perGroup: 4, step: 3 });
 export const CARGO = Object.freeze({ count: 6, capacity: 1, time: 240, pickRadius: 4.2, dropRadius: 6 });
 const TRAINING_SURVIVAL = 40;
+// DESERT MINE: MINE ESCAPE. The mine is sealed for the first `lockdown`
+// seconds (the police barricades up, the gates shut), then the target gate
+// opens; through it before the clock runs out. (First settings, to be
+// tuned in play: a clean drive from the pit to a gate is 11-20 s.)
+export const MINE_ESCAPE = Object.freeze({ time: 120, lockdown: 45 });
 
 export const MISSIONS = Object.freeze({
   // CITY CHAOS (chaos.js): every activity at once in one city, no clock,
@@ -142,6 +147,43 @@ export const MISSIONS = Object.freeze({
       return best ? { x: best.x, z: best.z, name: "코인" } : null;
     },
     hud: (sim) => `코인 ${sim.mission.progress} / ${sim.coins.filter((c) => c.rush).length} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
+  }),
+
+  // DESERT MINE: MINE ESCAPE. From the pit floor up to the rim and out
+  // through the open gate before the clock runs out; several ways up (the
+  // street ramps, the monster truck's rocky ramps, the mini's cracks and
+  // adits), the trestles, police, barricades and the boss truck.
+  mineEscape: Object.freeze({
+    id: "mineEscape",
+    type: "chase",
+    mapMission: true,
+    title: "광산 탈출",
+    objective: "광산 바닥에서 출발합니다. 45초 봉쇄 동안 경찰을 따돌린 뒤, 제한 시간 안에 위쪽 가장자리의 탈출 게이트를 통과하세요. 바리케이드와 보스 트럭이 막아섭니다.",
+    mapId: "mine",
+    durationClass: "challenge",
+    timeLimit: MINE_ESCAPE.time,
+    target: 1,
+    reward: Object.freeze({ type: "credits", amount: 900 }),
+    rules: Object.freeze({ police: true, boss: true }),
+    failOn: Object.freeze(["arrested", "destroyed", "timeout"]),
+    continueOn: Object.freeze(["arrested", "destroyed", "timeout"]),
+    progressLabel: "탈출",
+    unit: "",
+    progress: (sim) => (sim.escape?.phase === "escaped" ? 1 : 0),
+    update(sim) {
+      const e = sim.escape.exit, p = sim.player;
+      void p;
+      if (sim.escape.phase === "locked" && sim.elapsed + 1e-7 >= MINE_ESCAPE.lockdown) {
+        sim.openEscape();
+        sim.mission.status = "escape";
+      }
+      if (sim.escape.phase === "open" && crossedExit(sim.previousPlayer, sim.player, e)) {
+        sim.escape.phase = "escaped";
+        completeMission(sim);
+      }
+    },
+    guide: (sim) => ({ x: sim.escape.exit.anchor.x + sim.escape.exit.dx * 16, z: sim.escape.exit.anchor.z + sim.escape.exit.dz * 16, name: sim.escape.exit.name, only: true }),
+    hud: (sim) => `${sim.escape.phase === "open" ? `${sim.escape.exit.name} 열림 · 탈출` : `봉쇄 해제까지 ${Math.max(0, Math.ceil(MINE_ESCAPE.lockdown - sim.elapsed))}초`} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
   }),
 
   // PORT CITY: CARGO RUN. Crates wait on ship 1's deck (moored off the

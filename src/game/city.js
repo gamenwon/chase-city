@@ -30,6 +30,8 @@ export const PROPS = {
   // Fire hydrant: knocked loose by any real hit (it never stops the car);
   // a water jet then shoots up from the broken pipe until restart.
   hydrant: { r: 0.3, breakAt: 4, solid: false },
+  // (DESERT MINE: a saguaro; any real hit knocks it over.)
+  cactus: { r: 0.4, breakAt: 6, solid: true },
 };
 
 // Per-device budget. Phones (the main platform) get fewer actors; the frame
@@ -75,7 +77,7 @@ export function cityProps(layout) {
     // road's pavement, trees in the parks (big, solid).
     const mk = (kind, x, z, angle) => ({ id: id++, kind, x, z, angle, state: "stand", fall: 0, fallDir: 0, wobble: 0, y: 0, vx: 0, vz: 0, vy: 0, spin: 0, solidId: null, dirty: true });
     for (const q of layout.streetProps || []) props.push(mk(q.kind, q.x, q.z, q.angle));
-    for (const t of layout.trees || []) props.push(mk("bigTree", t.x, t.z, 0));
+    for (const t of layout.trees || []) props.push(mk(t.cactus ? "cactus" : "bigTree", t.x, t.z, 0));
     return props;
   }
   const add = (kind, x, z, angle) =>

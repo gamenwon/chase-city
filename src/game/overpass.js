@@ -30,7 +30,7 @@
 // street below and drives on: never trapped.
 import { hurtDestroyerEnv } from "./destroyer.js";
 import { hurt } from "./durability.js";
-import { overpassHeight } from "../world/citygen.js";
+import { overpassHeight, overpassBase } from "../world/citygen.js";
 import { makePath, project, pointAt } from "./citygraph.js";
 import { awardCoins } from "./coins.js";
 
@@ -45,7 +45,7 @@ export function createOverpasses(layout) {
   return (layout.overpasses || []).map((op, id) => {
     // Where the ramp embankment ends (the deck beyond rests on pillars).
     let solidTo = op.R;
-    for (let s = 0; s < op.R; s += 0.25) if (overpassHeight(op, s) >= 3.6) { solidTo = s; break; }
+    for (let s = 0; s < op.R; s += 0.25) if (overpassHeight(op, s) - overpassBase(op, s) >= 3.6) { solidTo = s; break; }
     const pillars = op.pillars.map((q, k) => ({ ...q, id: k, op: id, kind: "pillar", health: PILLAR.health, alive: true })).sort((a, b) => a.s - b.s);
     pillars.forEach((q, k) => {
       q.weak = pillars.length <= 3 || k % 2 === 0;
@@ -96,7 +96,8 @@ export function constrainLevels(sim, body, radius) {
       if (s < -0.3 || s > op.L + 0.3) {
         body.level = 0;
         body.op = null;
-        body.y = 0;
+        // (Back on the ground at the foot: its height, 0 but on a terrace.)
+        body.y = overpassHeight(op, Math.max(0, Math.min(op.L, s)));
         return false;
       }
       if (overpassGapAt(op, s)) {

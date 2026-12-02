@@ -81,6 +81,13 @@ const PROP_PARTS = {
     { geo: "ico", size: [1.15, 1.4, 1.15], at: [0, 2.3, 0], color: 0x3da04a },
     { geo: "ico", size: [0.7, 0.8, 0.7], at: [0, 3.35, 0], color: 0x5cb23a },
   ],
+  cactus: [
+    { geo: "box", size: [0.5, 3.0, 0.5], at: [0, 1.5, 0], color: 0x3f8a3a },
+    { geo: "box", size: [0.36, 1.2, 0.36], at: [0.55, 1.9, 0], color: 0x4a9a42 },
+    { geo: "box", size: [0.5, 0.3, 0.3], at: [0.32, 1.4, 0], color: 0x3f8a3a },
+    { geo: "box", size: [0.34, 1.0, 0.34], at: [-0.5, 2.2, 0], color: 0x4a9a42 },
+    { geo: "box", size: [0.45, 0.28, 0.28], at: [-0.3, 1.8, 0], color: 0x3f8a3a },
+  ],
   bigTree: [
     { geo: "box", size: [0.55, 2.2, 0.55], at: [0, 1.1, 0], color: 0x6b3f22 },
     { geo: "ico", size: [1.8, 2.25, 1.8], at: [0, 3.2, 0], color: 0x2e8b3e },

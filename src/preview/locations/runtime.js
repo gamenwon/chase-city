@@ -228,7 +228,8 @@ export class LocationsRuntime {
     this.big = new BigProps(scene, layout, this, this.storefronts);
     this.buildingCollapse = new BuildingCollapse(scene, layout, this);
     // (Maps with water and ship decks: the real ground under a point.)
-    if (layout.water?.length) {
+    // (DESERT MINE: the terraces and streets are the ground.)
+    if (layout.water?.length || layout.terrain) {
       this.floorAt = (x, z) => {
         const h = groundHeight(layout.mounds || [], x, z);
         if (h > 0.05) return h + 0.05;

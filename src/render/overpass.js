@@ -7,7 +7,7 @@
 // pieces cut at the pillars, pillars cracking and crumbling, a span
 // falling when the pillar under it gives way.
 import * as THREE from "three";
-import { overpassHeight, OVERPASS } from "../world/citygen.js";
+import { overpassHeight, overpassBase, OVERPASS } from "../world/citygen.js";
 import { makePath, pointAt } from "../game/citygraph.js";
 import { overpassLocal } from "../game/overpass.js";
 
@@ -21,6 +21,10 @@ const ASPHALT = 0x37363b;
 // row of arches hanging under each side between the piers (drawn only:
 // the clearance under it is the elevated road's own).
 const STONE = Object.freeze({ road: 0x6f6459, side: 0xc2a47e, parapet: 0xd9c6a0, under: 0x9a8466, column: 0xb59a74, cap: 0xc9b28a, foot: 0x8a7558, arch: 6, archDepth: 1.2 });
+
+// DESERT MINE's trestles (op.style "wood"): a plank deck, timber sides and
+// rails, timber bents (two posts, ties and X braces) for pillars.
+const WOOD = Object.freeze({ road: 0x8a6a48, side: 0x6b4a2e, parapet: 0x8a5a35, under: 0x4a3426, column: 0x5a3a22, cap: 0x6b4a2e, foot: 0x8a7e6e, seam: 0x5a3e28 });
 
 // Flat-coloured triangles into position/colour arrays.
 function quad(pos, col, a, b, c, d, hex) {
@@ -65,7 +69,7 @@ export class OverpassRenderer {
   build(op) {
     const path = makePath(op.pts || [op.a, { x: op.a.x + op.u.x * op.L, z: op.a.z + op.u.z * op.L }]);
     const W = op.W, T = 0.7;
-    const solidTo = (() => { for (let s = 0; s < op.R; s += 0.25) if (overpassHeight(op, s) >= OVERPASS.clear) return s; return op.R; })();
+    const solidTo = (() => { for (let s = 0; s < op.R; s += 0.25) if (overpassHeight(op, s) - overpassBase(op, s) >= OVERPASS.clear) return s; return op.R; })();
     // Pieces (destruction pass): the deck is cut at every pillar and where
     // each embankment ends, so the span a broken pillar carried can fall
     // on its own (pillar to pillar, as game/overpass.js collapses it).
@@ -80,8 +84,9 @@ export class OverpassRenderer {
       const loc = pointAt(path, q.s);
       const h = overpassHeight(op, q.s) - T;
       const ang = Math.atan2(loc.ux, loc.uz);
-      const box = (cx, cy, cz, w, hh, d, hex) => {
+      const box = (cx, cy, cz, w, hh, d, hex, rz = 0) => {
         const g = new THREE.BoxGeometry(w, hh, d);
+        if (rz) g.rotateZ(rz);
         g.rotateY(ang);
         g.translate(cx, cy, cz);
         const k = new THREE.Color(hex), arr = g.toNonIndexed();
@@ -93,11 +98,24 @@ export class OverpassRenderer {
         g.dispose();
         arr.dispose();
       };
-      const st = op.style === "stone";
+      const st = op.style === "stone", wd = op.style === "wood";
+      if (wd) {
+        // A timber bent across the road: two posts, ties, X braces.
+        const half = (W - 1.6) / 2;
+        const lx = (v) => Math.cos(ang) * v, lz = (v) => -Math.sin(ang) * v;
+        for (const sd of [-1, 1]) box(lx(sd * half), h / 2, lz(sd * half), 0.55, h, 0.55, WOOD.column);
+        for (const y of [h * 0.35, h * 0.7]) box(0, y, 0, W - 1.4, 0.3, 0.3, WOOD.cap);
+        const diag = Math.hypot(2 * half, h * 0.62), tilt = Math.atan2(h * 0.62, 2 * half);
+        for (const sd of [-1, 1]) box(0, h * 0.5, 0, diag, 0.22, 0.22, WOOD.side, sd * tilt);
+        box(0, h - 0.35, 0, W - 0.8, 0.7, 1.0, WOOD.cap);
+        for (const sd of [-1, 1]) box(lx(sd * half), 0.25, lz(sd * half), 1.1, 0.5, 1.1, WOOD.foot);
+        if (q.weak) for (const sd of [-1, 1]) for (let i = 0; i < 2; i++) box(lx(sd * half), 0.8 + i * 0.5, lz(sd * half), 0.6, 0.12, 0.6, i % 2 ? 0x232227 : 0xd62f2a);
+      } else {
       box(0, h / 2, 0, q.w + (st ? 0.4 : 0), h, q.d + (st ? 0.4 : 0), st ? STONE.column : 0xbab5ac);
       box(0, h - 0.35, 0, W - 1.2, 0.7, 1.6, st ? STONE.cap : 0xa8a299);
       box(0, 0.25, 0, q.w + 0.5 + (st ? 0.4 : 0), 0.5, q.d + 0.5 + (st ? 0.4 : 0), st ? STONE.foot : 0x8d877f);
       if (q.weak) for (let i = 0; i < 4; i++) box(0, 0.75 + i * 0.36, 0, q.w + 0.04, 0.18, q.d + 0.04, i % 2 ? 0x232227 : 0xf5c01a);
+      }
       const m = new THREE.Mesh(geometry(pp, pc), this.pillarMat);
       m.position.set(q.x, 0, q.z);
       m.castShadow = m.receiveShadow = true;
@@ -125,10 +143,10 @@ export class OverpassRenderer {
   // drop and tilt as a whole).
   piece(op, path, s0, s1, solidTo) {
     const W = op.W, T = 0.7;
-    const st = op.style === "stone";
-    const ROAD = st ? STONE.road : this.road, SIDEC = st ? STONE.side : SIDE, PAR = st ? STONE.parapet : PARAPET, UND = st ? STONE.under : UNDER;
+    const st = op.style === "stone", wd = op.style === "wood";
+    const ROAD = st ? STONE.road : wd ? WOOD.road : this.road, SIDEC = st ? STONE.side : wd ? WOOD.side : SIDE, PAR = st ? STONE.parapet : wd ? WOOD.parapet : PARAPET, UND = st ? STONE.under : wd ? WOOD.under : UNDER;
     const ss = new Set([s0, s1]);
-    const step = st ? 1 : 2;
+    const step = st || wd ? 1 : 2;
     for (let s = Math.ceil(s0 / step) * step; s < s1; s += step) ss.add(s);
     for (const c of path.cum) if (c > s0 && c < s1) ss.add(c);
     const S = [...ss].sort((a, b) => a - b);
@@ -136,7 +154,9 @@ export class OverpassRenderer {
       const q = pointAt(path, Math.min(s, path.len - 1e-6));
       const h = overpassHeight(op, s);
       const solid = s <= solidTo + 1e-6 || s >= path.len - solidTo - 1e-6;
-      return { s, x: q.x, z: q.z, nx: -q.uz, nz: q.ux, top: h + 0.02, bot: solid ? 0.02 : Math.max(0.02, h - T) };
+      // (A trestle on a terrace: its embankment down to the terrace.)
+      const base = overpassBase(op, s);
+      return { s, x: q.x, z: q.z, nx: -q.uz, nz: q.ux, top: h + 0.02, bot: solid ? base + 0.02 - (op.base0 != null ? 1.5 : 0) : Math.max(0.02, h - T) };
     });
     const mid = pointAt(path, (s0 + s1) / 2), my = overpassHeight(op, (s0 + s1) / 2);
     const c = { x: mid.x, y: my, z: mid.z };
@@ -161,8 +181,10 @@ export class OverpassRenderer {
         for (const d of [-0.15, 0.15]) quad(pos, col, pt(a, o + d, a.top), pt(b, o + d, b.top), pt(b, o + d, b.top + 0.9), pt(a, o + d, a.top + 0.9), PAR);
         quad(pos, col, pt(a, o - 0.15, a.top + 0.9), pt(b, o - 0.15, b.top + 0.9), pt(b, o + 0.15, b.top + 0.9), pt(a, o + 0.15, a.top + 0.9), PAR);
       }
+      // (Wood: a plank seam across the deck every metre.)
+      if (wd) quad(pos, col, pt(a, -W / 2 + 0.3, a.top + 0.012), pt(a, W / 2 - 0.3, a.top + 0.012), pt({ ...a, x: a.x + (b.x - a.x) * 0.06, z: a.z + (b.z - a.z) * 0.06 }, W / 2 - 0.3, a.top + 0.012), pt({ ...a, x: a.x + (b.x - a.x) * 0.06, z: a.z + (b.z - a.z) * 0.06 }, -W / 2 + 0.3, a.top + 0.012), WOOD.seam);
       // Dashed centre line, as on the streets (2 m dash every 4 m, 0.12 m).
-      if (!st && Math.floor((a.s + 1e-6) / 2) % 2 === 0) quad(pos, col, pt(a, -0.06, a.top + 0.015), pt(b, -0.06, b.top + 0.015), pt(b, 0.06, b.top + 0.015), pt(a, 0.06, a.top + 0.015), LINE);
+      if (!st && !wd && Math.floor((a.s + 1e-6) / 2) % 2 === 0) quad(pos, col, pt(a, -0.06, a.top + 0.015), pt(b, -0.06, b.top + 0.015), pt(b, 0.06, b.top + 0.015), pt(a, 0.06, a.top + 0.015), LINE);
     }
     // Street lamps on the parapets every 16 m (alternating sides), part of
     // the piece (they fall with it; the night lights go out with it).
@@ -278,7 +300,7 @@ export class OverpassRenderer {
     if (!p.level)
       for (const it of this.items) {
         const loc = overpassLocal(it.op, p.x, p.z);
-        if (loc.s > 0 && loc.s < it.op.L && Math.abs(loc.lat) < it.op.W / 2 + 3 && overpassHeight(it.op, loc.s) > 2.2) under = true;
+        if (loc.s > 0 && loc.s < it.op.L && Math.abs(loc.lat) < it.op.W / 2 + 3 && overpassHeight(it.op, loc.s) - overpassBase(it.op, loc.s) > 2.2) under = true;
       }
     const want = under ? 0.32 : 1;
     this.opacity += (want - this.opacity) * (1 - Math.exp(-dt * 8));

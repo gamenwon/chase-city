@@ -34,6 +34,9 @@ export const HAZARD = Object.freeze({
   keg: { strength: 1.4, ram: 4, speed: 6, reach: 7, half: [0.9, 0.9] },
   mast: { inert: true, ram: 6, speed: 10, reach: 8, half: [0.6, 0.6] },
   cabin: { inert: true, ram: 6, speed: 9, reach: 7, half: [1.7, 1.5] },
+  // DESERT MINE: a mine cart loaded with blasting powder (red crates) on a
+  // short length of track: any knock sets it off; a chain along a siding.
+  cart: { strength: 1.8, ram: 4, speed: 6, reach: 8, half: [1.2, 0.8] },
 });
 const OAKB = 0x8a5a35, IRON = 0x3a3836, TARP = 0x6b6a4a, SAIL = 0xf1e9d4, SPAR = 0x5a3a22;
 const ORANGE = 0xf0781e, YELLOW = 0xf5c01a, WHITE = 0xf2efe6, RED = 0xd62f2a, DARK = 0x2a2624, SOOT = 0x3b3633, STEEL = 0x8a8d93;
@@ -211,7 +214,28 @@ function cabin(g, burnt) {
   B(g, 0.8, 1.8, 0.05, 0x3a2416, -0.9, 0, 1.51);
   cyl(g, 0.15, 0.15, 0.9, IRON, 1.1, 2.6, -0.8, 6); // stove pipe
 }
-const BUILD = { tank, pump, hazmat, drums, magazine, powder, keg, mast, cabin };
+function cart(g, burnt) {
+  // Track under it (two rails on sleepers), the cart on four wheels.
+  for (let x = -1.6; x <= 1.6; x += 0.8) B(g, 0.25, 0.08, 1.5, burnt ? SOOT : 0x5a3a22, x, 0, 0);
+  for (const z of [-0.5, 0.5]) B(g, 3.6, 0.08, 0.1, IRON, 0, 0.08, z);
+  for (const x of [-0.7, 0.7]) for (const z of [-0.5, 0.5]) {
+    const w = cyl(g, 0.28, 0.28, 0.14, IRON, 0, 0, 0, 8);
+    w.rotation.x = Math.PI / 2;
+    w.position.set(x, 0.38, z);
+  }
+  if (burnt) {
+    B(g, 2.0, 0.5, 1.2, DARK, 0.1, 0.55, 0.05);
+    B(g, 0.9, 0.3, 0.8, 0x141110, -0.2, 1.05, 0);
+    return;
+  }
+  B(g, 2.0, 0.9, 1.3, 0x7a5232, 0, 0.55, 0); // the box
+  B(g, 2.1, 0.12, 1.4, IRON, 0, 1.4, 0); // rim
+  for (const x of [-0.5, 0.5]) {
+    B(g, 0.85, 0.45, 1.0, RED, x, 1.45, 0); // powder crates
+    B(g, 0.4, 0.3, 0.04, YELLOW, x, 1.6, 0.52);
+  }
+}
+const BUILD = { tank, pump, hazmat, drums, magazine, powder, keg, mast, cabin, cart };
 
 export class DeckHazards {
   constructor(scene, layout, runtime) {

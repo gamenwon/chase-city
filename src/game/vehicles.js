@@ -142,7 +142,9 @@ export const VEHICLES = Object.freeze({
     maxHp: 170,
     resist: { civilian: 0.4, police: 0.8 },
     // (climbs: over small cars, barricades, and off the elevated road.)
-    stats: { climbs: true, impact: 3.2, env: 2.2, grip: 8, propRetain: 0.75, roll: 0.07, bounce: 0.12, turnRate: 1.3, engine: { pitch: 0.6, gain: 1.4 } },
+    // (DESERT MINE: big tyres up the steep rocky ramps, no slowing on loose
+    // rock and sand.)
+    stats: { climbs: true, climb: 0.85, offroad: true, impact: 3.2, env: 2.2, grip: 8, propRetain: 0.75, roll: 0.07, bounce: 0.12, turnRate: 1.3, engine: { pitch: 0.6, gain: 1.4 } },
   }),
   // Reserved: outside the roster until its environmental-destruction role
   // is evaluated.

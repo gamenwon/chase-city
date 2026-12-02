@@ -23,6 +23,7 @@ import { createLayout } from "./layout.js";
 import { generateCity } from "./citygen.js";
 import { generateTraining } from "./training.js";
 import { generatePort } from "./port.js";
+import { generateMine } from "./mine.js";
 
 const DOWNTOWN_THEME = Object.freeze({
   // Approved art direction: vivid colours, dark asphalt (art-district.html).
@@ -80,13 +81,21 @@ export const MAPS = Object.freeze({
     theme: DOWNTOWN_THEME,
     ready: true,
   }),
-  mountain: Object.freeze({
-    id: "mountain",
-    name: "산악 도로",
-    label: "MOUNTAIN / 03",
+  // DESERT MINE: a mining town round an open pit, four terrace levels,
+  // wooden trestles, outcrops the monster truck climbs, cracks and adits
+  // only the mini fits (world/mine.js). A new mine every run (seeded).
+  mine: Object.freeze({
+    id: "mine",
+    name: "데저트 마인",
+    label: "DESERT MINE / 03",
     slot: "MAP 03",
     stage: true,
-    ready: false,
+    tagline: "사막 광산, 절벽과 갱도를 지나 탈출하라.",
+    generate: (seed) => generateMine(seed),
+    createLayout: () => generateMine(1),
+    city: true,
+    theme: Object.freeze({ ...DOWNTOWN_THEME, sky: 0xe9c9a0, fogNear: 120, fogFar: 270, grass: 0xc98d5a }),
+    ready: true,
   }),
   suburb: Object.freeze({
     id: "suburb",
