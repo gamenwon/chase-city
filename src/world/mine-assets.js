@@ -45,6 +45,9 @@ export function placeMineAssets(T, ctx) {
   for (const q of steep) keepSeg({ x: q.a.x - q.ux * 5, z: q.a.z - q.uz * 5 }, { x: q.b.x + q.ux * 5, z: q.b.z + q.uz * 5 }, 5.5);
   for (const q of slots) keepSeg({ x: q.a.x, z: q.a.z - 5 }, { x: q.c.x, z: q.c.z + 5 }, 4);
   for (const e of exits) keepSeg(e.anchor, { x: e.anchor.x - e.dx * 18, z: e.anchor.z - e.dz * 18 }, 9);
+  // (The start: nothing breakable or explosive where the run begins, nor
+  // where the police come in behind it.)
+  keepSeg({ x: byName.S.x, z: byName.S.z + 2 }, { x: byName.S.x, z: byName.S.z - 14 }, 12);
   const segDist = (p, a, b) => {
     const L2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1;
     const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / L2));
@@ -371,6 +374,8 @@ export function placeMineAssets(T, ctx) {
       const r = 9 + (k % 3) * 2.5, x = q.x + Math.cos(a) * r, z = q.z + Math.sin(a) * r;
       if (!free(x, z, 0.6)) continue;
       FL("woodSign", x, z, Math.atan2(q.x - x, q.z - z));
+      // (A couple of barrels by the post.)
+      for (const [dx, dz] of [[1.1, 0.4], [1.0, -0.6]]) if (free(x + dx, z + dz, 0.4)) FL("barrel", x + dx, z + dz, R() * 3);
       occupied.push({ x, z, w: 1.4, d: 1.4 });
       break;
     }
@@ -412,9 +417,9 @@ export function placeMineAssets(T, ctx) {
   };
   const area = (name) => T.areas.find((a) => a.name === name) || byName[name];
   yard(area("E"), [["magazine"], ["magazine"], ["powder"], ["keg"], ["keg"], ["cart"], ["cart"], ["keg"], ["drums"], ["drums"]]);
-  yard(area("W"), [["cart"], ["oreCart"], ["oreCart"], ["keg"], ["powder"]]);
+  yard(area("W"), [["cart"], ["oreCart"], ["oreCart"], ["keg"], ["powder"], ["keg"], ["drums"]]);
   yard(area("S"), [["oreCart"], ["cart"], ["keg"], ["oreCart"]]);
-  yard(area("NE"), [["oreCart"], ["oreCart"], ["keg"]]);
+  yard(area("NE"), [["oreCart"], ["oreCart"], ["keg"], ["cart"], ["drums"]]);
   yard(area("T4"), [["oreCart"], ["cart"], ["powder"], ["keg"], ["drums"]]);
   yard(area("T2"), [["keg"], ["drums"]]);
   // Carts standing on the railways (they go down with a trestle).
