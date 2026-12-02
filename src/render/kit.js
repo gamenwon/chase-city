@@ -657,3 +657,145 @@ export function historicGroup(b, seed) {
   B(g, 0.7, Math.max(2.2, span * 0.45) + 0.9, 0.7, 0x8a5a44, cx + (alongX ? 0 : 0.6), top, cz + (alongX ? 0.6 : 0));
   return g;
 }
+
+// DESERT MINE: western buildings (style "western"). The front (b.front:
+// 0 +z, 1 -z, 2 +x, 3 -x) faces the street; everything stays inside the
+// footprint (the porch too), so the collision box is the building.
+//   shop / saloon / hotel   a gabled timber body behind a tall square
+//                           false front with a cornice and a sign board, a
+//                           boardwalk porch on posts (a balcony above it on
+//                           the saloon and the hotel)
+//   bank                    brick, flat roof behind a corniced parapet
+//   house                   a cabin: plank walls, a gable across, a porch,
+//                           a stone chimney
+//   warehouse               weathered vertical planks, rust corrugated gable
+//                           roof, a big sliding door and a loading dock
+//   mill                    the ore mill: a tall barn, a stepped lean-to, a
+//                           stack, rust roofs
+const W_WOOD = [0x8a6a4a, 0x7a5a3c, 0x9c7a55, 0x6e5038, 0x85603e];
+const W_PAINT = [0xb5543c, 0x4f7f7a, 0xd8c49a, 0xc59a3c, 0x7c8a6a, 0x9a6b4a];
+const W_RUST = [0x9a4a2a, 0x8a3f24, 0xa85a30, 0x7e3a22];
+const W_TRIM = 0xefe6d2, W_DARK = 0x4a3426, W_GLASS = 0x2c3a44, W_STONE = 0x9a8a78;
+function wRoofZ(p0, W, Dl, top, rh, color, z0 = 0, ridges = false) {
+  // A gable with its ridge along z (front to back).
+  const p = G(p0, 0, 0, z0);
+  const half = W / 2 + 0.35, ang = Math.atan2(rh, half), slope = Math.hypot(half, rh);
+  for (const s of [-1, 1]) {
+    const g = new THREE.Group();
+    g.position.set((s * half) / 2, top + rh / 2, 0);
+    g.rotation.z = -s * ang;
+    p.add(g);
+    B(g, slope, 0.18, Dl + 0.5, color, 0, -0.09, 0);
+    if (ridges) for (let x = -slope / 2 + 0.3; x < slope / 2; x += 0.9) B(g, 0.12, 0.08, Dl + 0.5, 0x6e2e1a, x, 0.08, 0);
+  }
+  gablePrism(p, W, rh, Dl, 0x7a5a3c, top, false);
+}
+function wRoofX(p, Wl, D, top, rh, color, ridges = false) {
+  const half = D / 2 + 0.35, ang = Math.atan2(rh, half), slope = Math.hypot(half, rh);
+  for (const s of [-1, 1]) {
+    const g = new THREE.Group();
+    g.position.set(0, top + rh / 2, (s * half) / 2);
+    g.rotation.x = s * ang;
+    p.add(g);
+    B(g, Wl + 0.5, 0.18, slope, color, 0, -0.09, 0);
+    if (ridges) for (let z = -slope / 2 + 0.3; z < slope / 2; z += 0.9) B(g, Wl + 0.5, 0.08, 0.12, 0x6e2e1a, 0, 0.08, z);
+  }
+  gablePrism(p, D, rh, Wl, 0x7a5a3c, top, true);
+}
+function wWindow(p, x, y, z, w = 0.9, h = 1.3) {
+  B(p, w + 0.24, h + 0.24, 0.06, W_TRIM, x, y - 0.12, z);
+  B(p, w, h, 0.08, W_GLASS, x, y, z + 0.01);
+  B(p, 0.06, h, 0.1, W_TRIM, x, y, z + 0.02);
+}
+function wPorch(p, W, z, depth, h, posts, balcony) {
+  // Boardwalk, posts, a roof (a balcony with a railing above it).
+  B(p, W, 0.22, depth, 0x6e5038, 0, 0, z);
+  for (let i = 0; i < posts; i++) B(p, 0.2, h, 0.2, W_DARK, -W / 2 + 0.25 + (i * (W - 0.5)) / (posts - 1), 0.2, z + depth / 2 - 0.2);
+  if (balcony) {
+    B(p, W, 0.2, depth, 0x7a5a3c, 0, h + 0.2, z);
+    B(p, W, 0.1, 0.1, W_DARK, 0, h + 1.25, z + depth / 2 - 0.1);
+    for (let x = -W / 2 + 0.2; x <= W / 2 - 0.1; x += 0.45) B(p, 0.07, 0.9, 0.07, W_DARK, x, h + 0.4, z + depth / 2 - 0.1);
+    for (let i = 0; i < posts; i++) B(p, 0.16, 1.05, 0.16, W_DARK, -W / 2 + 0.25 + (i * (W - 0.5)) / (posts - 1), h + 0.4, z + depth / 2 - 0.2);
+  } else {
+    const r = B(p, W + 0.2, 0.14, depth + 0.3, W_RUST[1], 0, h + 0.2, z + 0.1);
+    r.rotation.x = 0.12;
+  }
+}
+export function westernGroup(b, seed) {
+  const g = new THREE.Group();
+  const base = 0.4;
+  const F = [
+    { ry: 0, span: b.w, half: b.d / 2 },
+    { ry: Math.PI, span: b.w, half: b.d / 2 },
+    { ry: Math.PI / 2, span: b.d, half: b.w / 2 },
+    { ry: -Math.PI / 2, span: b.d, half: b.w / 2 },
+  ][b.front ?? 0];
+  const L = G(g, 0, base, 0, F.ry);
+  const W = F.span, D = 2 * F.half, h = b.h;
+  const wood = W_WOOD[seed % W_WOOD.length], paint = W_PAINT[(seed >> 1) % W_PAINT.length], rust = W_RUST[(seed >> 2) % W_RUST.length];
+  const kind = b.wkind || (b.warehouse ? "warehouse" : "shop");
+  if (kind === "warehouse" || kind === "mill") {
+    B(L, W, h, D, wood, 0, 0, 0);
+    // Vertical planks (battens) on the front and back, a rail at mid height.
+    for (const s of [-1, 1]) {
+      for (let x = -W / 2 + 0.6; x < W / 2; x += 1.2) B(L, 0.12, h, 0.08, W_DARK, x, 0, s * (D / 2 + 0.04));
+      B(L, W + 0.1, 0.2, 0.12, W_DARK, 0, h * 0.55, s * (D / 2 + 0.05));
+    }
+    for (const s of [-1, 1]) for (let z = -D / 2 + 0.6; z < D / 2; z += 1.2) B(L, 0.08, h, 0.12, W_DARK, s * (W / 2 + 0.04), 0, z);
+    // The big sliding door, its track, a loading dock with crates.
+    const dw = Math.min(4.6, W * 0.42);
+    B(L, dw, Math.min(4.2, h - 1), 0.1, 0x5a3f2a, -W * 0.12, 0, D / 2 + 0.06);
+    B(L, dw + 1.6, 0.16, 0.16, 0x3a3836, -W * 0.12 + 0.6, Math.min(4.2, h - 1) + 0.1, D / 2 + 0.1);
+    B(L, Math.min(3, W * 0.3), 1.0, 1.4, 0x6e5038, W * 0.3, 0, D / 2 - 0.75);
+    wWindow(L, W * 0.3, h * 0.7, D / 2 + 0.04, 1.0, 0.8);
+    if (kind === "mill") {
+      // A stepped lean-to down one side, a smoke stack, a hoist hood.
+      const lw = W * 0.38;
+      B(L, lw, h * 0.6, D * 0.8, wood, W / 2 - lw / 2 + 0.01, 0, 0);
+      wRoofX(G(L, W / 2 - lw / 2, 0, 0), lw, D * 0.8, h * 0.6, 1.2, rust, true);
+      B(L, 1.4, h + 5, 1.4, 0x6a5a50, -W / 2 + 1.2, 0, -D / 2 + 1.2);
+      B(L, 1.7, 0.5, 1.7, 0x3a3836, -W / 2 + 1.2, h + 5, -D / 2 + 1.2);
+      B(L, 2.4, 1.6, 2.0, wood, 0, h + Math.min(W, D) * 0.2, D / 2 - 1.2);
+    }
+    if (W >= D) wRoofX(L, W, D, h, Math.min(W, D) * 0.22, rust, true);
+    else wRoofZ(L, W, D, h, Math.min(W, D) * 0.22, rust, 0, true);
+    return g;
+  }
+  if (kind === "house") {
+    const porch = 2.0, bd = D - porch;
+    B(L, W, h, bd, wood, 0, 0, -porch / 2);
+    for (let y = 0.5; y < h; y += 0.55) B(L, W + 0.06, 0.06, bd + 0.06, W_DARK, 0, y, -porch / 2);
+    wRoofX(G(L, 0, 0, -porch / 2), W, bd, h, Math.max(1.6, bd * 0.3), rust, true);
+    B(L, 1.0, 2.1, 0.08, 0x5a3f2a, -W * 0.18, 0, bd / 2 - porch / 2 + 0.04);
+    wWindow(L, W * 0.22, 1.0, bd / 2 - porch / 2 + 0.04);
+    wPorch(L, W, D / 2 - porch / 2, porch, 2.5, 3, false);
+    B(L, 1.1, h + 2.4, 1.0, W_STONE, W / 2 - 0.6, 0, -porch / 2 - bd * 0.15);
+    return g;
+  }
+  // Shop, saloon, hotel, bank: a body behind a false front on the porch.
+  const porch = 2.4, bd = D - porch, zb = -porch / 2;
+  const tall = kind === "saloon" || kind === "hotel" || h > 6.5;
+  const brick = kind === "bank";
+  B(L, W, h, bd, brick ? 0x9a4a32 : wood, 0, 0, zb);
+  if (!brick) for (let y = 0.6; y < h; y += 0.6) for (const s of [-1, 1]) B(L, 0.06, 0.06, bd, W_DARK, s * (W / 2 + 0.03), y, zb);
+  const roofH = Math.max(1.4, W * 0.22);
+  if (brick) B(L, W + 0.3, 0.35, bd + 0.3, 0x7a3a28, 0, h, zb);
+  else wRoofZ(L, W, bd, h, roofH, rust, zb, true);
+  // The false front: square, above the roof line, a cornice; painted.
+  const zf = D / 2 - porch;
+  const fh = h + (brick ? 1.2 : roofH + 0.9);
+  B(L, W + 0.2, fh, 0.32, brick ? 0xa85a3c : paint, 0, 0, zf + 0.16);
+  B(L, W + 0.7, 0.34, 0.6, W_TRIM, 0, fh, zf + 0.2);
+  B(L, W + 0.4, 0.2, 0.45, brick ? 0x7a3a28 : W_DARK, 0, fh - 0.5, zf + 0.25);
+  if (seed % 3 === 0 && !brick) B(L, W * 0.45, 0.9, 0.3, paint, 0, fh + 0.3, zf + 0.16); // stepped top
+  // Sign board with dark "lettering".
+  const sw = Math.min(W - 1, 6.2);
+  B(L, sw, 0.95, 0.12, W_TRIM, 0, h - 0.4 + (tall ? 0 : 0.3), zf + 0.36);
+  for (let i = 0; i < 5; i++) B(L, sw * 0.12, 0.42, 0.04, W_DARK, -sw * 0.32 + i * sw * 0.16, h - 0.2 + (tall ? 0 : 0.3), zf + 0.43);
+  // Ground floor: double door, two big windows; upstairs windows.
+  B(L, 1.6, 2.3, 0.1, kind === "saloon" ? 0x6e3a22 : 0x5a3f2a, 0, 0.2, zf + 0.33);
+  for (const s of [-1, 1]) wWindow(L, s * Math.min(W / 2 - 1.2, 2.4), 0.9, zf + 0.33, 1.5, 1.5);
+  if (tall) for (const s of W > 8 ? [-1, 0, 1] : [-1, 1]) wWindow(L, s * Math.min(W / 3, 2.6), 4.1, zf + 0.33, 0.85, 1.3);
+  wPorch(L, W, D / 2 - porch / 2, porch, 3.0, W > 8 ? 4 : 3, kind === "saloon" || kind === "hotel");
+  return g;
+}

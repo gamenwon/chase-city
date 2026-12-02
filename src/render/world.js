@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { buildGateBoom } from "./gate-boom.js";
 import { disposeTree } from "./dispose.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { K, buildingGroup, historicGroup, coloredGeometry } from "./kit.js";
+import { K, buildingGroup, historicGroup, westernGroup, coloredGeometry } from "./kit.js";
 import { KIND } from "../world/citygen.js";
 import { junctionGeometry, sidewalkBands, crossings, inside, KERB_TOP } from "./sidewalks.js";
 import { makePath } from "../game/citygraph.js";
@@ -382,7 +382,7 @@ export class GeneratedWorld {
         g = mergeGeometries(parts);
         parts.forEach((q) => q.dispose());
       } else {
-        const group = b.style === "historic" ? historicGroup(b, seed) : buildingGroup(b, seed, [0, 0]);
+        const group = b.style === "western" ? westernGroup(b, seed) : b.style === "historic" ? historicGroup(b, seed) : buildingGroup(b, seed, [0, 0]);
         g = coloredGeometry(group, { dropDown: true, flush: b });
       }
       g.translate(b.x, b.baseY || 0, b.z);

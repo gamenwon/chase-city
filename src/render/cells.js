@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createBuildingCells } from "../game/buildings.js";
-import { buildingGroup, historicGroup, coloredGeometry } from "./kit.js";
+import { buildingGroup, historicGroup, westernGroup, coloredGeometry } from "./kit.js";
 
 // Common map standard (collapsible buildings look like their neighbours):
 // a destructible building is drawn with the very model an ordinary
@@ -16,7 +16,7 @@ import { buildingGroup, historicGroup, coloredGeometry } from "./kit.js";
 // damaged, and when it breaks its slice goes and rubble is left.
 function buildingModel(b) {
   const seed = Math.abs(Math.round(b.x * 7 + b.z * 13 + b.h * 3));
-  const group = b.style === "historic" ? historicGroup(b, seed) : buildingGroup(b, seed, [0, 0]);
+  const group = b.style === "western" ? westernGroup(b, seed) : b.style === "historic" ? historicGroup(b, seed) : buildingGroup(b, seed, [0, 0]);
   const g = coloredGeometry(group, { dropDown: true, flush: b });
   g.translate(b.x, b.baseY || 0, b.z);
   const ng = g.index ? g.toNonIndexed() : g;

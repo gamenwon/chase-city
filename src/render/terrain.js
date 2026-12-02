@@ -273,7 +273,7 @@ function paint(g, hex) {
 const ROCK_LAYERS = [0xb4572f, 0xcc7140, 0x9c4728, 0xc0653a, 0xd98a52, 0xa9502d];
 export function buildTerrainMesh(layout) {
   const T = layout.terrain, f = layout.mounds[0];
-  const E = 148, STEP = 1.6, n = Math.round((2 * E) / STEP);
+  const E = 148, STEP = 2.0, n = Math.round((2 * E) / STEP);
   const hAt = (x, z) => groundHeight(layout.mounds, x, z);
   const kindAt = (x, z) => {
     const c = Math.floor(x + T.half), r = Math.floor(z + T.half);
@@ -291,8 +291,8 @@ export function buildTerrainMesh(layout) {
       let x = -E + c * STEP, z = -E + r * STEP;
       // (Rock only: a small nudge, the roads and yards stay true.)
       if (!kindAt(x, z) && c > 0 && r > 0 && c < n && r < n) {
-        x += (hash(c, r) - 0.5) * 0.9;
-        z += (hash(r + 7, c + 3) - 0.5) * 0.9;
+        x += (hash(c, r) - 0.5) * 1.1;
+        z += (hash(r + 7, c + 3) - 0.5) * 1.1;
       }
       const k = (r * (n + 1) + c) * 3;
       V[k] = x;
@@ -313,8 +313,12 @@ export function buildTerrainMesh(layout) {
     let hex;
     if (kd && KCOL[kd] && !steep) hex = KCOL[kd];
     else if (steep) hex = ROCK_LAYERS[((Math.floor(my / 2.6) % ROCK_LAYERS.length) + ROCK_LAYERS.length) % ROCK_LAYERS.length];
-    else hex = my > 24 ? 0xc46e40 : my > 19 ? 0xd28451 : my > 10 ? 0xd9a067 : 0xdcaa72;
+    else hex = my > 24 ? 0xc46e40 : my > 19 ? 0xd28451 : 0xdcaa72;
     cA.setHex(hex);
+    // (Sand with patches: redder gravel, paler drifts; a facet's own
+    // small shade.)
+    const patch = Math.sin(mx * 0.11 + Math.sin(mz * 0.07) * 2) * Math.cos(mz * 0.09 - mx * 0.03);
+    if (!steep && !(kd && KCOL[kd])) cA.lerp(tmp.setHex(patch > 0.35 ? 0xc98a5a : patch < -0.4 ? 0xe6c08c : hex), Math.min(1, Math.abs(patch)));
     const j = 0.94 + hash(Math.round(mx * 3), Math.round(mz * 3)) * 0.12;
     tmp.copy(cA).multiplyScalar(j);
     for (const q of [a, b, c2]) {
@@ -343,60 +347,28 @@ export function buildTerrainMesh(layout) {
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   g.computeVertexNormals();
-  // Mesas to the horizon round it (gaps where the gate roads leave).
+  // Mesas and buttes to the horizon round it: irregular layered prisms
+  // (a wide base, a narrower cap), no boxes.
   const extra = [];
-  const box = (x, y, z, w, h, d, hex) => {
-    const b = new THREE.BoxGeometry(w, h, d);
-    b.translate(x, y, z);
-    paint(b, hex);
-    extra.push(b.index ? b.toNonIndexed() : b);
+  const mesa = (x, z, r, h, k) => {
+    const sides = 6 + (k % 3);
+    for (const [rr, y0, hh, hex] of [[r, -2, h * 0.55, 0xbf6a3d], [r * 0.8, h * 0.55 - 2, h * 0.45, 0xb05a35]]) {
+      const q = new THREE.CylinderGeometry(rr * 0.92, rr, hh, sides, 1);
+      const pos = q.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const a = Math.atan2(pos.getZ(i), pos.getX(i)), w = 1 + 0.22 * Math.sin(a * 3 + k) + 0.12 * Math.sin(a * 5 + k * 2);
+        pos.setX(i, pos.getX(i) * w);
+        pos.setZ(i, pos.getZ(i) * w);
+      }
+      q.rotateY(k * 0.7);
+      q.translate(x, y0 + hh / 2, z);
+      paint(q, hex);
+      extra.push(q.index ? q.toNonIndexed() : q);
+    }
   };
-  for (const [sx, sz] of [[0, -1], [0, 1], [-1, 0], [1, 0]])
-    for (let k = -6; k < 6; k++) {
-      const along = (k + 0.5) * 70, h = 20 + hash(k + 10, sx * 3 + sz * 7 + 20) * 16;
-      const o = E + 45;
-      if (sx === 0) box(along, h / 2 - 2, sz * o, 72, h, 92, 0xbf6a3d);
-      else box(sx * o, h / 2 - 2, along, 92, h, 72, 0xbf6a3d);
-    }
-  // Reserved mining railways (placeholders this phase): two rails on
-  // sleepers along the line, timber bents down to the ground where it
-  // runs high.
-  for (const line of layout.railways || []) {
-    const P = line.pts;
-    for (let k = 1; k < P.length; k++) {
-      const a = P[k - 1], b = P[k], L = Math.hypot(b.x - a.x, b.z - a.z), ang = Math.atan2(b.x - a.x, b.z - a.z);
-      for (let s = 0; s < L; s += 1.3) {
-        const t = s / L, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, y = a.y + (b.y - a.y) * t;
-        const q = new THREE.BoxGeometry(2.2, 0.14, 0.35);
-        q.rotateY(ang);
-        q.translate(x, y, z);
-        paint(q, 0x5a3a22);
-        extra.push(q.index ? q.toNonIndexed() : q);
-      }
-      for (const off of [-0.6, 0.6]) {
-        const r2 = new THREE.BoxGeometry(0.1, 0.12, L + 0.05);
-        r2.rotateX(-Math.atan2(b.y - a.y, L));
-        r2.rotateY(ang);
-        r2.translate((a.x + b.x) / 2 + Math.cos(ang) * off, (a.y + b.y) / 2 + 0.14, (a.z + b.z) / 2 - Math.sin(ang) * off);
-        paint(r2, 0x3a3836);
-        extra.push(r2.index ? r2.toNonIndexed() : r2);
-      }
-      const gnd = hAt(a.x, a.z);
-      if (k % 2 === 0 && a.y - gnd > 1.4) {
-        const hh = a.y - gnd;
-        for (const off of [-0.9, 0.9]) {
-          const post = new THREE.BoxGeometry(0.3, hh, 0.3);
-          post.translate(a.x + Math.cos(ang) * off, gnd + hh / 2, a.z - Math.sin(ang) * off);
-          paint(post, 0x6b4a2e);
-          extra.push(post.index ? post.toNonIndexed() : post);
-        }
-        const tie = new THREE.BoxGeometry(2.3, 0.25, 0.25);
-        tie.rotateY(ang);
-        tie.translate(a.x, a.y - 0.3, a.z);
-        paint(tie, 0x5a3a22);
-        extra.push(tie.index ? tie.toNonIndexed() : tie);
-      }
-    }
+  for (let k = 0; k < 30; k++) {
+    const a = (k / 30) * Math.PI * 2 + hash(k, 3) * 0.15, d = 215 + hash(k, 9) * 70;
+    mesa(Math.cos(a) * d, Math.sin(a) * d, 30 + hash(k, 5) * 26, 18 + hash(k, 7) * 22, k);
   }
   // The adits: a dark opening in the cliff foot, a timber frame.
   for (const t of layout.tunnels || [])

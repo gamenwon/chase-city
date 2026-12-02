@@ -27,6 +27,7 @@ import { dinerDecor } from "./diner.js";
 import { bigsiteDecor } from "./bigsite.js";
 import { hillStreetDecor } from "./dunes.js";
 import { Cranes } from "./cranes.js";
+import { MineRails } from "./railways.js";
 import { BuildingCollapse } from "./collapse-buildings.js";
 import { yardDecor } from "./yard.js";
 import { funparkDecor } from "./funpark.js";
@@ -98,6 +99,8 @@ export class LocationsRuntime {
     this.collapse = new GasCollapse(this.gas, { x: GAS.x, y: 0, z: GAS.z });
     this.gantries = new Gantries(scene, [...(layout.yards || []), ...(layout.arches || [])]);
     this.cranes = new Cranes(scene, layout, this);
+    // DESERT MINE: railways, trestles and the ore conveyor (railways.js).
+    if (layout.railways?.length || layout.conveyor?.pts?.length) this.rails = new MineRails(scene, layout, this);
     this.court = COURT.off ? { benches: [], bins: [], panels: [], hoops: [], balls: [] } : buildCourt(scene);
     this.park = buildPark(scene);
     this.m = new THREE.Matrix4();
@@ -369,6 +372,7 @@ export class LocationsRuntime {
     this.collapse.reset(sim);
     this.gantries.reset(sim);
     this.cranes.reset();
+    this.rails?.reset();
     this.buildingCollapse.reset();
     this.depot?.reset();
     this.hazards?.reset();
@@ -412,6 +416,7 @@ export class LocationsRuntime {
       this.big.touch(sim, car, radius, speed * env, car === sim.player);
       this.gantries.touch(sim, car, radius);
       this.cranes.touch(sim, car, radius, env);
+      this.rails?.touch(sim, car, radius, env);
       this.buildingCollapse.touch(sim, car, radius, car === sim.player ? sim.vehicle?.stats.mass || 1 : 1.2, env);
       this.depot?.touch(sim, car, radius, speed);
       this.hazards?.touch(sim, car, radius, speed * env);
@@ -457,6 +462,7 @@ export class LocationsRuntime {
     this.ads?.blast(sim, e, R, s);
     this.big?.blast(sim, e, R, s);
     if (e.cause !== "crane") this.cranes?.blast(sim, e, R, s);
+    if (e.cause !== "crane") this.rails?.blast(sim, e, R, s);
     for (const it of this.flyers.items) {
       if (it.state === "fly" || it.hidden || it.hits >= 3) continue;
       const dx = it.x - e.x, dz = it.z - e.z, d = Math.hypot(dx, dz);
@@ -796,6 +802,7 @@ export class LocationsRuntime {
     this.collapse.step(this.sim, this.time);
     this.gantries.step(this.sim, this.time);
     if (this.sim) this.cranes.step(this.sim, this.time);
+    if (this.sim) this.rails?.step(this.sim, this.time);
     if (this.sim) this.buildingCollapse.step(this.sim, this.time);
     if (this.depot && this.sim) this.depot.step(this.sim, this.time, dt);
     this.fxStep(now);

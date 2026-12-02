@@ -38,6 +38,7 @@ export class Cranes {
       // (the same collapse: the legs buckle, the top comes down).
       if (f.kind === "headframe") this.list.push(this.buildHeadframe(scene, f));
       if (f.kind === "waterTower") this.list.push(this.buildWaterTower(scene, f));
+      if (f.kind === "lookout") this.list.push(this.buildLookout(scene, f));
     }
     this.stats = { collapsed: 0, shaken: 0 };
   }
@@ -259,6 +260,53 @@ export class Cranes {
     sh.position.set(0, spY, spZ);
     root.add(sh);
     return { kind: "gantry", harbor: true, f, c, S, H, root, legs, frame: holder, spreader: sh, spY, spZ, spTo: 0.2, feet: f.solids.filter((s) => s.kind === "craneFoot"), state: "up", damage: 0 };
+  }
+  // A timber lookout tower: four braced legs, a railed platform, a rust
+  // roof on posts, a ladder.
+  buildLookout(scene, f) {
+    const c = f.crane, S = f.block.S, H = c.h, WOOD = 0x6b4a2e, DARK = 0x4a3426;
+    const root = G(scene, c.x, c.y || 0, c.z, c.ry);
+    const legs = [];
+    for (const su of [-1, 1])
+      for (const sv of [-1, 1]) {
+        const m = pieceMesh((g) => {
+          B(g, 0.32, H, 0.32, WOOD, 0, 0, 0);
+          B(g, 0.7, 0.3, 0.7, 0x8a7e6e, 0, 0, 0);
+        });
+        m.position.set(su * c.footU, 0, sv * c.footV);
+        root.add(m);
+        legs.push({ m, su, sv });
+      }
+    const fg = new THREE.Group();
+    for (const k of [0.3, 0.62]) {
+      const y = -H * k;
+      for (const sv of [-1, 1]) {
+        B(fg, c.footU * 2, 0.16, 0.16, WOOD, 0, y, sv * c.footV);
+        const d = B(fg, 0.12, Math.hypot(c.footU * 2, H * 0.3), 0.12, WOOD, 0, y, sv * c.footV);
+        d.rotation.z = (k > 0.5 ? 1 : -1) * Math.atan2(c.footU * 2, H * 0.3);
+      }
+      for (const su of [-1, 1]) B(fg, 0.16, 0.16, c.footV * 2, WOOD, su * c.footU, y, 0);
+    }
+    B(fg, c.footU * 2 + 1.2, 0.22, c.footV * 2 + 1.2, DARK, 0, 0, 0); // platform
+    for (const sv of [-1, 1]) B(fg, c.footU * 2 + 1.2, 0.1, 0.1, WOOD, 0, 1.0, sv * (c.footV + 0.6));
+    for (const su of [-1, 1]) B(fg, 0.1, 0.1, c.footV * 2 + 1.2, WOOD, su * (c.footU + 0.6), 1.0, 0);
+    for (const su of [-1, 1]) for (const sv of [-1, 1]) B(fg, 0.14, 2.2, 0.14, WOOD, su * (c.footU + 0.5), 0.2, sv * (c.footV + 0.5));
+    cyl(fg, 0.3, (c.footU + 1.1) * 1.4, 1.1, 0x9a4a2a, 0, 2.4, 0, 4).rotation.y = Math.PI / 4;
+    for (let y = -H + 0.5; y < 0; y += 0.6) B(fg, 0.7, 0.08, 0.08, WOOD, 0, y, c.footV + 0.25); // ladder
+    const frame = bake(fg);
+    const holder = new THREE.Group();
+    holder.add(frame);
+    holder.position.y = H;
+    root.add(holder);
+    const sp = new THREE.Group();
+    B(sp, 0.5, 0.5, 0.5, 0x3a3836, 0, 0, 0); // a lantern
+    const spreader = bake(sp);
+    const sh = new THREE.Group();
+    sh.add(spreader);
+    const spY = H + 2.2, spZ = 0;
+    sh.position.set(0, spY, spZ);
+    root.add(sh);
+    return { kind: "gantry", harbor: true, f, c, S, H, root, legs, frame: holder, spreader: sh, spY, spZ, spTo: 0.3, feet: f.solids.filter((s) => s.kind === "craneFoot"), state: "up", damage: 0 };
   }
   // ----------------------------------------------------------- tower --
   buildTower(scene, f) {

@@ -140,7 +140,9 @@ export class Storefronts {
     this.hooks = hooks;
     this.faces = [];
     for (const b of buildings) {
-      if (b.destructible) continue;
+      // (DESERT MINE's western buildings have their own fronts: no modern
+      // shop glass; they crack and come down by collapse-buildings.js.)
+      if (b.destructible || b.style === "western") continue;
       const seed = Math.abs(Math.round(b.x * 7 + b.z * 13 + b.h * 3));
       // Street faces: a generated city marks them (b.street: +z, -z, +x,
       // -x); downtown, the faces pointing away from the block centre.

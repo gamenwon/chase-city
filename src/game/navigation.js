@@ -73,6 +73,9 @@ export class RoadNavigation {
   constructor(solids, graph = null, frame = null) {
     this.solids = solids;
     this.bound = frame?.bound ?? 106;
+    // (DESERT MINE: the ground's height; a straight line up or down a
+    // cliff or a steep chute is no way for a police car.)
+    this.ground = frame?.ground || null;
     this.nodes = [];
     this.map = new Map();
     this.searches = 0;
@@ -280,13 +283,28 @@ export class RoadNavigation {
       return !!(a.foot || b.foot) && distance(a, b) < 10;
     }
     if (!this.allowed(a) || !this.allowed(b)) return false;
+    if (this.ground && !this.level(a, b)) return false;
     return clearSegment(a, b, this.solids, radius);
+  }
+  // No step steeper than an ordinary car climbs along the straight line.
+  level(a, b) {
+    const L = distance(a, b), n = Math.max(1, Math.ceil(L / 1.5));
+    let prev = this.ground(a.x, a.z);
+    for (let k = 1; k <= n; k++) {
+      const h = this.ground(a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n);
+      if (Math.abs(h - prev) > (0.42 * L) / n + 0.05) return false;
+      prev = h;
+    }
+    return true;
   }
   nearest(point, visibleFrom = null, radius = CONFIG.policeRadius - 0.02) {
     const level = point.level || 0;
+    // (DESERT MINE: a junction on the same level as the point first; one
+    // up or down a cliff only when there is none.)
+    const gy = this.ground ? this.ground(point.x, point.z) : 0;
     const candidates = this.nodes
       .filter((n) => !n.dead && (n.level || 0) === level)
-      .map((n) => ({ n, d: distance(n, point) }))
+      .map((n) => ({ n, d: distance(n, point) + (this.ground && Math.abs(this.ground(n.x, n.z) - gy) > 3 ? 400 : 0) }))
       .sort((a, b) => a.d - b.d);
     for (const { n } of candidates)
       if (

@@ -37,6 +37,8 @@ export const HAZARD = Object.freeze({
   // DESERT MINE: a mine cart loaded with blasting powder (red crates) on a
   // short length of track: any knock sets it off; a chain along a siding.
   cart: { strength: 1.8, ram: 4, speed: 6, reach: 8, half: [1.2, 0.8] },
+  // An ore cart (rock, no powder): a ram tips it over, spilling its load.
+  oreCart: { inert: true, ram: 5, speed: 8, reach: 6, half: [1.2, 0.8] },
 });
 const OAKB = 0x8a5a35, IRON = 0x3a3836, TARP = 0x6b6a4a, SAIL = 0xf1e9d4, SPAR = 0x5a3a22;
 const ORANGE = 0xf0781e, YELLOW = 0xf5c01a, WHITE = 0xf2efe6, RED = 0xd62f2a, DARK = 0x2a2624, SOOT = 0x3b3633, STEEL = 0x8a8d93;
@@ -235,7 +237,26 @@ function cart(g, burnt) {
     B(g, 0.4, 0.3, 0.04, YELLOW, x, 1.6, 0.52);
   }
 }
-const BUILD = { tank, pump, hazmat, drums, magazine, powder, keg, mast, cabin, cart };
+function oreCart(g, burnt) {
+  for (let x = -1.6; x <= 1.6; x += 0.8) B(g, 0.25, 0.08, 1.5, 0x5a3a22, x, 0, 0);
+  for (const z of [-0.5, 0.5]) B(g, 3.6, 0.08, 0.1, IRON, 0, 0.08, z);
+  if (burnt) {
+    // Knocked over on its side, the ore spilled.
+    const box = B(g, 2.0, 0.9, 1.3, 0x6e4a2e, 0.3, 0.1, 0.9);
+    box.rotation.x = 1.3;
+    for (let i = 0; i < 6; i++) B(g, 0.5, 0.35, 0.45, [0x8a7e6e, 0x6e6458, 0xa0583a][i % 3], -0.9 + i * 0.4, 0, 1.6 + (i % 2) * 0.5);
+    return;
+  }
+  for (const x of [-0.7, 0.7]) for (const z of [-0.5, 0.5]) {
+    const w = cyl(g, 0.28, 0.28, 0.14, IRON, 0, 0, 0, 8);
+    w.rotation.x = Math.PI / 2;
+    w.position.set(x, 0.38, z);
+  }
+  B(g, 2.0, 0.9, 1.3, 0x7a5232, 0, 0.55, 0);
+  B(g, 2.1, 0.12, 1.4, IRON, 0, 1.4, 0);
+  for (let i = 0; i < 6; i++) B(g, 0.55, 0.4, 0.5, [0x8a7e6e, 0x6e6458, 0xa0583a][i % 3], -0.65 + (i % 3) * 0.6, 1.35 + Math.floor(i / 3) * 0.2, i < 3 ? -0.25 : 0.25);
+}
+const BUILD = { tank, pump, hazmat, drums, magazine, powder, keg, mast, cabin, cart, oreCart };
 
 export class DeckHazards {
   constructor(scene, layout, runtime) {
@@ -311,7 +332,7 @@ export class DeckHazards {
     this.stats.smashed = (this.stats.smashed || 0) + 1;
     awardCoins(sim, `hazard:${s.ship}:${s.id}`, "prop", s.x, s.z, depth);
     for (let i = 0; i < (s.type === "cabin" ? 8 : 4); i++) this.rt.throwChunk(i % 2, s.x, s.z, 4 + Math.random() * 6, heading + (Math.random() - 0.5) * 1.6, s.y + 1.2);
-    if (s.type === "cabin") {
+    if (s.type === "cabin" || s.type === "oreCart") {
       h.state = "gone";
       h.live.visible = false;
       h.wreck.visible = true;

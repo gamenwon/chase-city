@@ -18,7 +18,7 @@ import { getVehicle } from "./vehicles.js";
 import { createTally, recordCityEvent } from "./tally.js";
 import { createPin, updatePin, cordonVerdict, clearCordonVerdict } from "./pin.js";
 import { updateTarget, resolveTargetContact } from "./target.js";
-import { updateJump } from "./jumps.js";
+import { updateJump, groundHeight } from "./jumps.js";
 import { updateBlasts } from "./blast.js";
 import { updateHelicopter } from "./helicopter.js";
 import { CHAOS, chaosDestroyed, chaosFleet, chaosNextPoliceKind } from "./chaos.js";
@@ -201,7 +201,7 @@ export class Simulation {
     this.navigation = new RoadNavigation([
       ...this.solids,
       ...(this.city?.navObstacles || []),
-    ], this.layout.graph || null, this.layout.frame || null);
+    ], this.layout.graph || null, this.layout.terrain ? { ...(this.layout.frame || {}), ground: (x, z) => groundHeight(this.layout.mounds || [], x, z) } : this.layout.frame || null);
     // Gold coins for this run (coins.js).
     resetCoins(this);
     resetRepairs(this);

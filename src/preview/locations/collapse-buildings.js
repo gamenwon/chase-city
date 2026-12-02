@@ -129,9 +129,11 @@ export class BuildingCollapse {
     // on its base edge on that side.
     const px = b.x + fx * (b.w / 2), pz = b.z + fz * (b.d / 2);
     const pivot = new THREE.Group();
-    pivot.position.set(px, 0, pz);
+    // (DESERT MINE: a building on a terrace pivots on its own base.)
+    const by = b.baseY || 0;
+    pivot.position.set(px, by, pz);
     const mesh = new THREE.Mesh(e.geometry, this.world.buildingMaterial);
-    mesh.position.set(-px, 0, -pz);
+    mesh.position.set(-px, -by, -pz);
     mesh.castShadow = mesh.receiveShadow = true;
     pivot.add(mesh);
     this.scene.add(pivot);
@@ -172,7 +174,7 @@ export class BuildingCollapse {
       g.rotateX((R() - 0.5) * 0.6);
       // Spread over the footprint, heaped toward the side it fell to.
       const x = b.x + (R() - 0.5) * (b.w - 1) + fx * R() * 1.5, z = b.z + (R() - 0.5) * (b.d - 1) + fz * R() * 1.5;
-      g.translate(x, h / 2 - 0.1 + R() * 0.6, z);
+      g.translate(x, (b.baseY || 0) + h / 2 - 0.1 + R() * 0.6, z);
       const c = pick(Math.floor(R() * n)).multiplyScalar(0.75 + R() * 0.25);
       const ng = g.toNonIndexed();
       g.dispose();

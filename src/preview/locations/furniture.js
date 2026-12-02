@@ -215,6 +215,19 @@ export function woodRail(g) {
   B(g, 2.45, 0.12, 0.16, 0x7a5232, 0, 1.0, 0);
   for (let i = 0; i < 7; i++) B(g, 0.07, 0.9, 0.07, 0x7a5232, -0.9 + i * 0.3, 0.1, 0);
 }
+// DESERT MINE: a painted board on a post (a mine or town sign), a lump of
+// sandstone (knocked about, rolls).
+export function woodSign(g) {
+  B(g, 0.16, 2.2, 0.16, 0x5a3a22, 0, 0, 0);
+  B(g, 1.6, 0.7, 0.08, 0xd8c49a, 0, 1.35, 0.1);
+  B(g, 1.7, 0.08, 0.1, 0x5a3a22, 0, 2.05, 0.1);
+  for (let i = 0; i < 4; i++) B(g, 0.22, 0.3, 0.02, 0x4a3426, -0.48 + i * 0.32, 1.55, 0.15);
+}
+export function sandRock(g) {
+  const m = ico(g, 0.55, 0xb0623c, 0, 0.38, 0);
+  m.scale.set(1.2, 0.75, 1);
+  ico(g, 0.3, 0x9a5232, 0.45, 0.2, 0.2);
+}
 export function capstan(g) {
   cyl(g, 0.55, 0.7, 0.3, 0x5a3a22, 0, 0, 0, 10);
   cyl(g, 0.38, 0.45, 0.8, 0x8a5a35, 0, 0.3, 0, 10);
@@ -262,6 +275,8 @@ export const FLYERS = {
   barrel: { build: barrel, mass: 0.7, r: 0.42, side: 0.36, roll: true, bounces: 2 },
   woodRail: { build: woodRail, mass: 0.5, r: 0.4, side: 0.08, panel: 2.4 },
   capstan: { build: capstan, mass: 2.6, r: 0.8, side: 0.55 },
+  woodSign: { build: woodSign, mass: 0.4, r: 0.4, side: 0.1, bounces: 2 },
+  sandRock: { build: sandRock, mass: 1.6, r: 0.7, side: 0.4, roll: true, bounces: 1 },
   ropeCoil: { build: ropeCoil, mass: 0.3, r: 0.5, side: 0.15, bounces: 2 },
   bricks: { build: brickPallet, mass: 2.5, r: 0.65, side: 0.3, bits: "brick", bitN: 12 },
   pipe: { build: pipe, mass: 3.0, r: 0.8, side: 0.6, roll: true },
