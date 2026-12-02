@@ -1,32 +1,29 @@
-// DESERT MINE (MAP 03): the terrain reset (the user's sketch): a mesa
-// island with two big playable levels, each about half of the usable area.
+// DESERT MINE (MAP 03): the terrain blueprint (the user's reference image),
+// reconstructed with hand-placed geometry. Fixed: the same island, roads
+// and slopes every run (the run's seed does not change the terrain).
 //
-//   upper   (UP, about 32 m) the north half: room for the town and the
-//           headframe yard; a ring road round it
-//   lower   (LOW, about 14 m) the south half, 18 m below: room for the
-//           excavation yards, warehouses and the powder depot; a ring road
-// The cliff between them runs across the middle, irregular, layered
-// sandstone, too steep for any car. Round the outside the island drops
-// away behind a low rock lip (no wall of cliffs round a basin).
-//
-//   roads    one dirt colour everywhere (level roads and slopes alike)
-//   (1)(2)(3) three long winding slopes from the lower level up into the
-//           upper one: west and east along the island's edges, and up a
-//           notch cut into the middle (all cut into the ground, no
-//           embankments across the lower level, no bridges)
-//   M1 M2   two straight rocky chutes up the cliff: only the monster
-//           truck's `climb` takes them; drawn dark and rocky
-// Reserved, not built (this phase): building zones on both levels, mining
-// railway routes (with short gaps for trestles), MINI passages and adit
-// pairs, and candidate spots for randomised content (world/mine-plan.js).
+//   island  an irregular rounded mesa, walled all round by big blocky
+//           sandstone formations (the rim: no car climbs it, none can
+//           leave the island except through a gate cut)
+//   upper   (UP, about 32 m) the north half: an outer road along the rim
+//           (north) and an inner road along the cliff top, joined at both
+//           ends: the plateau between them is the space for the town
+//   lower   (LOW, about 14 m) the south half: the front road along the rim
+//   (3)     the west slope, down along the island's west rim
+//   (1)     the east slope, down along the east rim
+//   (2)     the centre slope, an S down a broad stepped band of rock in the
+//           middle, then a short road on to the front road
+//   M1 M2   rocky chutes up the cliff, slanting up to the north-east,
+//           dark: only the monster truck's `climb` takes them
+//   T1 T2   reserved adit openings: T1 in a rock knoll up top (north-east),
+//           T2 at the cliff foot just east of M1
+// One dirt road colour, light sand, red sandstone cliffs and rim.
 import { mulberry32 } from "./citygen.js";
 
 export const LEVEL = Object.freeze({ low: 14, up: 32 });
-export const G = 150; // the height map reaches past the map's edge
+export const G = 150;
 export const GN = 2 * G;
-const EDGE = 97; // the island's playable edge (mean)
 
-// Smooth value noise (seeded), a few octaves, 0..1.
 export function noise2(R) {
   const P = new Float32Array(1024);
   for (let i = 0; i < 1024; i++) P[i] = R();
@@ -43,53 +40,63 @@ export function noise2(R) {
   };
 }
 
-// The cliff line between the levels, west to east (lower to the south).
-export const CLIFF = [
-  [-130, 6], [-72, 4], [-56, -6], [-40, -2], [-24, 10], [-8, 8], [8, -6], [24, -4], [40, 6], [58, 2], [74, -6], [130, -2],
+// The island's inner edge (where the rim formations start), clockwise from
+// the north-west.
+const OUTLINE = [
+  [-78, -94], [-40, -99], [0, -96], [40, -100], [76, -94], [97, -72], [100, -36], [98, 8], [101, 48], [92, 86], [62, 99],
+  [22, 96], [-20, 100], [-60, 97], [-92, 84], [-100, 46], [-97, 6], [-100, -38], [-96, -74],
 ].map(([x, z]) => ({ x, z }));
-
-// Junctions: u upper, l lower.
+// The cliff line between the levels (lower to the south). In the middle
+// it bends south round the broad stepped band the centre slope winds
+// down.
+export const CLIFF = [
+  [-130, -3], [-80, -5], [-62, -9], [-44, -5], [-28, -1], [-18, 21], [0, 27], [18, 21], [28, -1], [44, -5], [62, -9], [80, -5], [130, -3],
+].map(([x, z]) => ({ x, z }));
+// Junctions (u upper, l lower) and gates.
 const NODES = {
-  // lower ring and the slopes' feet
-  W3: [-68, 32, "l"], SW: [-60, 78, "l"], S: [0, 84, "l"], SE: [60, 76, "l"], E1: [70, 30, "l"], F2: [-2, 32, "l"],
-  // upper ring, the cliff-top roads and the slopes' tops
-  T3: [-60, -80, "u"], NW: [-30, -86, "u"], T2: [0, -78, "u"], NE: [30, -86, "u"], T1: [60, -80, "u"],
-  GN: [0, -104, "u"], GW: [-104, -62, "u"], GE: [104, -62, "u"],
+  U3: [-74, -56, "u"], NW: [-50, -84, "u"], N: [0, -86, "u"], NE: [50, -84, "u"], U1: [74, -56, "u"],
+  IW: [-60, -28, "u"], I2: [0, -34, "u"], IE: [60, -28, "u"],
+  L3: [-66, 64, "l"], SW: [-44, 86, "l"], S: [0, 88, "l"], SE: [44, 86, "l"], L1: [66, 64, "l"], L2: [0, 58, "l"],
+  GN: [0, -108, "u"], GW: [-108, -64, "u"], GE: [108, -64, "u"],
 };
-// The slopes: their winding lines, foot (lower) to top (upper).
-const SLOPES = [
-  { name: "west", label: "3", from: "W3", to: "T3", via: [[-84, 16], [-88, -12], [-86, -38], [-76, -60]] },
-  { name: "centre", label: "2", from: "F2", to: "T2", via: [[-12, 10], [8, -12], [-8, -38], [6, -60]] },
-  { name: "east", label: "1", from: "E1", to: "T1", via: [[86, 14], [90, -14], [88, -40], [76, -62]] },
-];
-// Level roads: [a, b, width, bow].
+// Roads: [a, b, width, via points] (curves through them, smoothed).
 const ROADS = [
-  ["W3", "SW", 11, 4], ["SW", "S", 11, -5], ["S", "SE", 11, 5], ["SE", "E1", 11, -4],
-  ["W3", "F2", 10, -5], ["F2", "E1", 10, 5],
-  ["T3", "NW", 11, 3], ["NW", "T2", 11, -3], ["T2", "NE", 11, 3], ["NE", "T1", 11, -3],
-  ["T2", "GN", 11, 0], ["T3", "GW", 11, 0], ["T1", "GE", 11, 0],
+  ["U3", "NW", 11, [[-66, -74]]], ["NW", "N", 11, [[-26, -88]]], ["N", "NE", 11, [[26, -88]]], ["NE", "U1", 11, [[66, -74]]],
+  ["U3", "IW", 10, [[-70, -40]]], ["IW", "I2", 10, [[-40, -20], [-18, -28]]], ["I2", "IE", 10, [[18, -28], [40, -20]]], ["IE", "U1", 10, [[70, -40]]],
+  ["L3", "SW", 11, [[-58, 78]]], ["SW", "S", 11, [[-22, 90]]], ["S", "SE", 11, [[22, 90]]], ["SE", "L1", 11, [[58, 78]]],
+  ["L2", "S", 10, [[5, 72]]],
+  ["N", "GN", 11, []], ["U3", "GW", 11, [[-92, -62]]], ["U1", "GE", 11, [[92, -62]]],
 ];
-// MONSTER chutes: [cliff segment, t].
-const CHUTES = [[2, 0.5], [9, 0.5]];
+// The slopes, foot (lower) to top (upper).
+const SLOPES = [
+  { name: "west", label: "3", from: "L3", to: "U3", via: [[-80, 46], [-88, 20], [-90, -6], [-87, -32]] },
+  { name: "centre", label: "2", from: "L2", to: "I2", via: [[10, 46], [-9, 28], [9, 8], [-7, -12]] },
+  { name: "east", label: "1", from: "L1", to: "U1", via: [[80, 46], [88, 20], [90, -6], [87, -32]] },
+];
+// MONSTER chutes: foot (lower) and top (upper) points, slanting NE.
+const CHUTES = [
+  { label: "M1", a: [-52, 18], b: [-38, -24] },
+  { label: "M2", a: [36, 18], b: [50, -24] },
+];
 const GATES = [["GN", 0, -1, "NORTH GATE", "north"], ["GW", -1, 0, "WEST GATE", "west"], ["GE", 1, 0, "EAST GATE", "east"]];
-// Rock outcrops on the levels (terrain, a few metres high; some later a
-// MINI passage between two of them).
+// Sandstone formations on the levels (big blocky rocks), T1's knoll first.
 const OUTCROPS = [
-  { x: 30, z: 64, r: 4.5, h: 6 }, { x: 40, z: 70, r: 4.5, h: 5 }, { x: -12, z: 62, r: 5, h: 5 },
-  { x: -78, z: -88, r: 4, h: 4 }, { x: 80, z: -86, r: 5, h: 6 }, { x: 78, z: 86, r: 4.5, h: 4 },
+  { x: 80, z: -80, r: 6, h: 7, knoll: true },
+  { x: 30, z: 66, r: 4.5, h: 6 }, { x: 39, z: 72, r: 4.5, h: 5 }, { x: -24, z: 70, r: 4.5, h: 5 }, { x: -70, z: 84, r: 4, h: 4 },
+  { x: -84, z: -84, r: 4.5, h: 5 }, { x: -66, z: -50, r: 3.5, h: 4 }, { x: 66, z: -50, r: 3.5, h: 4 }, { x: 80, z: 84, r: 4, h: 4 },
 ];
 // Dry washes on the reserved railway routes (short gaps for trestles).
 export const WASHES = [
-  { pts: [[-45, -62], [-44, -48]], depth: 2.8, half: 3 },
-  { pts: [[45, -62], [44, -48]], depth: 2.8, half: 3 },
-  { pts: [[-30, 66], [-29, 50]], depth: 2.8, half: 3 },
+  { pts: [[-22, -54], [-21, -40]], depth: 2.6, half: 3 },
+  { pts: [[30, -54], [29, -40]], depth: 2.6, half: 3 },
+  { pts: [[-40, 78], [-40, 60]], depth: 2.8, half: 3 },
 ].map((w) => ({ ...w, pts: w.pts.map(([x, z]) => ({ x, z })) }));
 
 const gi = (c, r) => r * GN + c;
 const cw = (c) => -G + c + 0.5;
-
 export function buildTerrain(seed) {
-  const R = mulberry32(seed ^ 0x5eed);
+  void seed; // (fixed terrain: the same every run)
+  const R = mulberry32(0x5eed);
   const fbm = noise2(R);
   const grid = new Float32Array(GN * GN);
   const roadMask = new Uint8Array(GN * GN); // 1 road, 2 shoulder
@@ -116,29 +123,55 @@ export function buildTerrain(seed) {
     }
     return inside(x, z) ? -best : best;
   };
-  // The island's edge: a rounded square, a little irregular.
+  // The island's edge: signed distance to the outline (+ outside).
+  const inOutline = (x, z) => {
+    let c = false;
+    for (let i = 0, j = OUTLINE.length - 1; i < OUTLINE.length; j = i++) {
+      const a = OUTLINE[i], b = OUTLINE[j];
+      if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c;
+    }
+    return c;
+  };
   const edgeDist = (x, z) => {
-    const p = 6, d = Math.pow(Math.pow(Math.abs(x), p) + Math.pow(Math.abs(z), p), 1 / p);
-    return d - EDGE + (fbm(x / 14 + 9, z / 14 - 3, 2) - 0.5) * 7;
+    let best = Infinity;
+    for (let i = 0, j = OUTLINE.length - 1; i < OUTLINE.length; j = i++) {
+      const a = OUTLINE[j], b = OUTLINE[i], L2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / L2));
+      best = Math.min(best, Math.hypot(x - a.x - (b.x - a.x) * t, z - a.z - (b.z - a.z) * t));
+    }
+    return (inOutline(x, z) ? -best : best) + (fbm(x / 9 + 9, z / 9 - 3, 2) - 0.5) * 4;
   };
   const rollUp = (x, z) => (fbm(x / 34 + 11, z / 34 - 4, 2) - 0.5) * 3;
   const rollLow = (x, z) => (fbm(x / 30 - 6, z / 30 + 9, 2) - 0.5) * 2.6;
   // The cliff: big layered steps (two, with a narrow ledge), steep.
-  const cliffW = (x, z) => 7 + 5 * fbm(x / 22 + 3, z / 22 + 8, 2);
+  const centre = (x) => Math.max(0, Math.min(1, (30 - Math.abs(x)) / 10)); // (the stepped band in the middle)
+  const cliffW = (x, z) => 7 + 5 * fbm(x / 22 + 3, z / 22 + 8, 2) + 26 * centre(x);
+  // (The band: three steep steps with level ledges between.)
+  const band = (t) => (t <= 0 ? 0 : t < 0.1 ? (t / 0.1) * 0.34 : t < 0.33 ? 0.34 : t < 0.43 ? 0.34 + ((t - 0.33) / 0.1) * 0.33 : t < 0.66 ? 0.67 : t < 0.76 ? 0.67 + ((t - 0.66) / 0.1) * 0.33 : 1);
   const steps = (t) => (t <= 0 ? 0 : t < 0.4 ? (t / 0.4) * 0.46 : t < 0.55 ? 0.46 + ((t - 0.4) / 0.15) * 0.06 : t < 1 ? 0.52 + ((t - 0.55) / 0.45) * 0.48 : 1);
   for (let r = 0; r < GN; r++)
     for (let c = 0; c < GN; c++) {
       const x = cw(c), z = cw(r), i = gi(c, r);
       const sd = cliffDist(x, z) + (fbm(x / 10 + 1, z / 10 + 2, 2) - 0.5) * 7;
       const low = LEVEL.low + rollLow(x, z), up = LEVEL.up + rollUp(x, z);
-      let h = low + (up - low) * steps(sd / cliffW(x, z));
+      const cw2 = cliffW(x, z), kc = centre(x);
+      let h = low + (up - low) * (steps(sd / cw2) * (1 - kc) + band(sd / cw2) * kc);
+      if (sd > 0.5 && sd < cw2 - 0.5) kindMap[i] = 9; // (the cliff and the stepped band: rock)
       sideOf[i] = sd > 0 ? 1 : -1;
-      // The edge: a low rock lip, then the drop away to the plain below.
+      // The rim: big blocky sandstone formations round the island (steep
+      // inside, a layered drop outside to the plain far below).
       const e = edgeDist(x, z);
-      if (e > -2) {
-        const lip = e < 2 ? 2.4 * Math.sin(((e + 2) / 4) * Math.PI * 0.5) : e < 5 ? 2.4 : 2.4 - (e - 5) * 2.2;
-        h = Math.max(1.5, h + lip + (e > 5 ? 0 : (fbm(x / 3, z / 3) - 0.5) * 1.2));
-        if (e > 0) sideOf[i] = 0;
+      if (e > -1) {
+        // (Block by block: big formations of different heights.)
+        const bx = Math.floor((x + 3 * Math.sin(z / 7)) / 9), bz = Math.floor((z + 3 * Math.sin(x / 7)) / 9);
+        const hb = (((bx * 73856093) ^ (bz * 19349663)) >>> 0) % 1000 / 1000;
+        const rimH = 8 + Math.round(hb * 4) * 2;
+        const up2 = e < 2.5 ? Math.max(0, (e + 1) / 3.5) : 1;
+        let rim = h + rimH * up2 * up2 * (3 - 2 * up2);
+        if (e > 10) rim = Math.max(1, rim - (e - 10) * 3 - (e > 16 ? (e - 16) * 4 : 0));
+        h = e > 10 ? rim : Math.max(h, rim);
+        if (e > -0.5) sideOf[i] = 0;
+        if (e > 0.5) kindMap[i] = 9;
       }
       grid[i] = h;
     }
@@ -185,21 +218,17 @@ export function buildTerrain(seed) {
   };
   for (const [name, [x0, z0, lvl]] of Object.entries(NODES)) {
     const gate = GATES.find((g) => g[0] === name);
-    const x = x0 + (gate ? 0 : (R() - 0.5) * 3), z = z0 + (gate ? 0 : (R() - 0.5) * 3);
+    const x = x0, z = z0;
     const hx = gate ? x - gate[1] * 18 : x, hz = gate ? z - gate[2] * 18 : z;
     const h = avgH(hx, hz);
     addNode(name, x, z, lvl, lvl === "u" ? Math.min(LEVEL.up + 1.5, Math.max(LEVEL.up - 1.5, h)) : Math.min(LEVEL.low + 1.3, Math.max(LEVEL.low - 1.3, h)));
   }
   const edges = [];
-  const bowPath = (A, B, bend, step = 5) => {
-    const L = Math.hypot(B.x - A.x, B.z - A.z), nx = -(B.z - A.z) / L, nz = (B.x - A.x) / L;
-    const k = Math.max(4, Math.round(L / step)), bow = bend * (0.8 + R() * 0.4), pts = [];
-    for (let i = 0; i <= k; i++) {
-      const t = i / k, sw = Math.sin(Math.PI * t) * bow + Math.sin(2 * Math.PI * t) * bow * 0.2;
-      pts.push({ x: A.x + (B.x - A.x) * t + nx * sw, z: A.z + (B.z - A.z) * t + nz * sw });
-    }
-    pts[0] = { x: A.x, z: A.z };
-    pts[k] = { x: B.x, z: B.z };
+  // A smooth curve through a road's points (fixed, hand placed).
+  const curve = (A, B, via) => {
+    let pts = [{ x: A.x, z: A.z }, ...via.map(([x, z]) => ({ x, z })), { x: B.x, z: B.z }];
+    pts = resample(pts, 3);
+    for (let pass = 0; pass < 10; pass++) for (let k = 1; k < pts.length - 1; k++) pts[k] = { x: (pts[k - 1].x + 2 * pts[k].x + pts[k + 1].x) / 4, z: (pts[k - 1].z + 2 * pts[k].z + pts[k + 1].z) / 4 };
     return pts;
   };
   // A level road rolls with the ground (smoothed), held to its junctions'
@@ -224,8 +253,8 @@ export function buildTerrain(seed) {
       return mid + (lin - mid) * w;
     };
   };
-  for (const [a, b, width, bend] of ROADS) {
-    const A = byName[a], B = byName[b], pts = bowPath(A, B, bend);
+  for (const [a, b, width, via] of ROADS) {
+    const A = byName[a], B = byName[b], pts = curve(A, B, via);
     const gate = GATES.some((g) => g[0] === a || g[0] === b);
     edges.push({ id: edges.length, a: A.id, b: B.id, kind: "road", curve: 0, width, pts, prof: gate ? (t) => A.h + (B.h - A.h) * t : levelProfile(pts, A.h, B.h), names: [a, b] });
   }
@@ -235,9 +264,7 @@ export function buildTerrain(seed) {
   const slopes = [];
   for (const sl of SLOPES) {
     const A = byName[sl.from], B = byName[sl.to];
-    let pts = [{ x: A.x, z: A.z }, ...sl.via.map(([x, z]) => ({ x, z })), { x: B.x, z: B.z }];
-    pts = resample(pts, 3);
-    for (let pass = 0; pass < 16; pass++) for (let k = 1; k < pts.length - 1; k++) pts[k] = { x: (pts[k - 1].x + 2 * pts[k].x + pts[k + 1].x) / 4, z: (pts[k - 1].z + 2 * pts[k].z + pts[k + 1].z) / 4 };
+    const pts = curve(A, B, sl.via);
     const L = withLengths(pts).total;
     // (Level for the first and last 10 m: room to turn in at both ends.)
     const flat = 7 / L;
@@ -248,7 +275,7 @@ export function buildTerrain(seed) {
   // ---- carving: every road cut into what stands above it, built up over
   // what lies below (level roads only: a little), gate cuts.
   const wallK = (x, z) => 1.3 + 0.9 * fbm(x / 16 + 7, z / 16 + 3, 2);
-  const carvePoly = (pts, hAt, half, shoulder = 1.6) => {
+  const carvePoly = (pts, hAt, half, shoulder = 1.6, fillK = 0.5) => {
     const path = withLengths(pts);
     const reach = half + shoulder + 22;
     const minx = Math.min(...pts.map((p) => p.x)) - reach, maxx = Math.max(...pts.map((p) => p.x)) + reach;
@@ -282,7 +309,7 @@ export function buildTerrain(seed) {
             if (!roadMask[i] && bd <= half + shoulder) (roadMask[i] = 2), kindMap[i] !== 9 && (kindMap[i] = 2);
           }
         } else {
-          const g = h - sh * 0.12 - over * 0.5;
+          const g = h - sh * 0.12 - over * fillK;
           if (g > grid[i]) {
             grid[i] = g;
             if (!roadMask[i] && bd <= half + shoulder) roadMask[i] = 2;
@@ -295,8 +322,9 @@ export function buildTerrain(seed) {
   for (const [name, dx, dz, label, id] of GATES) {
     const n = byName[name];
     // (Out over the edge on a natural causeway to the plain.)
-    carvePoly([{ x: n.x, z: n.z }, { x: n.x + dx * 60, z: n.z + dz * 60 }], () => n.h, 6.5, 1);
-    exits.push({ id: `${id}-${Math.round(dx ? n.z : n.x)}`, name: label, dx, dz, x: dx ? dx * 140 : n.x, z: dz ? dz * 140 : n.z, anchor: { x: n.x, z: n.z }, level: n.h });
+    // (A short causeway: the gate line 124 m out, the road a little past.)
+    carvePoly([{ x: n.x, z: n.z }, { x: n.x + dx * 24, z: n.z + dz * 24 }], () => n.h, 6.5, 1, 2.5);
+    exits.push({ id: `${id}-${Math.round(dx ? n.z : n.x)}`, name: label, dx, dz, x: dx ? dx * 124 : n.x, z: dz ? dz * 124 : n.z, gate: 124, anchor: { x: n.x, z: n.z }, level: n.h });
   }
   smoothRoads(grid, roadMask, 4);
   const field = { field: true, over: true, x: 0, z: 0, ux: 1, uz: 0, len: G, w: G, h: 60, grid, n: GN, half: G, hill: true, cliff: true, takeoff: 99 };
@@ -304,14 +332,11 @@ export function buildTerrain(seed) {
   // ---- MONSTER chutes: straight up the cliff, a rocky pitch (about 1 in
   // 1.8) between short level runs; dark rock.
   const steep = [];
-  for (const [k, t] of CHUTES) {
-    const { a, b } = segs[k];
-    const px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t, L = Math.hypot(b.x - a.x, b.z - a.z);
-    let nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L;
-    if (H0(px + nx * 16, pz + nz * 16) < H0(px - nx * 16, pz - nz * 16)) (nx = -nx), (nz = -nz);
-    const lo = { x: px - nx * 24, z: pz - nz * 24 }, hi = { x: px + nx * 24, z: pz + nz * 24 };
+  for (const ch of CHUTES) {
+    const lo = { x: ch.a[0], z: ch.a[1] }, hi = { x: ch.b[0], z: ch.b[1] };
+    const Lc = Math.hypot(hi.x - lo.x, hi.z - lo.z), nx = (hi.x - lo.x) / Lc, nz = (hi.z - lo.z) / Lc;
     const hLo = H(lo.x, lo.z), hHi = H(hi.x, hi.z);
-    const run = 48, pitch = (hHi - hLo) / 0.55, a0 = (run - pitch) / 2;
+    const run = Lc, pitch = (hHi - hLo) / 0.55, a0 = (run - pitch) / 2;
     const prof = (s) => hLo + (hHi - hLo) * Math.max(0, Math.min(1, (s - a0) / pitch));
     forCellsSeg(lo, hi, 4.6, (i, tt, d) => {
       if (roadMask[i] === 1) return;
@@ -321,10 +346,10 @@ export function buildTerrain(seed) {
         kindMap[i] = 7;
       } else if (h < grid[i]) grid[i] = h;
     });
-    steep.push({ a: lo, b: hi, from: hLo, to: hHi, slope: 0.55, pitch, ux: nx, uz: nz, w: 2.8, label: `M${steep.length + 1}` });
+    steep.push({ a: lo, b: hi, from: hLo, to: hHi, slope: 0.55, pitch, ux: nx, uz: nz, w: 2.8, label: ch.label });
   }
-  fillTraps(grid, roadMask);
-  return { grid, field, roadMask, kindMap, roadDist, sideOf, base, nodes, byName, edges, slopes, steep, exits, segs, cliffDist, edgeDist, H, fbm, R, outcrops: OUTCROPS, washes: WASHES, cliff: CLIFF };
+  fillTraps(grid, roadMask, 0.33, sideOf.map((v) => (v === 0 ? 1 : 0)));
+  return { grid, field, roadMask, kindMap, roadDist, sideOf, base, nodes, byName, edges, slopes, steep, exits, segs, cliffDist, edgeDist, H, fbm, R, outcrops: OUTCROPS, washes: WASHES, cliff: CLIFF, outline: OUTLINE };
 
   function forCellsSeg(a, b, rad, fn) {
     const L = Math.hypot(b.x - a.x, b.z - a.z);
@@ -342,7 +367,7 @@ export function buildTerrain(seed) {
 // Every cell an ordinary car can reach from the roads (up a slope it can
 // climb, or down anything) must lead back to a road the same way; cells
 // that do not (hollows) are raised just enough, repeatedly.
-export function fillTraps(grid, mask, climb = 0.33) {
+export function fillTraps(grid, mask, climb = 0.33, off = null) {
   const n = GN, total = n * n;
   for (let round = 0; round < 14; round++) {
     const fwd = new Uint8Array(total), q = new Int32Array(total);
@@ -352,6 +377,8 @@ export function fillTraps(grid, mask, climb = 0.33) {
       const u = q[h++], c = u % n;
       for (const v of [u - 1, u + 1, u - n, u + n]) {
         if (v < 0 || v >= total || fwd[v] || (v === u - 1 && c === 0) || (v === u + 1 && c === n - 1)) continue;
+        // (Off the island: out of play, never filled.)
+        if (off && off[v] && mask[v] !== 1) continue;
         if (grid[v] - grid[u] <= climb) (fwd[v] = 1), (q[t++] = v);
       }
     }

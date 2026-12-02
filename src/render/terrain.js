@@ -313,7 +313,9 @@ export function buildTerrainMesh(layout) {
     const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3, mz = (az + bz + cz) / 3;
     const kd = kindAt(mx, mz);
     let hex;
-    if (kd && KCOL[kd] && (!steep || kd === 7 || kd === 1)) hex = KCOL[kd];
+    if (layout.plan && my < 7) hex = my < 3 ? 0x2e2436 : 0x5a3a3a; // (below the island: dusk shadow)
+    else if (kd === 9 && layout.plan) hex = steep ? ROCK_LAYERS[((Math.floor(my / 2.6) % ROCK_LAYERS.length) + ROCK_LAYERS.length) % ROCK_LAYERS.length] : my > 30 ? 0xd2784a : 0xc8693e;
+    else if (kd && KCOL[kd] && (!steep || kd === 7 || kd === 1)) hex = KCOL[kd];
     else if (steep) hex = ROCK_LAYERS[((Math.floor(my / 2.6) % ROCK_LAYERS.length) + ROCK_LAYERS.length) % ROCK_LAYERS.length];
     else hex = layout.plan ? (my < 9 ? 0xb8764a : 0xe8c892) : my > 24 ? 0xc46e40 : my > 19 ? 0xd28451 : 0xdcaa72;
     cA.setHex(hex);
@@ -372,10 +374,12 @@ export function buildTerrainMesh(layout) {
       extra.push(q.index ? q.toNonIndexed() : q);
     }
   };
-  for (let k = 0; k < 30; k++) {
-    const a = (k / 30) * Math.PI * 2 + hash(k, 3) * 0.15, d = 215 + hash(k, 9) * 70;
-    mesa(Math.cos(a) * d, Math.sin(a) * d, 30 + hash(k, 5) * 26, 18 + hash(k, 7) * 22, k);
-  }
+  // (DESERT MINE's island (layout.plan) stands alone: no far mesas.)
+  if (!layout.plan)
+    for (let k = 0; k < 30; k++) {
+      const a = (k / 30) * Math.PI * 2 + hash(k, 3) * 0.15, d = 215 + hash(k, 9) * 70;
+      mesa(Math.cos(a) * d, Math.sin(a) * d, 30 + hash(k, 5) * 26, 18 + hash(k, 7) * 22, k);
+    }
   // The adits: a dark opening in the cliff foot, a timber frame.
   for (const t of layout.tunnels || [])
     for (const pt of [t.a, t.b]) {

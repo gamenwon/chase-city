@@ -81,9 +81,8 @@ export const MAPS = Object.freeze({
     theme: DOWNTOWN_THEME,
     ready: true,
   }),
-  // DESERT MINE: a mining town round an open pit, four terrace levels,
-  // wooden trestles, outcrops the monster truck climbs, cracks and adits
-  // only the mini fits (world/mine.js). A new mine every run (seeded).
+  // DESERT MINE: a mesa island on two levels from the user's blueprint
+  // (world/mine-terrain.js); the terrain is the same every run.
   mine: Object.freeze({
     id: "mine",
     name: "데저트 마인",

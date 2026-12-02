@@ -89,27 +89,24 @@ export function planMine(T, graph) {
     railways.push(line);
     for (let k = 1; k < line.pts.length; k++) keep.push({ a: line.pts[k - 1], b: line.pts[k], rad: 3 });
   };
-  railLine("upper west", "upper", [[-64, -55], [-44, -55], [-24, -56]]);
-  railLine("upper east", "upper", [[24, -56], [44, -55], [64, -55]]);
-  railLine("lower", "lower", [[-52, 58], [-30, 58], [-8, 54], [14, 52]]);
+  railLine("upper west", "upper", [[-50, -44], [-21, -46], [-4, -48]]);
+  railLine("upper east", "upper", [[6, -48], [29, -46], [50, -44]]);
+  railLine("lower", "lower", [[-62, 66], [-40, 68], [-32, 62]]);
   // ---- MINI: the passage between the two lower outcrops, the adit pair.
   const oc = T.outcrops;
-  const pa = oc[0], pb = oc[1];
+  const pa = oc[1], pb = oc[2];
   const mini = {
     passage: { x: (pa.x + pb.x) / 2, z: (pa.z + pb.z) / 2, a: { x: pa.x, z: pa.z }, b: { x: pb.x, z: pb.z }, level: "lower" },
     adits: [],
   };
   {
-    // Below: the foot of the cliff (segment 3), facing out.
-    const { a, b } = T.segs[3], t = 0.65, L = Math.hypot(b.x - a.x, b.z - a.z);
-    const px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t;
-    let nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L;
-    if (H(px + nx * 14, pz + nz * 14) > H(px - nx * 14, pz - nz * 14)) (nx = -nx), (nz = -nz);
-    let s = 0;
-    while (s < 20 && H(px + nx * s, pz + nz * s) > LEVEL.low + 2.5) s += 0.5;
-    const low = { x: px + nx * (s + 1.4), z: pz + nz * (s + 1.4), nx, nz, y: H(px + nx * (s + 3), pz + nz * (s + 3)), level: "lower" };
-    // Up top: the knoll (the upper east outcrop), its south face.
-    const k = oc[4];
+    // Below (T2): the cliff foot just east of M1's foot, facing south.
+    const px = -32;
+    let z = 44;
+    while (z > 0 && H(px, z) < LEVEL.low + 2.5) z -= 0.5;
+    const low = { x: px, z: z + 1.6, nx: 0, nz: 1, y: H(px, z + 4), level: "lower" };
+    // Up top (T1): the knoll in the north-east, its west face.
+    const k = oc[0];
     const up = { x: k.x - k.r * 1.3 - 0.8, z: k.z, nx: -1, nz: 0, y: H(k.x - k.r * 1.3 - 3, k.z), level: "upper" };
     mini.adits.push({ a: low, b: up, length: Math.hypot(up.x - low.x, up.z - low.z) });
     for (const p of [low, up]) keep.push({ a: p, b: { x: p.x + p.nx * 10, z: p.z + p.nz * 10 }, rad: 4 });
@@ -143,7 +140,7 @@ export function planMine(T, graph) {
       }
     return near ? { lo, hi } : null;
   };
-  for (const [w, d] of [[36, 24], [30, 20], [24, 18], [20, 14], [16, 12]])
+  for (const [w, d] of [[44, 20], [36, 24], [30, 20], [24, 18], [20, 14], [16, 12]])
     for (const lvl of [1, -1])
       for (let z = -94; z <= 94 - d; z += 2)
         for (let x = -94; x <= 94 - w; x += 2) {
