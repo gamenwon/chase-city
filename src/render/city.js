@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { civilianCarGeometry } from "./kit.js";
-import { trafficGeometry, TRAFFIC_TYPES } from "./cartoon.js";
+import { trafficGeometry, TRAFFIC_TYPES, PORT_TRAFFIC } from "./cartoon.js";
 // Civilian traffic types (cartoon redesign) and how common each is: the
 // type of a car follows from its id (stable for the whole run).
 const TYPES = Object.keys(TRAFFIC_TYPES);
@@ -26,10 +26,13 @@ class InstancedSet {
   traverse(fn) { for (const x of this.meshes) fn(x); }
 }
 const TYPE_SHARE = { city: 0.28, compact: 0.22, taxi: 0.16, van: 0.14, bus: 0.08, cargo: 0.12 };
-export function trafficType(id) {
+// PORT CITY: only the harbour's own period trucks.
+const PORT_SHARE = { harbourTruck: 0.24, fishTruck: 0.2, flatbed: 0.2, barrelTruck: 0.18, harbourUtility: 0.18 };
+export function trafficType(id, port = false) {
   let h = ((id * 2654435761) >>> 0) / 4294967296, acc = 0;
-  for (const t of TYPES) if ((acc += TYPE_SHARE[t]) > h) return t;
-  return "city";
+  const share = port ? PORT_SHARE : TYPE_SHARE;
+  for (const t of port ? PORT_TRAFFIC : TYPES) if ((acc += share[t]) > h) return t;
+  return port ? "harbourTruck" : "city";
 }
 void civilianCarGeometry;
 import { carStage } from "../game/city.js";
@@ -94,6 +97,21 @@ const PROP_PARTS = {
     { geo: "ico", size: [1.1, 1.3, 1.1], at: [0, 4.9, 0], color: 0x3da04a },
   ],
 };
+// PORT CITY's street lamp: a cast-iron post (green-black) with collars,
+// a scrolled arm and a hanging lantern (the head where the plain lamp's
+// is, so the night lights stay put).
+const HARBOUR_LAMP = [
+  { geo: "box", size: [0.44, 0.5, 0.44], at: [0, 0.25, 0], color: 0x1f2a24 },
+  { geo: "box", size: [0.15, 4.3, 0.15], at: [0, 2.15, 0], color: 0x22302a },
+  { geo: "box", size: [0.28, 0.14, 0.28], at: [0, 1.1, 0], color: 0x1f2a24 },
+  { geo: "box", size: [0.26, 0.12, 0.26], at: [0, 3.3, 0], color: 0x1f2a24 },
+  { geo: "box", size: [0.08, 0.08, 1.15], at: [0, 4.42, 0.55], color: 0x1f2a24 },
+  { geo: "box", size: [0.06, 0.55, 0.06], at: [0, 4.15, 0.3], color: 0x1f2a24 },
+  { geo: "box", size: [0.52, 0.12, 0.52], at: [0, 4.33, 1.1], color: 0x1f2a24 },
+  { geo: "box", size: [0.38, 0.44, 0.38], at: [0, 4.05, 1.1], color: 0xffe2a0, emissive: 0xffc860 },
+  { geo: "box", size: [0.16, 0.12, 0.16], at: [0, 3.77, 1.1], color: 0x1f2a24 },
+  { geo: "box", size: [0.1, 0.22, 0.1], at: [0, 4.5, 1.1], color: 0x1f2a24 },
+];
 const SHIRTS = [0xe8473b, 0x2f6fd8, 0xf2b636, 0x3aa776, 0x9b59d0, 0xf07fb0];
 const SKIN = [0xf1c8a0, 0xc68a5a, 0x7d4f2f];
 const CAR_COLORS = [0x2457c5, 0xf4f4f0, 0xd62f2a, 0x3a3940, 0x2fa36b, 0xf5c01a, 0xf0781e, 0x1f6e6a];
@@ -141,11 +159,14 @@ export class CityLifeRenderer {
   buildCars() {
     const gfx = this.gfx;
     const carMat = gfx ? null : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, flatShading: true });
-    this.carMeshes = Object.fromEntries(TYPES.map((t) => {
+    // (Built on first use: each map only builds the types it drives.)
+    this.carMeshes = {};
+    this.carMesh = (t) => {
+      if (this.carMeshes[t]) return this.carMeshes[t];
       const m = gfx ? new InstancedSet(this, gfx.trafficParts(t), 40) : this.instanced(trafficGeometry(t), carMat, 40);
       m.count = 0;
-      return [t, m];
-    }));
+      return (this.carMeshes[t] = m);
+    };
     this.carKey = null;
   }
   // The material pass switched on or off: the cars rebuilt to match.
@@ -171,9 +192,10 @@ export class CityLifeRenderer {
     this.city = city;
     // Props: one instanced mesh per (kind, part).
     this.propMeshes = [];
-    for (const [kind, parts] of Object.entries(PROP_PARTS)) {
+    for (const [kind, parts0] of Object.entries(PROP_PARTS)) {
       const props = city.props.filter((p) => p.kind === kind);
       if (!props.length) continue;
+      const parts = kind === "lamp" && props[0].harbour ? HARBOUR_LAMP : parts0;
       const meshes = parts.map((part) => ({
         part,
         mesh: this.instanced(
@@ -407,8 +429,8 @@ export class CityLifeRenderer {
     const hills = (sim.layout?.mounds || []).filter((m) => m.hill);
     for (const t of city.traffic) {
       if (n >= 40) break;
-      const type = (t.vtype ??= trafficType(t.id));
-      const mesh = this.carMeshes[type], slot = per[type]++;
+      const type = (t.vtype ??= trafficType(t.id, !!sim.layout?.port));
+      const mesh = this.carMesh(type), slot = per[type]++;
       const stage = carStage(t);
       const wreck = t.state === "wreck";
       // A car that just went up hops and rolls a little.

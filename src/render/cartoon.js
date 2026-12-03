@@ -1055,7 +1055,127 @@ export function cargoTruck() {
   }
   return s.g;
 }
-export const TRAFFIC_TYPES = Object.freeze({ city: cityCar, compact: compactCar, taxi, van, bus, cargo: cargoTruck });
+// PORT CITY's own civilian traffic (only there): period harbour trucks
+// with long bonnets, separate fenders and wooden beds.
+// A long-bonnet cab (vintage), its fenders and running boards; the bed
+// starts behind the cab (returned z range).
+function oldCab(body, trim, opts = {}) {
+  const s = shell({ body, cabin: body, roof: trim, W: 1.96, L: 4.3, belt: 1.02, hood: 1.05, tail: 2.3, cabH: 1.26, lean: 0.16, backLean: 0.02, taper: 0.9, noseDrop: 0.16, r: 0.46, wheelZ: 1.5, ...opts });
+  faceKit(s, { round: true, grilleW: 0.62, grille: 0xc9c2ae, lampW: 0.34 });
+  const { g, o, zf, zb } = s;
+  for (const sx of [-1, 1]) {
+    // Front fender over the wheel, a running board along to the bed.
+    box(g, 0.34, 0.2, 1.3, trim, sx * (o.W / 2 + 0.1), o.r * 2 - 0.04, -o.wheelZ);
+    box(g, 0.3, 0.12, 0.5, trim, sx * (o.W / 2 + 0.1), o.r * 2 - 0.2, -o.wheelZ + 0.75);
+    box(g, 0.3, 0.06, 1.0, 0x2b2a30, sx * (o.W / 2 + 0.1), o.r * 2 - 0.32, -o.wheelZ + 1.35);
+    box(g, 0.34, 0.2, 1.2, trim, sx * (o.W / 2 + 0.1), o.r * 2 - 0.04, o.wheelZ);
+  }
+  // Bonnet centre seam and a radiator cap.
+  box(g, 0.06, 0.03, 1.0, trim, 0, o.belt - 0.06, zf + 0.55);
+  box(g, 0.12, 0.1, 0.12, 0xc9c2ae, 0, o.belt - 0.1, zf + 0.1);
+  return { s, g, o, z0: zb - 2.25, z1: zb + 0.05 };
+}
+// A wooden stake bed: plank floor, stake sides (open slats), tailboard.
+function stakeBed(g, o, z0, z1, h = 0.75, wood = 0x9a6a3c, dark = 0x5a3a22) {
+  const zc = (z0 + z1) / 2, L = z1 - z0, y = o.belt - 0.12;
+  box(g, o.W + 0.1, 0.16, L, dark, 0, y, zc);
+  for (let x = -o.W / 2 + 0.2; x < o.W / 2; x += 0.34) box(g, 0.28, 0.03, L - 0.06, wood, x, y + 0.16, zc);
+  for (const sx of [-1, 1]) {
+    for (let z = z0 + 0.1; z <= z1 - 0.05; z += L / 4) box(g, 0.1, h, 0.1, dark, sx * (o.W / 2 + 0.02), y + 0.16, z);
+    for (const k of [0.35, 0.8]) box(g, 0.06, 0.12, L - 0.1, wood, sx * (o.W / 2 + 0.03), y + 0.16 + h * k, zc);
+  }
+  for (const k of [0.35, 0.8]) box(g, o.W, 0.12, 0.06, wood, 0, y + 0.16 + h * k, z1 - 0.03);
+  box(g, o.W, h, 0.08, wood, 0, y + 0.16, z0 + 0.04);
+  return y + 0.19;
+}
+function barrelAt(g, x, y, z, r = 0.3, h = 0.72, upright = true) {
+  const m = add(g, ni(new THREE.CylinderGeometry(r, r * 0.92, h, 10)), 0x8a5a32, x, y + (upright ? h / 2 : r), z);
+  const b1 = add(g, ni(new THREE.CylinderGeometry(r + 0.015, r + 0.015, 0.05, 10)), 0x2e2a28, x, y + (upright ? h * 0.2 : r), z);
+  const b2 = add(g, ni(new THREE.CylinderGeometry(r + 0.015, r + 0.015, 0.05, 10)), 0x2e2a28, x, y + (upright ? h * 0.8 : r), z);
+  if (!upright) for (const q of [m, b1, b2]) q.rotation.z = Math.PI / 2;
+  if (!upright) { b1.position.x -= h * 0.3; b2.position.x += h * 0.3; }
+}
+// Vintage cargo truck: green cab, stake bed under a canvas tarp.
+export function harbourTruck() {
+  const { g, o, z0, z1 } = oldCab(0x2f6b4f, 0xe8dcc0);
+  const y = stakeBed(g, o, z0, z1, 0.7);
+  const zc = (z0 + z1) / 2, L = z1 - z0;
+  box(g, o.W - 0.1, 0.9, L - 0.2, 0xc8b88a, 0, y, zc);
+  for (let k = -0.35; k <= 0.35; k += 0.35) box(g, o.W - 0.04, 0.1, 0.06, 0x7a6a48, 0, y + 0.9, zc + k * L);
+  box(g, o.W - 0.3, 0.14, L - 0.4, 0xb7a676, 0, y + 0.9, zc);
+  return g;
+}
+// Fish truck: pale blue cab, a white insulated box with a blue band and a
+// fish on each side, crates on the roof rack.
+export function fishTruck() {
+  const { g, o, z0, z1 } = oldCab(0x2f6f8f, 0xf2ead2);
+  const zc = (z0 + z1) / 2, L = z1 - z0;
+  // (Pale sea-green box with a navy band: not white, so it never reads as
+  // an ambulance.)
+  box(g, o.W + 0.12, 1.7, L, 0xbfe0d8, 0, o.belt - 0.12, zc);
+  box(g, o.W + 0.16, 0.22, L + 0.02, 0x23405e, 0, o.belt + 0.2, zc);
+  box(g, o.W + 0.16, 0.08, L + 0.04, 0x8fb8ae, 0, o.belt + 1.56, zc);
+  for (const sx of [-1, 1]) {
+    // An orange fish: body, a diamond tail, an eye.
+    const x = sx * (o.W / 2 + 0.07), y = o.belt + 0.62, zf = zc - 0.35;
+    box(g, 0.04, 0.44, 0.8, 0xf08a3a, x, y, zf);
+    box(g, 0.04, 0.26, 0.2, 0xf08a3a, x, y + 0.09, zf - 0.48);
+    box(g, 0.04, 0.6, 0.14, 0xf08a3a, x, y - 0.08, zf + 0.5);
+    box(g, 0.04, 0.3, 0.12, 0xf08a3a, x, y + 0.07, zf + 0.6);
+    box(g, 0.05, 0.08, 0.08, 0x1f1e24, x, y + 0.26, zf - 0.22);
+  }
+  box(g, o.W, 0.08, 0.06, 0x8b8a8f, 0, o.belt - 0.12, z1 + 0.03);
+  for (const [x, z] of [[-0.45, zc - 0.5], [0.4, zc + 0.3]]) {
+    box(g, 0.7, 0.3, 0.5, 0xb98a52, x, o.belt + 1.64, z);
+    box(g, 0.72, 0.05, 0.52, 0x7a5232, x, o.belt + 1.78, z);
+  }
+  return g;
+}
+// Wooden flatbed: rust-red cab, a plank deck with lashed crates and
+// timber.
+export function flatbed() {
+  const { g, o, z0, z1 } = oldCab(0xa8452e, 0x2b2a30);
+  const zc = (z0 + z1) / 2, L = z1 - z0, y = o.belt - 0.12;
+  box(g, o.W + 0.2, 0.18, L + 0.1, 0x5a3a22, 0, y, zc);
+  for (let x = -o.W / 2 + 0.15; x < o.W / 2 + 0.1; x += 0.3) box(g, 0.25, 0.03, L, 0xb78450, x, y + 0.18, zc);
+  box(g, o.W + 0.1, 0.9, 0.1, 0x5a3a22, 0, y + 0.18, z0 + 0.05);
+  box(g, 0.8, 0.7, 0.8, 0xc49a5c, -0.45, y + 0.21, zc - 0.5);
+  box(g, 0.8, 0.6, 0.7, 0xb58a4c, 0.45, y + 0.21, zc - 0.55);
+  box(g, 0.7, 0.5, 0.7, 0xd0a868, -0.4, y + 0.91, zc - 0.5);
+  for (let k = 0; k < 3; k++) for (let j = 0; j < 2; j++) box(g, 0.32, 0.22, 1.1, 0xd9b27a, -0.5 + k * 0.34, y + 0.21 + j * 0.22, zc + 0.6);
+  for (const z of [zc - 0.5, zc + 0.6]) box(g, o.W + 0.24, 0.04, 0.06, 0xe0cfa0, 0, y + 1.0, z);
+  return g;
+}
+// Barrel truck: oxblood cab, a stake bed of rum barrels standing and one
+// row lying on top.
+export function barrelTruck() {
+  const { g, o, z0, z1 } = oldCab(0x6b2a2a, 0xd9c48c);
+  const y = stakeBed(g, o, z0, z1, 0.55);
+  const zc = (z0 + z1) / 2;
+  for (const dz of [-0.7, 0, 0.7]) for (const dx of [-0.45, 0.45]) barrelAt(g, dx, y, zc + dz);
+  for (const dz of [-0.35, 0.35]) barrelAt(g, 0, y + 0.72, zc + dz, 0.28, 0.66, false);
+  return g;
+}
+// Harbour utility: a short mustard work truck with a toolbox, a coil of
+// rope, a beacon on the cab.
+export function harbourUtility() {
+  const s = shell({ body: 0xe0a020, cabin: 0xe0a020, roof: 0xf4f4f0, W: 1.84, L: 3.4, belt: 1.0, hood: 0.5, tail: 1.5, cabH: 1.4, lean: 0.24, backLean: 0.02, taper: 0.88, r: 0.4, wheelZ: 1.12 });
+  faceKit(s, { grilleW: 0.6 });
+  const { g, o, top, cb, zb } = s;
+  const z0 = cb + 0.05, z1 = zb, zc = (z0 + z1) / 2, L = z1 - z0;
+  for (const sx of [-1, 1]) box(g, 0.08, 0.45, L, 0xc88a18, sx * (o.W / 2 - 0.04), o.belt, zc);
+  box(g, o.W, 0.45, 0.08, 0xc88a18, 0, o.belt, z1 - 0.04);
+  box(g, o.W - 0.2, 0.4, 0.5, 0x3a3f48, 0, o.belt, z0 + 0.32);
+  const coil = add(g, ni(new THREE.TorusGeometry(0.28, 0.09, 6, 12)), 0xc9a86a, 0.3, o.belt + 0.1, zc + 0.3);
+  coil.rotation.x = Math.PI / 2;
+  barrelAt(g, -0.45, o.belt - 0.02, zc + 0.35, 0.22, 0.5);
+  box(g, 0.3, 0.18, 0.3, 0xff7a1a, 0, top, (s.cf + o.lean + cb) / 2, LAMP);
+  box(g, o.W * 0.9, 0.06, 0.08, 0x2b2a30, 0, top + 0.02, cb - 0.15);
+  return g;
+}
+export const TRAFFIC_TYPES = Object.freeze({ city: cityCar, compact: compactCar, taxi, van, bus, cargo: cargoTruck, harbourTruck, fishTruck, flatbed, barrelTruck, harbourUtility });
+// Types only PORT CITY's traffic uses (other maps never pick them).
+export const PORT_TRAFFIC = Object.freeze(["harbourTruck", "fishTruck", "flatbed", "barrelTruck", "harbourUtility"]);
 
 // The five player cars of the evaluation lineup (ids as in vehicles.js).
 export const PLAYER_MODELS = Object.freeze({ starter: coupe, super: supercar, mini: miniCar, monster: monsterTruck, armored: armoredTruck });
