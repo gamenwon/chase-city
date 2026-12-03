@@ -344,6 +344,23 @@ export class PortRenderer {
         box(list, o.x + sx * 0.6, H + 12.4, o.z, 2.6, 1.6, 0.06, BAND);
       }
     }
+    // Cargo hatches on the centre line (flush: a low coaming and a
+    // grating, drivable), ring bolts and deck lanterns beside them.
+    for (const h of s.hatches || []) {
+      box(list, h.x, H + 0.05, h.z, h.w + 0.5, 0.1, h.d + 0.5, OAK);
+      box(list, h.x, H + 0.09, h.z, h.w, 0.04, h.d, 0x2e2118);
+      for (let k = -h.w / 2 + 0.3; k < h.w / 2; k += 0.45) box(list, h.x + k, H + 0.115, h.z, 0.12, 0.03, h.d - 0.1, PLANK);
+      for (let k = -h.d / 2 + 0.3; k < h.d / 2; k += 0.45) box(list, h.x, H + 0.12, h.z + k, h.w - 0.1, 0.03, 0.1, WALE);
+      for (const sd of [-1, 1]) box(list, h.x, H + 0.06, h.z + sd * (h.d / 2 + 0.6), 0.3, 0.08, 0.3, 0x2a2624);
+    }
+    // Chainplates and channels: the shrouds' boards on the hull outside.
+    for (const mx of s.mastXs || []) {
+      const o = { x: mx };
+      for (const sd of [-1, 1]) {
+        box(list, o.x, H - 0.6, s.z + sd * (b + 0.35), 4.2, 0.16, 0.7, WALE);
+        for (let k = -1.6; k <= 1.6; k += 0.8) box(list, o.x + k, H - 1.3, s.z + sd * (b + 0.08), 0.1, 1.4, 0.08, 0x2a2624);
+      }
+    }
     // Name board on the hull side.
     const nb = P(-len * 0.35, H - 2.3, b + 0.06);
     box(list, nb[0], nb[1], nb[2], 10, 0.7, 0.06, TRIM);
@@ -395,14 +412,17 @@ export class PortRenderer {
       box(list, (x0 + x1) / 2, -1.6, (z0 + z1) / 2, x1 - x0, 3.3, z1 - z0, STONE);
       box(list, (x0 + x1) / 2, 0.08, (z0 + z1) / 2, x1 - x0 - 0.2, 0.06, z1 - z0 - 0.2, TOP);
     };
-    slab(P.x - hw - 0.6, P.x + hw + 0.6, L.ground.z1 - 0.5, P.plat.z0 + 0.5);
+    // (The strip from the quay out to the platform, whichever quay.)
+    const qz = P.quayZ ?? L.ground.z1, sz = Math.sign(qz) || 1;
+    slab(P.x - hw - 0.6, P.x + hw + 0.6, Math.min(qz - sz * 0.5, sz > 0 ? P.plat.z0 + 0.5 : P.plat.z1 - 0.5), Math.max(qz - sz * 0.5, sz > 0 ? P.plat.z0 + 0.5 : P.plat.z1 - 0.5));
     slab(P.plat.x0, P.plat.x1, P.plat.z0, P.plat.z1);
     for (const o of L.obstacles) if (o.kind === "pierWall") {
       box(list, o.x, 0.45, o.z, o.w, 0.9, o.d, STONE);
       box(list, o.x, 0.95, o.z, o.w + 0.1, 0.12, o.d + 0.1, CAP);
     }
     // Lamps along the pier, a ring of bollards round the lighthouse lawn.
-    for (let z = L.ground.z1 + 6; z < P.plat.z0; z += 7) for (const sd of [-1, 1]) {
+    for (let d = 6; d < Math.abs((sz > 0 ? P.plat.z0 : P.plat.z1) - qz); d += 7) for (const sd of [-1, 1]) {
+      const z = qz + sz * d;
       box(list, P.x + sd * (hw + 0.3), 2.4, z, 0.18, 3.0, 0.18, 0x2a2624);
       box(list, P.x + sd * (hw + 0.3), 4.0, z, 0.5, 0.5, 0.5, 0xffe6a0);
     }

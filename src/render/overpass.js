@@ -20,7 +20,10 @@ const ASPHALT = 0x37363b;
 // PORT CITY's viaduct (op.style "stone"): warm sandstone, cobbled deck, a
 // row of arches hanging under each side between the piers (drawn only:
 // the clearance under it is the elevated road's own).
-const STONE = Object.freeze({ road: 0x6f6459, side: 0xc2a47e, parapet: 0xd9c6a0, under: 0x9a8466, column: 0xb59a74, cap: 0xc9b28a, foot: 0x8a7558, arch: 6, archDepth: 1.2 });
+const STONE = Object.freeze({ road: 0x6f6459, side: 0xc2a47e, parapet: 0xd9c6a0, under: 0x9a8466, column: 0xb59a74, cap: 0xc9b28a, foot: 0x8a7558, arch: 6, archDepth: 1.6, ring: 0xd8c29a, coping: 0xe6d6b2, gutter: 0x5a5048, iron: 0x2e2c2a });
+// (Masonry and setts in vertex colour: a shade per block, no textures.)
+const tint = (hex, f) => new THREE.Color(hex).multiplyScalar(f).getHex();
+const JIT = [1.0, 0.9, 1.06, 0.95, 1.03, 0.88, 0.98];
 
 // DESERT MINE's trestles (op.style "wood"): a plank deck, timber sides and
 // rails, timber bents (two posts, ties and X braces) for pillars.
@@ -111,10 +114,25 @@ export class OverpassRenderer {
         for (const sd of [-1, 1]) box(lx(sd * half), 0.25, lz(sd * half), 1.1, 0.5, 1.1, WOOD.foot);
         if (q.weak) for (const sd of [-1, 1]) for (let i = 0; i < 2; i++) box(lx(sd * half), 0.8 + i * 0.5, lz(sd * half), 0.6, 0.12, 0.6, i % 2 ? 0x232227 : 0xd62f2a);
       } else {
-      box(0, h / 2, 0, q.w + (st ? 0.4 : 0), h, q.d + (st ? 0.4 : 0), st ? STONE.column : 0xbab5ac);
-      box(0, h - 0.35, 0, W - 1.2, 0.7, 1.6, st ? STONE.cap : 0xa8a299);
-      box(0, 0.25, 0, q.w + 0.5 + (st ? 0.4 : 0), 0.5, q.d + 0.5 + (st ? 0.4 : 0), st ? STONE.foot : 0x8d877f);
+      if (st) {
+        // A dressed stone pier in courses (alternate shades), a plinth, an
+        // impost moulding under the cap; the weak ones bound with iron.
+        const cw = q.w + 0.4, cd = q.d + 0.4, rows = Math.max(3, Math.round((h - 1.4) / 0.55));
+        for (let r = 0; r < rows; r++) {
+          const y0 = 0.5 + (r * (h - 1.4)) / rows, hh = (h - 1.4) / rows;
+          box(0, y0 + hh / 2, 0, cw - (r % 2) * 0.06, hh, cd - (r % 2) * 0.06, tint(STONE.column, JIT[(r + q.id) % JIT.length]));
+        }
+        box(0, h - 0.8, 0, cw + 0.35, 0.22, cd + 0.35, STONE.ring); // impost
+        box(0, h - 0.35, 0, W - 1.2, 0.7, 1.9, STONE.cap);
+        box(0, h - 0.02, 0, W - 0.9, 0.12, 2.1, STONE.coping);
+        box(0, 0.25, 0, cw + 0.6, 0.5, cd + 0.6, STONE.foot);
+        if (q.weak) for (let i = 0; i < 3; i++) box(0, 1.0 + i * 0.9, 0, cw + 0.06, 0.16, cd + 0.06, i % 2 ? 0x8a4a2a : STONE.iron);
+      } else {
+      box(0, h / 2, 0, q.w, h, q.d, 0xbab5ac);
+      box(0, h - 0.35, 0, W - 1.2, 0.7, 1.6, 0xa8a299);
+      box(0, 0.25, 0, q.w + 0.5, 0.5, q.d + 0.5, 0x8d877f);
       if (q.weak) for (let i = 0; i < 4; i++) box(0, 0.75 + i * 0.36, 0, q.w + 0.04, 0.18, q.d + 0.04, i % 2 ? 0x232227 : 0xf5c01a);
+      }
       }
       const m = new THREE.Mesh(geometry(pp, pc), this.pillarMat);
       m.position.set(q.x, 0, q.z);
@@ -164,7 +182,15 @@ export class OverpassRenderer {
     const pt = (p, lat, y) => [p.x + p.nx * lat - c.x, y - c.y, p.z + p.nz * lat - c.z];
     for (let i = 1; i < P.length; i++) {
       const a = P[i - 1], b = P[i];
-      quad(pos, col, pt(a, -W / 2, a.top), pt(b, -W / 2, b.top), pt(b, W / 2, b.top), pt(a, W / 2, a.top), ROAD);
+      if (st) {
+        // Setts: lateral bands staggered metre to metre, a gutter each side.
+        const n = Math.max(6, Math.round((W - 1.2) / 0.85)), w0 = -W / 2 + 0.3, ww = (W - 0.6) / n, row = Math.floor(a.s + 1e-6);
+        for (let j = 0; j < n; j++) {
+          const l0 = w0 + j * ww, l1 = l0 + ww;
+          const hex = j === 0 || j === n - 1 ? STONE.gutter : tint(ROAD, JIT[(j * 3 + row * 5) % JIT.length]);
+          quad(pos, col, pt(a, l0, a.top), pt(b, l0, b.top), pt(b, l1, b.top), pt(a, l1, a.top), hex);
+        }
+      } else quad(pos, col, pt(a, -W / 2, a.top), pt(b, -W / 2, b.top), pt(b, W / 2, b.top), pt(a, W / 2, a.top), ROAD);
       quad(pos, col, pt(a, -W / 2, a.bot), pt(a, W / 2, a.bot), pt(b, W / 2, b.bot), pt(b, -W / 2, b.bot), UND);
       // Stone: the arches under each side (a semicircle every 6 m on the
       // high part, from the deck's underside down 1.2 m at the springing).
@@ -175,17 +201,61 @@ export class OverpassRenderer {
       };
       const da = archD(a), db = archD(b);
       for (const side of [-1, 1]) {
-        quad(pos, col, pt(a, (side * W) / 2, a.bot), pt(b, (side * W) / 2, b.bot), pt(b, (side * W) / 2, b.top), pt(a, (side * W) / 2, a.top), SIDEC);
-        if (da > 0 || db > 0) quad(pos, col, pt(a, (side * W) / 2, a.bot - da), pt(b, (side * W) / 2, b.bot - db), pt(b, (side * W) / 2, b.bot), pt(a, (side * W) / 2, a.bot), SIDEC);
+        const L = (side * W) / 2;
+        if (st) {
+          // Masonry: courses of about 0.45 m, the joints staggered (a shade
+          // per block); the arch spandrels the same, a voussoir ring round
+          // each arch; a projecting cornice at the deck edge.
+          const rows = Math.max(2, Math.round((a.top - a.bot) / 0.45));
+          for (let r = 0; r < rows; r++) {
+            const ya0 = a.bot + ((a.top - a.bot) * r) / rows, ya1 = a.bot + ((a.top - a.bot) * (r + 1)) / rows;
+            const yb0 = b.bot + ((b.top - b.bot) * r) / rows, yb1 = b.bot + ((b.top - b.bot) * (r + 1)) / rows;
+            quad(pos, col, pt(a, L, ya0), pt(b, L, yb0), pt(b, L, yb1), pt(a, L, ya1), tint(SIDEC, JIT[(r * 2 + Math.floor(a.s / (r % 2 ? 1.2 : 0.8))) % JIT.length]));
+          }
+          if (da > 0 || db > 0) {
+            const ra = Math.min(0.32, da), rb = Math.min(0.32, db);
+            quad(pos, col, pt(a, L, a.bot - da), pt(b, L, b.bot - db), pt(b, L, b.bot - db + rb), pt(a, L, a.bot - da + ra), STONE.ring);
+            quad(pos, col, pt(a, L, a.bot - da + ra), pt(b, L, b.bot - db + rb), pt(b, L, b.bot), pt(a, L, a.bot), tint(SIDEC, JIT[Math.floor(a.s / 1.5) % JIT.length] * 0.97));
+            // The arch soffit (its underside, back under the deck).
+            quad(pos, col, pt(a, L, a.bot - da), pt(a, L - side * 0.9, a.bot - da), pt(b, L - side * 0.9, b.bot - db), pt(b, L, b.bot - db), STONE.under);
+          }
+          const C = L + side * 0.22;
+          quad(pos, col, pt(a, C, a.top - 0.32), pt(b, C, b.top - 0.32), pt(b, C, b.top), pt(a, C, a.top), STONE.coping);
+          quad(pos, col, pt(a, L, a.top - 0.32), pt(b, L, b.top - 0.32), pt(b, C, b.top - 0.32), pt(a, C, a.top - 0.32), tint(STONE.coping, 0.8));
+        } else {
+          quad(pos, col, pt(a, L, a.bot), pt(b, L, b.bot), pt(b, L, b.top), pt(a, L, a.top), SIDEC);
+          if (da > 0 || db > 0) quad(pos, col, pt(a, L, a.bot - da), pt(b, L, b.bot - db), pt(b, L, b.bot), pt(a, L, a.bot), SIDEC);
+        }
         const o = side * (W / 2 - 0.15);
-        for (const d of [-0.15, 0.15]) quad(pos, col, pt(a, o + d, a.top), pt(b, o + d, b.top), pt(b, o + d, b.top + 0.9), pt(a, o + d, a.top + 0.9), PAR);
-        quad(pos, col, pt(a, o - 0.15, a.top + 0.9), pt(b, o - 0.15, b.top + 0.9), pt(b, o + 0.15, b.top + 0.9), pt(a, o + 0.15, a.top + 0.9), PAR);
+        for (const d of [-0.15, 0.15]) quad(pos, col, pt(a, o + d, a.top), pt(b, o + d, b.top), pt(b, o + d, b.top + 0.9), pt(a, o + d, a.top + 0.9), st ? tint(PAR, JIT[(Math.floor(a.s / 0.9) + (d > 0 ? 3 : 0)) % JIT.length]) : PAR);
+        if (st) {
+          // Coping stones over the parapet, wider than the wall.
+          for (const d of [-0.24, 0.24]) quad(pos, col, pt(a, o + d, a.top + 0.88), pt(b, o + d, b.top + 0.88), pt(b, o + d, b.top + 1.02), pt(a, o + d, a.top + 1.02), STONE.coping);
+          quad(pos, col, pt(a, o - 0.24, a.top + 1.02), pt(b, o - 0.24, b.top + 1.02), pt(b, o + 0.24, b.top + 1.02), pt(a, o + 0.24, a.top + 1.02), tint(STONE.coping, JIT[Math.floor(a.s) % JIT.length]));
+        } else quad(pos, col, pt(a, o - 0.15, a.top + 0.9), pt(b, o - 0.15, b.top + 0.9), pt(b, o + 0.15, b.top + 0.9), pt(a, o + 0.15, a.top + 0.9), PAR);
       }
       // (Wood: a plank seam across the deck every metre.)
       if (wd) quad(pos, col, pt(a, -W / 2 + 0.3, a.top + 0.012), pt(a, W / 2 - 0.3, a.top + 0.012), pt({ ...a, x: a.x + (b.x - a.x) * 0.06, z: a.z + (b.z - a.z) * 0.06 }, W / 2 - 0.3, a.top + 0.012), pt({ ...a, x: a.x + (b.x - a.x) * 0.06, z: a.z + (b.z - a.z) * 0.06 }, -W / 2 + 0.3, a.top + 0.012), WOOD.seam);
       // Dashed centre line, as on the streets (2 m dash every 4 m, 0.12 m).
       if (!st && !wd && Math.floor((a.s + 1e-6) / 2) % 2 === 0) quad(pos, col, pt(a, -0.06, a.top + 0.015), pt(b, -0.06, b.top + 0.015), pt(b, 0.06, b.top + 0.015), pt(a, 0.06, a.top + 0.015), LINE);
     }
+    // Stone: square piers in the parapet every 4 m (both sides).
+    if (st)
+      for (const p of P) {
+        if (p.s < s0 + 0.6 || p.s > s1 - 0.6 || Math.abs(p.s - Math.round(p.s / 4) * 4) > 0.01) continue;
+        const ux = p.nz, uz = -p.nx;
+        for (const side of [-1, 1]) {
+          const o = side * (W / 2 - 0.15), y0 = p.top, y1 = p.top + 1.25;
+          const corner = (dl, ds, y) => {
+            const q = pt(p, o + dl, y);
+            return [q[0] + ux * ds, q[1], q[2] + uz * ds];
+          };
+          const r = 0.32;
+          const faces = [[[-r, -r], [r, -r]], [[r, -r], [r, r]], [[r, r], [-r, r]], [[-r, r], [-r, -r]]];
+          for (const [[l0, d0], [l1, d1]] of faces) quad(pos, col, corner(l0, d0, y0), corner(l1, d1, y0), corner(l1, d1, y1), corner(l0, d0, y1), STONE.ring);
+          quad(pos, col, corner(-r - 0.06, -r - 0.06, y1), corner(r + 0.06, -r - 0.06, y1), corner(r + 0.06, r + 0.06, y1), corner(-r - 0.06, r + 0.06, y1), STONE.coping);
+        }
+      }
     // Street lamps on the parapets every 16 m (alternating sides), part of
     // the piece (they fall with it; the night lights go out with it).
     const lamps = [];

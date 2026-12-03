@@ -551,31 +551,155 @@ function gablePrism(p, w, h, len, c, y, alongX) {
   g.computeVertexNormals();
   return add(p, g, c, 0, y, 0);
 }
-// Gabled roof over a w x d body (ridge along the longer side) at y.
-function gableRoof(p, w, d, top, rh, color, gableColor) {
-  const alongX = w >= d;
-  const span = alongX ? d : w, len = (alongX ? w : d) + 0.5;
-  const half = span / 2 + 0.45;
-  const slope = Math.hypot(half, rh + 0.25);
-  const ang = Math.atan2(rh + 0.25, half);
-  for (const s of [-1, 1]) {
-    const g = new THREE.Group();
-    g.position.set(alongX ? 0 : (s * half) / 2, top - 0.25 + (rh + 0.25) / 2, alongX ? (s * half) / 2 : 0);
-    p.add(g);
-    const m = B(g, alongX ? len : 0.22, 0.22, alongX ? 0.22 : len, color, 0, -0.11, 0);
-    if (alongX) m.scale.z = slope / 0.22, (g.rotation.x = s * ang);
-    else m.scale.x = slope / 0.22, (g.rotation.z = -s * ang);
+// A tiled roof over a w x d body (ridge along the longer side) at y: tile
+// courses down each slope (a lip at the foot of each, the colour varying
+// course to course), barrel-tile ribs from ridge to eave, a ridge cap, the
+// eaves out past the walls on a fascia board; the gable ends filled.
+const TERRACOTTA = [0xb8502f, 0xc0603a, 0xa9462b, 0xc8703e, 0xb5583a, 0x9f4a2e];
+const SLATE = [0x4f5258, 0x5a5a5e, 0x46484e];
+const halfTube = new Map();
+function ridgeTube(p, len, r, c, y) {
+  const k = `${len}|${r}`;
+  if (!halfTube.has(k)) {
+    const g = new THREE.CylinderGeometry(r, r, len, 6, 1, false, 0, Math.PI);
+    g.rotateZ(Math.PI / 2);
+    halfTube.set(k, g);
   }
-  gablePrism(p, span, rh, alongX ? w : d, gableColor, top, alongX);
+  return add(p, halfTube.get(k), c, 0, y, 0);
 }
+function shade(hex, f) {
+  const c = new THREE.Color(hex);
+  c.multiplyScalar(f);
+  return c.getHex();
+}
+function tiledRoof(p, w, d, top, rh, base, gableColor, seed, o = {}) {
+  if (w < d) return tiledRoof(G(p, 0, 0, 0, Math.PI / 2), d, w, top, rh, base, gableColor, seed, o);
+  const len = w + 0.5, half = d / 2 + 0.5;
+  const ang = Math.atan2(rh + 0.25, half), slope = Math.hypot(half, rh + 0.25);
+  const K = Math.max(3, Math.round(slope / 0.8)), c = slope / K;
+  const ribs = Math.max(4, Math.round(len / 1.05));
+  for (const s of [-1, 1]) {
+    const sg = new THREE.Group();
+    sg.position.set(0, top - 0.25 + (rh + 0.25) / 2, (s * half) / 2);
+    sg.rotation.x = s * ang;
+    p.add(sg);
+    for (let k = 0; k < K; k++) {
+      const col = shade(base, [1, 0.94, 1.05, 0.97, 1.02][(k + seed) % 5]);
+      const zc = s * (-slope / 2 + c * (k + 0.5));
+      // (Each course tipped a little more than the slope: its foot stands
+      // proud of the next one down, a step of shade at every course.)
+      const m = B(sg, len, 0.14, c + 0.06, col, 0, -0.07, zc);
+      m.rotation.x = s * 0.07;
+      m.position.y += 0.05;
+    }
+    if (!o.flat) for (let i = 0; i < ribs; i++) B(sg, 0.12, 0.07, slope, shade(base, [1.08, 1.0, 1.12][(i + seed) % 3]), -len / 2 + (i + 0.5) * (len / ribs), 0.07, 0);
+    // Fascia under the eave.
+    B(p, len, 0.3, 0.1, o.fascia ?? 0xe9e1cf, 0, top - 0.58, s * (half - 0.08));
+  }
+  gablePrism(p, d, rh, w, gableColor, top, true);
+  // Bargeboards along the gable edges.
+  for (const ex of [-1, 1])
+    for (const s of [-1, 1]) {
+      const m = B(p, 0.12, 0.26, slope, o.fascia ?? 0xe9e1cf, ex * (len / 2 - 0.04), 0, 0);
+      m.position.set(ex * (len / 2 - 0.04), top - 0.25 + (rh + 0.25) / 2 + 0.06, (s * half) / 2);
+      m.rotation.x = s * ang;
+    }
+  ridgeTube(p, len + 0.1, 0.2, shade(base, 0.8), top + rh + 0.02);
+}
+function chimney(p, x, z, y, h, c) {
+  B(p, 0.8, h, 0.7, c, x, y, z);
+  B(p, 1.0, 0.18, 0.9, 0xd9cbb0, x, y + h, z); // cap
+  for (const dx of [-0.18, 0.18]) cyl(p, 0.11, 0.13, 0.35, 0xa8543a, x + dx, y + h + 0.18, z, 6);
+}
+// An arched opening (dark recess) w wide, h to the springing, on a wall at
+// local z = zf: the half-round head over it, a stone ring round the head.
+const archGeo = new Map();
+function arch(p, x, y, zf, w, h, c, ring) {
+  const r = w / 2, k = `${r}`;
+  if (!archGeo.has(k)) {
+    const a = new THREE.CylinderGeometry(r, r, 0.05, 10, 1, false, -Math.PI / 2, Math.PI);
+    a.rotateX(Math.PI / 2);
+    const b = new THREE.CylinderGeometry(r + 0.22, r + 0.22, 0.04, 10, 1, false, -Math.PI / 2, Math.PI);
+    b.rotateX(Math.PI / 2);
+    archGeo.set(k, [a, b]);
+  }
+  const [a, b] = archGeo.get(k);
+  B(p, w, h, 0.05, c, x, y, zf + 0.025);
+  add(p, a, c, x, y + h, zf + 0.03);
+  if (ring) {
+    add(p, b, ring, x, y + h, zf + 0.012);
+    for (const s of [-1, 1]) B(p, 0.22, h, 0.024, ring, x + s * (r + 0.11), y, zf + 0.012);
+  }
+}
+// A framed window: dark glass set back in a light surround, mullions, a
+// sill; an arched head on stone walls; shutters on plaster.
+function framedWindow(p, x, y, zf, w, h, o) {
+  B(p, w, h, 0.03, K.glass, x, y, zf + 0.015);
+  const f = o.frame;
+  if (!o.rich) {
+    // (Faces off the street: a plain surround and a sill.)
+    B(p, w + 0.24, h + 0.2, 0.02, f, x, y - 0.1, zf + 0.008);
+    B(p, w + 0.3, 0.1, 0.14, o.sill ?? 0xf3ecdc, x, y - 0.12, zf + 0.07);
+    if (o.shutter) for (const s of [-1, 1]) B(p, w * 0.5, h, 0.05, o.shutter, x + s * (w * 0.75 + 0.14), y, zf + 0.03);
+    return;
+  }
+  for (const s of [-1, 1]) B(p, 0.14, h + 0.14, 0.07, f, x + s * (w / 2 + 0.07), y - 0.07, zf + 0.035);
+  B(p, w + 0.28, 0.14, 0.07, f, x, y + h, zf + 0.035);
+  B(p, w + 0.4, 0.1, 0.18, o.sill ?? 0xf3ecdc, x, y - 0.12, zf + 0.09);
+  B(p, 0.05, h, 0.05, 0xf3ecdc, x, y, zf + 0.04); // mullion
+  if (o.arched) {
+    const r = w / 2 + 0.07;
+    const k = `w${r}`;
+    if (!archGeo.has(k)) {
+      const a = new THREE.CylinderGeometry(r, r, 0.07, 8, 1, false, -Math.PI / 2, Math.PI);
+      a.rotateX(Math.PI / 2);
+      archGeo.set(k, [a]);
+    }
+    add(p, archGeo.get(k)[0], f, x, y + h + 0.07, zf + 0.035);
+  }
+  if (o.shutter) for (const s of [-1, 1]) {
+    B(p, w * 0.5, h, 0.05, o.shutter, x + s * (w * 0.75 + 0.14), y, zf + 0.03);
+    B(p, w * 0.5, 0.05, 0.06, shade(o.shutter, 0.75), x + s * (w * 0.75 + 0.14), y + h / 2, zf + 0.035);
+  }
+  if (o.flowers) {
+    B(p, w + 0.1, 0.22, 0.26, 0x7a4a2e, x, y - 0.34, zf + 0.15);
+    B(p, w * 0.45, 0.16, 0.2, [0xe8401c, 0xe0367a, 0xf5c01a][(o.flowers | 0) % 3], x - w * 0.22, y - 0.14, zf + 0.15);
+    B(p, w * 0.45, 0.14, 0.2, 0x3da04a, x + w * 0.22, y - 0.14, zf + 0.15);
+  }
+}
+// A wrought-iron balcony on a stone slab (above the ground floor only).
+function balcony(p, x, y, zf, w) {
+  B(p, w, 0.14, 0.75, 0xd9cbb0, x, y, zf + 0.375);
+  for (const s of [-1, 1]) B(p, 0.16, 0.22, 0.16, 0xbfb29a, x + s * (w / 2 - 0.3), y - 0.22, zf + 0.2); // brackets
+  const IRON = 0x2a2a2c;
+  B(p, w, 0.05, 0.05, IRON, x, y + 0.95, zf + 0.72);
+  B(p, w, 0.04, 0.04, IRON, x, y + 0.2, zf + 0.72);
+  for (let i = 0; i <= Math.round(w / 0.4); i++) B(p, 0.04, 0.8, 0.04, IRON, x - w / 2 + i * (w / Math.round(w / 0.4)), y + 0.14, zf + 0.72);
+  for (const s of [-1, 1]) B(p, 0.04, 0.82, 0.7, IRON, x + s * (w / 2 - 0.02), y + 0.14, zf + 0.37);
+}
+// Quoins: alternating dressed stones up a corner.
+function quoins(p, x, y0, y1, zf, c) {
+  for (let y = y0, i = 0; y < y1 - 0.3; y += 1.2, i++) B(p, i % 2 ? 0.45 : 0.75, 0.7, 0.05, c, x - Math.sign(x) * (i % 2 ? 0.2 : 0.35), y, zf + 0.025);
+}
+// Historic town houses (PORT CITY). Facade kind by the seed: plaster with
+// shutters, timber framing, dressed stone (arched windows, an arcade), or
+// brick with stone dressings; terracotta tile roofs; balconies, window
+// boxes, cornices, quoins, a chimney. Special buildings: the rum
+// distillery (stone, tall arched windows, a brick stack), the barrel
+// store, the boat workshop and the café.
+const BRICK = [0xa9553c, 0x9a4a34, 0xb4603f];
+const STONES = [0xcdbb98, 0xd8c8a6, 0xc2ae8a];
 export function historicGroup(b, seed) {
   const g = new THREE.Group();
   const base = 0.4, top = base + b.h;
   const alongX = b.w >= b.d;
+  const roofBase = TERRACOTTA[(seed >> 1) % TERRACOTTA.length];
   if (b.warehouse) {
+    // Timber store: plank walls with battens on a stone base, a hayloft
+    // door and hoist beam on the gable, big loading doors.
     const wood = [0x7a5232, 0x8a5a35, 0x6b4a2e, 0x94653c][seed % 4];
     B(g, b.w, b.h, b.d, wood, 0, base, 0);
-    B(g, b.w + 0.1, 0.8, b.d + 0.1, STONE, 0, base, 0);
+    B(g, b.w + 0.1, 0.9, b.d + 0.1, STONE, 0, base, 0);
     const faces = [
       { ry: 0, span: b.w, half: b.d / 2 },
       { ry: Math.PI, span: b.w, half: b.d / 2 },
@@ -584,26 +708,41 @@ export function historicGroup(b, seed) {
     ];
     faces.forEach((f, k) => {
       const fg = G(g, 0, 0, 0, f.ry);
-      const n = Math.max(2, Math.round(f.span / 3.2));
-      for (let i = 0; i <= n; i++) B(fg, 0.22, b.h, 0.08, 0x3e2a1c, -f.span / 2 + (i * f.span) / n, base, f.half + 0.04);
-      B(fg, f.span, 0.22, 0.1, 0x3e2a1c, 0, base + b.h * 0.55, f.half + 0.05);
+      const n = Math.max(2, Math.round(f.span / 1.6));
+      for (let i = 0; i <= n; i++) B(fg, 0.12, b.h - 0.9, 0.05, shade(wood, 0.7), -f.span / 2 + (i * f.span) / n, base + 0.9, f.half + 0.025);
+      for (const s of [-1, 1]) B(fg, 0.3, b.h, 0.07, 0x3e2a1c, s * (f.span / 2 - 0.15), base, f.half + 0.035); // corner posts
+      B(fg, f.span, 0.22, 0.07, 0x3e2a1c, 0, base + b.h * 0.55, f.half + 0.035);
       if (k < 2 || f.span > 9) {
-        B(fg, Math.min(4.2, f.span * 0.4), 3.6, 0.06, 0x2d1f15, 0, base + 0.05, f.half + 0.03); // loading door
-        B(fg, 1.2, 0.9, 0.04, K.glass, -f.span / 4, base + b.h * 0.7, f.half + 0.02);
-        B(fg, 1.2, 0.9, 0.04, K.glass, f.span / 4, base + b.h * 0.7, f.half + 0.02);
+        const dw = Math.min(b.barrelStore || b.workshop ? 5 : 4.2, f.span * 0.45);
+        if (b.barrelStore || b.workshop) arch(fg, 0, base + 0.02, f.half, dw, 2.4, 0x241a12, 0xb7a684);
+        else {
+          B(fg, dw, 3.4, 0.05, 0x5a3a22, 0, base + 0.05, f.half + 0.025);
+          for (const s of [-1, 1]) { const x = B(fg, 0.12, Math.hypot(dw / 2, 3.2), 0.06, 0x3e2a1c, s * dw / 4, base + 0.15, f.half + 0.055); x.rotation.z = s * Math.atan2(dw / 2, 3.2); }
+        }
+        for (const s of [-1, 1]) framedWindow(fg, s * f.span / 3.2, base + b.h * 0.62, f.half, 1.0, 0.9, { frame: 0x3e2a1c, sill: 0x3e2a1c });
+      }
+      if (k >= 2 && f.span <= 9 && b.h > 5) {
+        // Gable end: the hayloft door and a hoist beam with its block.
+        B(fg, 1.4, 1.6, 0.05, 0x3e2a1c, 0, top - 1.9, f.half + 0.025);
+        B(fg, 0.25, 0.25, 1.2, 0x3e2a1c, 0, top - 0.2, f.half + 0.6);
+        B(fg, 0.04, 1.4, 0.04, 0x2a2420, 0, top - 1.6, f.half + 1.1);
       }
     });
-    gableRoof(g, b.w, b.d, top, Math.min(b.w, b.d) * 0.28, 0x3b3330, wood);
+    if (b.barrelStore) for (let i = 0; i < 3; i++) B(g, 0.9, 0.4, 0.3, 0xd8c49a, (i - 1) * 1.2, top - 1.6, (alongX ? b.d / 2 : 0) + 0.06); // painted board
+    tiledRoof(g, b.w, b.d, top, Math.min(b.w, b.d) * 0.3, b.workshop ? SLATE[seed % 3] : shade(roofBase, 0.85), wood, seed, { fascia: 0x3e2a1c });
     return g;
   }
-  const wall = PLASTER[seed % PLASTER.length];
-  const roof = ROOFS[(seed >> 2) % ROOFS.length];
-  const timbered = seed % 5 < 3;
+  // Facade kind.
+  const kind = b.distillery ? "stone" : b.cafe ? "plaster" : ["plaster", "timber", "stone", "brick", "plaster"][seed % 5];
+  const wall = kind === "stone" ? STONES[seed % 3] : kind === "brick" ? BRICK[seed % 3] : PLASTER[seed % PLASTER.length];
   const shutter = SHUTTERS[(seed >> 3) % SHUTTERS.length];
+  const frame = kind === "brick" || kind === "stone" ? 0xe9e1cf : kind === "timber" ? TIMBER : 0xf3ecdc;
   const GF = 3.2, FH = 2.9;
   B(g, b.w, b.h, b.d, wall, 0, base, 0);
-  B(g, b.w + 0.06, GF, b.d + 0.06, STONE, 0, base, 0); // stone ground floor
-  band(g, b.w, b.d, base + GF, 0.2, 0.1, timbered ? TIMBER : 0xd9cbb0);
+  // The ground floor: dressed stone (a plinth on stone houses).
+  B(g, b.w + 0.06, kind === "stone" ? 0.6 : GF, b.d + 0.06, kind === "stone" ? shade(wall, 0.82) : STONE, 0, base, 0);
+  band(g, b.w, b.d, base + GF, 0.22, 0.12, kind === "timber" ? TIMBER : 0xe2d6bc); // string course
+  band(g, b.w, b.d, top - 0.32, 0.3, 0.16, kind === "timber" ? TIMBER : 0xe9e1cf); // cornice
   const floors = Math.max(1, Math.floor((b.h - GF - 0.3) / FH));
   const sf = b.street || [true, true, true, true];
   const faces = [
@@ -612,49 +751,86 @@ export function historicGroup(b, seed) {
     { ry: Math.PI / 2, span: b.d, half: b.w / 2, street: sf[2] },
     { ry: -Math.PI / 2, span: b.d, half: b.w / 2, street: sf[3] },
   ];
+  let balconies = 0;
   faces.forEach((f, k) => {
     const fg = G(g, 0, 0, 0, f.ry);
-    const nWin = f.span >= 7 ? 2 : 1;
-    const wxs = nWin === 2 ? [-f.span / 4, f.span / 4] : [0];
-    if (f.street) {
-      // Door and shop window; a striped awning over the window.
-      const aw = AWNINGS[(seed + k) % AWNINGS.length];
-      B(fg, 1.1, 2.2, 0.05, 0x5a3a26, f.span / 2 - 1.1, base, f.half + 0.025);
+    const nWin = Math.max(1, Math.min(3, Math.floor((f.span - 0.8) / 3.2)));
+    const wxs = Array.from({ length: nWin }, (_, i) => (nWin === 1 ? 0 : -f.span / 2 + (f.span / nWin) * (i + 0.5)));
+    if (kind !== "timber" && f.street) for (const s of [-1, 1]) quoins(fg, s * (f.span / 2 - 0.02), base + (kind === "stone" ? 0.6 : GF + 0.22), top - 0.32, f.half, kind === "brick" ? 0xd8c8a6 : shade(wall, 1.1));
+    if (kind === "stone" && f.street) for (let y = base + 1.2; y < top - 0.6; y += 1.2) B(fg, f.span - 0.1, 0.035, 0.02, shade(wall, 0.86), 0, y, f.half + 0.01); // ashlar courses
+    // Ground floor.
+    if (f.street && b.distillery) {
+      arch(fg, 0, base + 0.02, f.half, Math.min(3.2, f.span * 0.3), 2.6, 0x241a12, 0xe2d6bc); // the cart arch
+      for (const s of [-1, 1]) if (f.span > 7) framedWindow(fg, s * f.span / 3, base + 1.0, f.half, 1.1, 1.6, { frame, arched: true, rich: true });
+    } else if (f.street) {
+      const aw = b.cafe ? [0x127a78, 0xf6f1e6] : AWNINGS[(seed + k) % AWNINGS.length];
+      // Door (recessed, a fanlight over it) and the shop window.
+      const dx = f.span / 2 - 1.1;
+      B(fg, 1.2, 2.3, 0.04, 0x5a3a26, dx, base, f.half + 0.02);
+      B(fg, 1.0, 2.1, 0.05, 0x6b4630, dx, base, f.half + 0.03);
+      B(fg, 1.0, 0.35, 0.05, K.glass, dx, base + 2.15, f.half + 0.035);
+      if (kind === "stone" || kind === "brick") {
+        // An arcade of arched shop windows.
+        const n = Math.max(1, Math.floor((f.span - 2.6) / 2.6));
+        for (let i = 0; i < n; i++) arch(fg, -f.span / 2 + 0.3 + (f.span - 2.6) / n * (i + 0.5), base + 0.5, f.half, 1.7, 1.6, K.glass, 0xe2d6bc);
+      } else {
+        const sw = Math.max(1.4, f.span - 3.4);
+        B(fg, sw, 1.7, 0.04, K.glass, -0.6, base + 0.7, f.half + 0.02);
+        B(fg, sw + 0.3, 0.12, 0.08, TIMBER, -0.6, base + 2.4, f.half + 0.04);
+        for (let i = 1; i < Math.round(sw / 0.9); i++) B(fg, 0.05, 1.7, 0.05, 0xf3ecdc, -0.6 - sw / 2 + i * (sw / Math.round(sw / 0.9)), base + 0.7, f.half + 0.03);
+      }
       const sw = Math.max(1.4, f.span - 3.4);
-      B(fg, sw, 1.7, 0.04, K.glass, -0.6, base + 0.7, f.half + 0.02);
-      B(fg, sw + 0.3, 0.12, 0.08, TIMBER, -0.6, base + 2.4, f.half + 0.04);
-      const stripes = Math.max(2, Math.round(sw / 0.7));
+      const stripes = Math.max(2, Math.round(sw / 0.95));
       for (let i = 0; i < stripes; i++) {
         const m = B(fg, sw / stripes, 0.06, 1.3, i % 2 ? aw[1] : aw[0], -0.6 - sw / 2 + (i + 0.5) * (sw / stripes), base + 2.75, f.half + 0.6);
         m.rotation.x = 0.38;
       }
-    } else for (const wx of wxs) B(fg, 0.9, 1.1, 0.03, K.glass, wx, base + 1.3, f.half + 0.015);
-    for (let fl = 0; fl < floors; fl++) {
-      const y = base + GF + 0.2 + fl * FH;
-      if (y + FH > top + 0.01) break;
-      for (const wx of wxs) {
-        B(fg, 0.95, 1.35, 0.04, K.glass, wx, y + 0.75, f.half + 0.02);
-        B(fg, 1.15, 0.1, 0.16, 0xf6f1e6, wx, y + 0.65, f.half + 0.08); // sill
-        for (const s of [-1, 1]) B(fg, 0.42, 1.35, 0.05, shutter, wx + s * 0.72, y + 0.75, f.half + 0.03);
+      for (let i = 0; i < stripes; i++) B(fg, sw / stripes, 0.2, 0.03, i % 2 ? aw[0] : aw[1], -0.6 - sw / 2 + (i + 0.5) * (sw / stripes), base + 2.38, f.half + 1.2); // valance
+    } else if (!b.street) for (const wx of wxs) framedWindow(fg, wx, base + 1.0, f.half, 0.9, 1.1, { frame, shutter: kind === "plaster" ? shutter : null, arched: kind === "stone" });
+    // Upper floors. (A face on no street backs onto a neighbour or a
+    // yard: a plain wall with a single window a floor.)
+    if (!f.street && b.street) {
+      for (let fl = 0; fl < floors; fl++) {
+        const y = base + GF + 0.22 + fl * FH;
+        if (y + FH > top + 0.01) break;
+        framedWindow(fg, 0, y + 0.7, f.half, 0.9, 1.3, { frame, shutter: kind === "plaster" ? shutter : null });
       }
-      if (timbered) {
-        // Posts at the corners and beside the windows, a braced panel
-        // between, a rail at each floor.
-        const posts = [-f.span / 2 + 0.12, f.span / 2 - 0.12, ...wxs.flatMap((wx) => [wx - 1.05, wx + 1.05])];
+      return;
+    }
+    for (let fl = 0; fl < floors; fl++) {
+      const y = base + GF + 0.22 + fl * FH;
+      if (y + FH > top + 0.01) break;
+      const tall = b.distillery;
+      const withBalcony = f.street && fl === 0 && !b.distillery && kind !== "timber" && (seed + k) % 3 === 0 && f.span > 5 && balconies < 2;
+      if (withBalcony) {
+        balconies++;
+        balcony(fg, 0, y - 0.05, f.half, Math.min(f.span - 1.2, 3.6));
+      }
+      for (const [i, wx] of wxs.entries()) {
+        const door = withBalcony && Math.abs(wx) < 1.8;
+        framedWindow(fg, wx, y + (door ? 0.1 : 0.7), f.half, tall ? 1.1 : 0.95, tall ? 2.1 : door ? 2.1 : 1.35, { frame, rich: f.street, shutter: kind === "plaster" || kind === "timber" ? shutter : null, arched: (kind === "stone" || tall) && f.street, flowers: f.street && kind === "plaster" && (seed + i + fl) % 3 === 0 && !door ? seed + i : 0 });
+      }
+      if (kind !== "timber") B(fg, f.span, 0.1, 0.1, 0xe2d6bc, 0, y + FH - 0.25, f.half + 0.05); // ledge
+      if (kind === "timber") {
+        const posts = [-f.span / 2 + 0.12, f.span / 2 - 0.12, ...wxs.flatMap((wx) => [wx - 0.95, wx + 0.95])];
         for (const px of posts) B(fg, 0.2, FH, 0.07, TIMBER, px, y, f.half + 0.035);
         B(fg, f.span, 0.18, 0.07, TIMBER, 0, y + FH - 0.18, f.half + 0.035);
-        if (nWin === 2) {
-          const br = B(fg, 0.16, Math.hypot(FH * 0.8, 1.2), 0.06, TIMBER, 0, y + 0.1, f.half + 0.04);
-          br.rotation.z = seed % 2 ? 0.5 : -0.5;
+        for (let i = 0; i < wxs.length - 1; i++) {
+          const mx = (wxs[i] + wxs[i + 1]) / 2, br = B(fg, 0.16, Math.hypot(FH * 0.8, 1.0), 0.06, TIMBER, mx, y + 0.1, f.half + 0.04);
+          br.rotation.z = (seed + i) % 2 ? 0.45 : -0.45;
         }
       }
     }
   });
-  // Steep gable roof, chimney.
-  const span = Math.min(b.w, b.d);
-  gableRoof(g, b.w, b.d, top, Math.max(2.2, span * 0.45), roof, wall);
+  // Tile roof, chimney (the distillery: a tall brick stack).
+  const span = Math.min(b.w, b.d), rh = Math.max(2.0, span * 0.42);
+  tiledRoof(g, b.w, b.d, top, rh, roofBase, wall, seed, { fascia: kind === "timber" ? TIMBER : 0xe9e1cf });
   const cx = alongX ? b.w * 0.25 * (seed % 2 ? 1 : -1) : 0, cz = alongX ? 0 : b.d * 0.25 * (seed % 2 ? 1 : -1);
-  B(g, 0.7, Math.max(2.2, span * 0.45) + 0.9, 0.7, 0x8a5a44, cx + (alongX ? 0 : 0.6), top, cz + (alongX ? 0.6 : 0));
+  if (b.distillery) {
+    cyl(g, 0.7, 0.9, rh + 6, 0x9a4a34, -cx + (alongX ? 0 : 1.2), top, -cz + (alongX ? 1.2 : 0), 10);
+    cyl(g, 0.85, 0.85, 0.4, 0x6e3424, -cx + (alongX ? 0 : 1.2), top + rh + 5.6, -cz + (alongX ? 1.2 : 0), 10);
+  }
+  chimney(g, cx + (alongX ? 0 : 0.6), cz + (alongX ? 0.6 : 0), top + rh * 0.35, rh * 0.65 + 0.9, kind === "brick" ? 0x8a4434 : 0x9a6a54);
   return g;
 }
 
