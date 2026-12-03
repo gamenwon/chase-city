@@ -29,6 +29,8 @@ export const BRANDS = {
   pharmacy: { name: "PHARMACY", bg: "#2fa36b", fg: "#ffffff", neon: 0x4aff9a, type: "goods" },
   laundry: { name: "LAUNDRY", bg: "#9fd8ff", fg: "#1a3f94", neon: 0x9fe0ff, type: "plain" },
   toys: { name: "TOYS", bg: "#ff7a1a", fg: "#2457c5", neon: 0xffa040, type: "goods" },
+  // PORT CITY: the rum distillery's sign (its shop sells bottles).
+  rum: { name: "RUM", bg: "#4a2a18", fg: "#f2d27a", neon: 0xffb36a, type: "bottles" },
   fireworks: { name: "FIREWORKS", bg: "#1a1a1a", fg: "#ffd23a", neon: 0xff3ad0, type: "fireworks", sculpture: "rocket" },
 };
 export const BRAND_KEYS = Object.keys(BRANDS);

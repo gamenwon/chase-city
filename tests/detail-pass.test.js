@@ -73,12 +73,15 @@ test("collapsible buildings (all maps) are drawn with their map's building model
 
 test("harbour cranes (PORT CITY): timber cranes on their solid feet; a hard hit at a leg brings one down; the wreck stays; the other stands", () => {
   const L = generatePort(1);
-  const fs = L.features.filter((f) => f.kind === "harborCrane");
+  // (The two quay cranes, plus the shipyard's timber crane.)
+  const all = L.features.filter((f) => f.kind === "harborCrane");
+  const fs = all.filter((f) => !f.shipyard);
   assert.equal(fs.length, 2);
+  assert.equal(all.length - fs.length, 1, "the shipyard crane");
   for (const f of fs) for (const s of f.solids) assert.ok(L.obstacles.some((o) => o.kind === "craneFoot" && o.x === s.x && o.z === s.z), "feet are solids");
   const rt = { blast() {}, fx: [], throwChunk() {}, pending: [] };
   const cr = new Cranes(new THREE.Scene(), L, rt);
-  assert.equal(cr.list.length, 2);
+  assert.equal(cr.list.length, all.length);
   const sim = { elapsed: 0, player: { x: 0, z: 0, vx: 0, vz: 0 }, police: [], stats: {}, city: { events: [], eventId: 0, traffic: [] } };
   const a = cr.list[0], foot = a.feet[0];
   const car = { x: foot.x, z: foot.z - 1.6, vx: 0, vz: 16 };
@@ -101,14 +104,15 @@ test("harbour kit and dressing: barrels, crates, wooden railings, a capstan; mar
   const count = (k) => fl.filter((f) => f.kind === k).length;
   assert.ok(count("barrel") >= 30 && count("woodCrate") >= 20 && count("woodRail") >= 40, `${count("barrel")} barrels, ${count("woodCrate")} crates, ${count("woodRail")} railings`);
   assert.equal(L.features.filter((f) => f.deck === "A" || f.deck === "B").flatMap((f) => f.flyers).filter((f) => f.kind === "depotFence").length, 0, "no modern fences on the ships");
-  const apronStalls = fl.filter((f) => f.kind === "stall" && Math.abs(f.z) > PORT.quay - 6 && Math.abs(f.z) < PORT.quay); // (both quays)
+  // (The fish market stalls on the waterfront.)
+  const apronStalls = fl.filter((f) => (f.kind === "stall" || f.kind === "fishStall") && Math.abs(f.z) > PORT.quay - 6 && Math.abs(f.z) < PORT.quay); // (both quays)
   assert.ok(apronStalls.length >= 8, `${apronStalls.length} waterfront stalls`);
-  const P = PIER.plat;
+  const P = L.pier.plat;
   assert.equal(L.buildings.filter((b) => b.pier).length, 3, "three waterfront shops");
   const onPlat = fl.filter((f) => f.x > P.x0 && f.x < P.x1 && f.z > P.z0 && f.z < P.z1);
   assert.ok(onPlat.length >= 30, `${onPlat.length} props on the lighthouse platform`);
   assert.ok(L.features.find((f) => f.deck === "P").hazards.length >= 5, "explosive kegs on the platform");
-  assert.equal(inWater(L, -50, 70), false, "the shops stand on dry ground");
+  assert.equal(inWater(L, -50 * L.pier.mx, 70 * L.pier.mz), false, "the shops stand on dry ground");
 });
 
 test("options popup: weather (auto, day, night, snow, rain) and BGM test rows", () => {

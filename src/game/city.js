@@ -78,6 +78,8 @@ export function cityProps(layout) {
     const mk = (kind, x, z, angle) => ({ id: id++, kind, x, z, angle, state: "stand", fall: 0, fallDir: 0, wobble: 0, y: 0, vx: 0, vz: 0, vy: 0, spin: 0, solidId: null, dirty: true });
     for (const q of layout.streetProps || []) props.push(mk(q.kind, q.x, q.z, q.angle));
     for (const t of layout.trees || []) props.push(mk(t.cactus ? "cactus" : "bigTree", t.x, t.z, 0));
+    // (PORT CITY: the street lamps are cast-iron harbour lanterns.)
+    if (layout.port) for (const p of props) if (p.kind === "lamp") p.harbour = true;
     return props;
   }
   const add = (kind, x, z, angle) =>
