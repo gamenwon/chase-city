@@ -22,8 +22,9 @@ test("CITY CHAOS: police, target, coins at once; a coin and a target takedown wh
   expect(["waiting", "fleeing"]).toContain(s0.target);
   expect(s0.parcels).toBe(0); // no parcels in this build
   expect(s0.coins).toBeGreaterThan(20);
-  await expect(page.locator("#mission-number")).toHaveText("CITY CHAOS");
-  await expect(page.locator("#heat b")).toHaveText("★☆☆☆☆");
+  // (v71 HUD: no wanted-stars panel; the mission card names the mode.)
+  await expect(page.locator("#obj-label")).toHaveText("CITY CHAOS");
+  expect(await page.evaluate(() => window.__CHASE__.sim.chaos.level)).toBe(1);
   // Drive through a coin, take the target down: the run goes on in the
   // same city.
   const before = await page.evaluate(() => {
@@ -82,8 +83,10 @@ test("other missions stay as they were (no CITY CHAOS HUD or systems)", async ({
     await page.evaluate((id) => window.__CHASE__.chooseMission(id), id);
     await page.locator("#start").click();
     await page.waitForTimeout(300);
-    const r = await page.evaluate(() => ({ chaos: !!window.__CHASE__.sim.chaos, body: document.body.classList.contains("chaos"), stars: document.querySelector("#heat b").textContent }));
-    expect(r).toEqual({ chaos: false, body: false, stars: "★ ★ ★" });
+    const r = await page.evaluate(() => ({ chaos: !!window.__CHASE__.sim.chaos, body: document.body.classList.contains("chaos"), label: document.querySelector("#obj-label").textContent }));
+    expect(r.chaos).toBe(false);
+    expect(r.body).toBe(false);
+    expect(r.label).not.toBe("CITY CHAOS");
     await page.keyboard.press("p");
   }
 });

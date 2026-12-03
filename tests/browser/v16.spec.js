@@ -104,7 +104,7 @@ test("normal START, native frames and legal steering: AI cordon progresses from 
       await page.evaluate(() => ({
         time: window.__CHASE__.sim.elapsed,
         arrest: window.__CHASE__.sim.arrest,
-        percent: document.querySelector("#arrest-bar").style.width,
+        percent: document.querySelector("#arrest-count-bar").style.width,
         police: window.__CHASE__.sim.enclosure.nearby,
         explosions: window.__CHASE__.sim.stats.explosions,
       })),

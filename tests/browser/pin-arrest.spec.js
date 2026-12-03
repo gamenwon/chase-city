@@ -64,7 +64,8 @@ async function stage(page, name) {
       log.push({
         t: +(s.elapsed - t0).toFixed(3),
         moved: +Math.hypot(s.player.x - start.x, s.player.z - start.z).toFixed(3),
-        speedo: Number(document.querySelector("#speed strong").textContent),
+        // (v71: no speedometer on screen; the speed it showed.)
+        speedo: Math.round(s.started && !s.result ? Math.hypot(s.player.vx, s.player.vz) * 3.6 : 0),
         countdown: box.hidden ? null : document.getElementById("arrest-count").textContent,
         why: box.hidden ? null : document.getElementById("arrest-why").textContent,
         arrest: +s.arrest.toFixed(3),

@@ -35,18 +35,21 @@ export class ChaseCamera {
     out.set(0, 0, 0);
     const cam = this.camera, y = (player.y || 0) + 1;
     const c = this.ndc.set(player.x, y, player.z).project(cam);
-    if (c.z > 1 || c.z < -1) return out;
-    const cx = c.x, cy = c.y;
+    // (Behind the view or past its depth: bring it back to the middle.)
+    const lost = !(c.z <= 1 && c.z >= -1);
+    const cx = lost ? 9 : c.x, cy = lost ? 9 : c.y;
     // (Half the car's size on screen: a 2.6 m radius each way, its roof.)
     const r = this.ray.set(player.x + 2.6, y, player.z).project(cam);
-    const hx = Math.abs(r.x - cx) + 0.01;
+    // (+15 %: the roof and the corners of a turned car reach a bit further.)
+    const hx = Math.abs(r.x - cx) * 1.15 + 0.01;
     const up = this.ray.set(player.x, y + 1.6, player.z - 2.6).project(cam);
     const hyTop = Math.abs(up.y - cy) + 0.01;
     const dn = this.ray.set(player.x, y - 1, player.z + 2.6).project(cam);
     const hyBot = Math.abs(cy - dn.y) + 0.01;
     let tx = cx, ty = cy;
-    if (b.right - b.left > 2 * hx) tx = Math.min(b.right - hx, Math.max(b.left + hx, cx));
-    if (b.top - b.bottom > hyTop + hyBot) ty = Math.min(b.top - hyTop, Math.max(b.bottom + hyBot, cy));
+    if (lost) (tx = (b.left + b.right) / 2), (ty = (b.top + b.bottom) / 2);
+    else if (b.right - b.left > 2 * hx) tx = Math.min(b.right - hx, Math.max(b.left + hx, cx));
+    if (!lost && b.top - b.bottom > hyTop + hyBot) ty = Math.min(b.top - hyTop, Math.max(b.bottom + hyBot, cy));
     if (tx === cx && ty === cy) return out;
     // Where the car should be on screen, back on its own height plane:
     // moving the view by (car - that point) puts it exactly there.
@@ -65,10 +68,8 @@ export class ChaseCamera {
     // Comfort box: the safe box less a margin (about 6 % of the screen).
     const mx = Math.min(0.12, (s.right - s.left) * 0.08), my = Math.min(0.12, (s.top - s.bottom) * 0.08);
     const comfort = { left: s.left + mx, right: s.right - mx, top: s.top - my, bottom: s.bottom + my };
-    // The smoothed offset is measured with itself taken out (so it can
-    // ease back to nothing when the car is well inside again).
-    cam.position.sub(this.safeOffset);
-    cam.updateMatrixWorld(true);
+    // What the view as placed this frame needs (the smoothed offset eases
+    // toward it, and back to nothing when the car is well inside again).
     this.safeShift(player, comfort, this.safeWant);
     if (this.safeWant.lengthSq() > 0) this.safeStats.corrections++;
     this.safeOffset.lerp(this.safeWant, dt > 0 ? 1 - Math.exp(-dt * 6) : 1);

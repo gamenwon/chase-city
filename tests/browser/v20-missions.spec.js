@@ -50,18 +50,20 @@ test("mission select: all missions listed in catalog order; choosing one changes
     return {
       police: sim.police.length,
       pickups: sim.pickups.length,
-      hud: document.querySelector("#mission-progress").textContent,
-      number: document.querySelector("#mission-number").textContent,
-      heat: getComputedStyle(document.querySelector("#heat")).display,
+      label: document.querySelector("#obj-label").textContent,
+      value: document.querySelector("#obj-value").textContent,
+      clock: !document.querySelector("#obj-time").hidden,
+      gone: ["#heat", "#speed", "#mission-hud", ".district"].filter((q) => document.querySelector(q)),
       arrow: !document.querySelector("#escape-guidance").hidden,
       arrowName: document.querySelector("#escape-name").textContent,
     };
   });
   expect(s.police).toBe(0);
   expect(s.pickups).toBe(5);
-  expect(s.hud).toMatch(/^수거 0 \/ 5 · 남은 \d+초$/);
-  expect(s.number).toBe("MISSION / 03");
-  expect(s.heat).toBe("none");
+  expect(s.label).toBe("택배 수거");
+  expect(s.value).toBe("0 / 5");
+  expect(s.clock).toBe(true);
+  expect(s.gone).toEqual([]);
   expect(s.arrow).toBe(true);
   expect(s.arrowName).toBe("택배");
   await page.screenshot({ path: `${OUT}/${info.project.name}-parcels-play.png` });
