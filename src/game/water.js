@@ -13,7 +13,7 @@
 import { groundHeight } from "./jumps.js";
 import { replanTarget } from "./target.js";
 
-export const WATER = Object.freeze({ sinkTime: 1.1, depth: 2.6, surface: 0.3 });
+export const WATER = Object.freeze({ sinkTime: 1.1, depth: 2.6, surface: 0.3, rescueGrace: 2.5 });
 
 export function inWater(layout, x, z) {
   const w = layout?.water;
@@ -76,6 +76,7 @@ export function playerSinking(sim, dt) {
     p.vy = p.jumpVy = 0;
     p.onMound = p.y > 0;
     p.sunk = null;
+    p.rescueGrace = sim.elapsed + WATER.rescueGrace;
     sim.previousPlayer = { x: p.x, z: p.z };
     sim.events.push({ id: ++sim.eventId, type: "rescued", x: p.x, z: p.z, time: sim.elapsed });
   }

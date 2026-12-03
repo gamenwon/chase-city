@@ -101,6 +101,9 @@ export function hurtImpact(sim, kind, speed, key) {
 // (5-8); being rammed hurts less than ramming.
 export function hurtPolice(sim, closing, ownHit, key, scale = 1) {
   if (closing < DAMAGE.min.police) return 0;
+  // (Just put back on the road after a fall in the water: a moment's grace,
+  // the car could not get away while it sank.)
+  if (sim.elapsed < (sim.player?.rescueGrace ?? -1)) return 0;
   // (scale: a heavy police car hits harder, CITY CHAOS.)
   let base = ownHit >= 20 ? 5 + Math.min(3, (ownHit - 20) / 5) : DAMAGE.base.police(closing);
   if (ownHit < closing * 0.5) base *= DAMAGE.received;
