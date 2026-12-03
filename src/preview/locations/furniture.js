@@ -238,6 +238,73 @@ export function ropeCoil(g) {
   for (let i = 0; i < 3; i++) cyl(g, 0.5 - i * 0.1, 0.5 - i * 0.1, 0.1, 0xc9b27a, 0, i * 0.1, 0, 10);
 }
 
+// PORT CITY harbour kit: a fish market stall (blue and white awning, fish
+// on ice), fish boxes, a stack of boat planks, a sawhorse, a heap of net,
+// a lobster pot.
+const FISH = [0x9fb4c0, 0xc9d3d8, 0xd88a6a, 0x7f97a6];
+export function fishStall(g) {
+  const w = 3.4, d = 1.8;
+  stallTable(G(g, 0, 0.85, -0.1));
+  for (let i = 0; i < 5; i++) {
+    B(g, 0.6, 0.12, 0.5, 0xe8f2f6, -1.3 + i * 0.65, 0.93, -0.25); // ice
+    for (let k = 0; k < 3; k++) B(g, 0.42, 0.08, 0.12, FISH[(i + k) % 4], -1.3 + i * 0.65, 1.05, -0.4 + k * 0.15, 0.2);
+  }
+  for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) B(g, 0.1, 2.4, 0.1, 0x6b4a2e, x, 0, z);
+  const aw = G(g, 0, 2.4, -0.1);
+  aw.rotation.x = 0.18;
+  for (let i = 0; i < 6; i++) B(aw, w / 6, 0.05, 2.4, i % 2 ? C.white : 0x2f5f9a, -w / 2 + w / 12 + (i * w) / 6, 0, 0);
+  B(g, 2.0, 0.45, 0.06, 0x5a3a22, 0, 2.6, -d / 2 - 0.35); // wooden sign
+  B(g, 1.6, 0.14, 0.02, 0xf2e6c8, 0, 2.75, -d / 2 - 0.39);
+}
+export function fishCrate(g) {
+  B(g, 0.9, 0.32, 0.6, 0x8a6a48, 0, 0, 0);
+  B(g, 0.8, 0.04, 0.5, 0xe8f2f6, 0, 0.3, 0);
+  for (let k = 0; k < 4; k++) B(g, 0.5, 0.07, 0.11, FISH[k], -0.1 + (k % 2) * 0.15, 0.34, -0.18 + k * 0.12, 0.3 * (k - 1.5));
+}
+export function lumber(g) {
+  for (const x of [-1.2, 0, 1.2]) B(g, 0.18, 0.18, 1.2, 0x5a3a22, x, 0, 0);
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r; i++) B(g, 3.0, 0.14, 0.26, r % 2 ? 0xd9b77a : 0xc9a46a, 0, 0.18 + r * 0.15, -0.42 + i * 0.28 + r * 0.14);
+}
+export function sawhorse(g) {
+  B(g, 1.4, 0.12, 0.14, 0xc9a46a, 0, 0.8, 0);
+  for (const x of [-0.55, 0.55]) for (const s of [-1, 1]) {
+    const l = B(g, 0.1, 0.85, 0.1, 0x8a6a48, x, 0, s * 0.18);
+    l.rotation.x = s * 0.25;
+  }
+}
+export function netPile(g) {
+  const a = ico(g, 0.55, 0x5f7a66, 0, 0.25, 0);
+  a.scale.set(1.5, 0.5, 1.1);
+  const b = ico(g, 0.35, 0x4f6a58, 0.5, 0.35, 0.3);
+  b.scale.set(1.2, 0.6, 1);
+  for (const [x, z] of [[-0.6, 0.3], [0.2, -0.45], [0.8, 0.1]]) ico(g, 0.09, 0xf5c01a, x, 0.45, z); // floats
+}
+export function lobsterPot(g) {
+  B(g, 0.9, 0.08, 0.6, 0x7a5232, 0, 0, 0);
+  for (const x of [-0.4, 0, 0.4]) {
+    const h = B(g, 0.05, 0.55, 0.62, 0x7a5232, x, 0.05, 0);
+    void h;
+  }
+  B(g, 0.9, 0.05, 0.05, 0x6b4a2e, 0, 0.6, 0);
+  for (const z of [-0.28, 0.28]) B(g, 0.9, 0.04, 0.03, 0x9a8a6a, 0, 0.35, z);
+}
+
+// A ship's gun on its wooden carriage (four trucks), the barrel run out
+// along +z.
+export function cannon(g) {
+  B(g, 1.0, 0.45, 1.5, 0x6b4a2e, 0, 0.25, 0);
+  for (const s of [-1, 1]) B(g, 0.12, 0.5, 1.4, 0x5a3a22, s * 0.45, 0.45, -0.05);
+  for (const x of [-0.5, 0.5]) for (const z of [-0.55, 0.55]) {
+    const w = cyl(g, 0.22, 0.22, 0.12, 0x4a3426, 0, 0, 0, 8);
+    w.rotation.z = Math.PI / 2;
+    w.position.set(x, 0.22, z);
+  }
+  const b = cyl(g, 0.17, 0.26, 2.3, 0x2a2a2c, 0, 0, 0, 10);
+  b.rotation.x = Math.PI / 2;
+  b.position.set(0, 0.95, 0.35);
+  cyl(g, 0.21, 0.21, 0.12, 0x2a2a2c, 0, 0, 0, 10).position.set(0, 0.95, 1.45);
+  for (let i = 0; i < 3; i++) ico(g, 0.11, 0x2a2a2c, -0.25 + i * 0.25, 0.75, -0.75);
+}
 // Kind table: model, mass, hit radius, rest lift (centre height when
 // lying on its side), and specials.
 export const FLYERS = {
@@ -263,6 +330,20 @@ export const FLYERS = {
     ],
     fruitN: 18,
   },
+  fishStall: {
+    build: fishStall, mass: 3, r: 1.7, side: 0.5, breakAt: 3,
+    shatter: [
+      ["stallAwning", 0, 2.45, -0.1], ["stallTable", 0, 0.9, -0.1], ["stallBoard", 0, 2.6, -1.25],
+      ["stallPost", -1.7, 1.2, -0.9], ["stallPost", 1.7, 1.2, -0.9], ["stallPost", -1.7, 1.2, 0.9], ["stallPost", 1.7, 1.2, 0.9],
+      ["fishCrate", -1.0, 1.0, -0.25], ["fishCrate", 1.0, 1.0, -0.25],
+    ],
+  },
+  cannon: { build: cannon, mass: 4.5, r: 0.9, side: 0.5 },
+  fishCrate: { build: fishCrate, mass: 0.4, r: 0.45, side: 0.25, bounces: 2 },
+  lumber: { build: lumber, mass: 3.0, r: 1.4, side: 0.4 },
+  sawhorse: { build: sawhorse, mass: 0.4, r: 0.6, side: 0.4, bounces: 2 },
+  netPile: { build: netPile, mass: 0.6, r: 0.8, side: 0.2, bounces: 1 },
+  lobsterPot: { build: lobsterPot, mass: 0.3, r: 0.45, side: 0.3, bounces: 2 },
   depotFence: { build: depotFence, mass: 0.5, r: 0.4, side: 0.08, panel: 2.4 },
   gasBottle: { build: gasBottle, tint: true, mass: 0.35, r: 0.3, side: 0.34, bounces: 2 },
   stallAwning: { build: stallAwning, mass: 0.4, r: 1.6, side: 0.12, spawnOnly: true },
@@ -307,7 +388,7 @@ export class FlyerSystem {
     // Spawn pools (table halves, fruit, bricks): instances made up front,
     // hidden until used.
     this.pools = {};
-    const caps = { stallAwning: 12, stallTable: 12, stallBoard: 12, stallPost: 48, produceBox: 36, parasolCanopy: 24, parasolPole: 24, chair: 30, ...SMALL_CAPS };
+    const caps = { stallAwning: 12, stallTable: 12, stallBoard: 12, stallPost: 48, produceBox: 36, fishCrate: 24, parasolCanopy: 24, parasolPole: 24, chair: 30, ...SMALL_CAPS };
     for (const k of ["tableTop", "tableBase", ...Object.keys(BITS), ...Object.keys(caps)]) {
       const cap = BITS[k]?.cap || caps[k] || 40;
       const g = geo(k);
