@@ -776,6 +776,17 @@ export class SoundSystem {
       for (const event of sim.events)
         if (event.id > this.lastExplosion) {
           this.lastExplosion = event.id;
+          // Items: REPAIR a rising chime, SHIELD a bright two-note hum,
+          // CLEAR a low whoomp and a falling sweep.
+          if (event.type === "item") {
+            if (event.item === "repair") [523, 659, 784, 1047, 1319].forEach((hz, i) => this.voice("tone", 0.55, hz, i * 0.06));
+            else if (event.item === "shield") [392, 587, 784].forEach((hz, i) => this.voice("tone", 0.5, hz, i * 0.05));
+            else if (event.item === "clear") {
+              this.voice("rumble", 0.55, 200, 0);
+              [880, 660, 440].forEach((hz, i) => this.voice("tone", 0.4, hz, i * 0.05));
+            }
+            continue;
+          }
           if (event.type === "explosion" && event.dust) this.voice("rumble", 1 - Math.min(0.8, Math.hypot(event.x - sim.player.x, event.z - sim.player.z) / 120), 200, event.delay || 0);
           else if (event.type === "explosion")
             this.voice(

@@ -347,6 +347,10 @@ export class LocationsRuntime {
     this.dropList = [];
     this.speeds = new WeakMap();
     for (const it of this.items) {
+      if (it.cleared) {
+        it.cleared = false;
+        if (!it.broken) this.batch.visible(it.h, true);
+      }
       it.state = "stand";
       it.t = 0;
       it.dir = { x: 0, z: 1 };
@@ -704,6 +708,29 @@ export class LocationsRuntime {
     } else if (type === "fireworks") {
       go("paper", 10, 0.15, 1.2);
     }
+  }
+  // CLEAR item: knocked-over pieces lying within r, and the debris chunks
+  // that landed there, are taken away until the next run (a chunk's slot
+  // stays in the pool and is reused as the oldest).
+  clearNear(x, z, r) {
+    let n = 0;
+    for (const it of this.items) {
+      if (it.state !== "down" || Math.hypot(it.spec.x - x, it.spec.z - z) > r) continue;
+      it.state = "cleared";
+      it.cleared = true;
+      this.batch.visible(it.broken ? it.bh : it.h, false);
+      n++;
+    }
+    const zero = this.m.makeScale(0, 0, 0), touched = new Set();
+    for (const c of this.chunks) {
+      if (!c.done || c.cleared || Math.hypot(c.x - x, c.z - z) > r) continue;
+      c.cleared = true;
+      this.chunkKinds[c.kind].setMatrixAt(c.index, zero);
+      touched.add(c.kind);
+      n++;
+    }
+    for (const k of touched) this.chunkKinds[k].instanceMatrix.needsUpdate = true;
+    return n;
   }
   throwChunk(kind, x, z, speed, heading, y = TOP + 1.2) {
     let index;

@@ -50,6 +50,26 @@ export class DebrisField {
   get total() {
     return this.counts.reduce((a, b) => a + b, 0);
   }
+  // CLEAR item: landed pieces within r of (x, z) are taken away (the last
+  // piece moves into the freed slot, so the field stays packed).
+  removeNear(x, z, r) {
+    let removed = 0;
+    this.meshes.forEach((mesh, i) => {
+      const a = mesh.instanceMatrix.array;
+      for (let k = 0; k < this.counts[i]; ) {
+        if (Math.hypot(a[k * 16 + 12] - x, a[k * 16 + 14] - z) > r) {
+          k++;
+          continue;
+        }
+        const last = --this.counts[i];
+        if (k !== last) a.copyWithin(k * 16, last * 16, last * 16 + 16);
+        removed++;
+      }
+      mesh.count = this.counts[i];
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+    return removed;
+  }
   reset() {
     this.counts = this.counts.map(() => 0);
     for (const mesh of this.meshes) mesh.count = 0;

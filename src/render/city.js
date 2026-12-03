@@ -295,7 +295,9 @@ export class CityLifeRenderer {
       p.y + (p.state === "down" && p.kind === "trash" ? 0.45 : p.state === "down" && p.kind === "hydrant" ? 0.2 : 0) + (this.hills?.length ? groundHeight(this.hills, p.x, p.z) : 0),
       p.z,
     );
-    this.s.set(1, 1, 1);
+    // (Swept away by CLEAR: not drawn any more.)
+    if (p.state === "cleared") this.s.set(0, 0, 0);
+    else this.s.set(1, 1, 1);
     out.compose(this.v, this.q, this.s);
   }
   update(city, sim, camera, dt, kick) {

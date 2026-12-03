@@ -176,6 +176,37 @@ export class BuildingCellsRenderer {
     this.landed = 0;
     this.shown = new Set();
   }
+  // CLEAR item: landed wall chunks within r are taken away (the pool's
+  // landed part stays packed; flying ones keep flying).
+  removeNear(x, z, r) {
+    if (!this.chunks || !this.landed) return 0;
+    const a = this.chunks.instanceMatrix.array, col = this.chunks.instanceColor.array;
+    let removed = 0;
+    for (let k = 0; k < this.landed; ) {
+      if (Math.hypot(a[k * 16 + 12] - x, a[k * 16 + 14] - z) > r) {
+        k++;
+        continue;
+      }
+      const last = --this.landed;
+      if (k !== last) {
+        a.copyWithin(k * 16, last * 16, last * 16 + 16);
+        col.copyWithin(k * 3, last * 3, last * 3 + 3);
+      }
+      removed++;
+    }
+    if (removed) {
+      // (Pieces still in the air move down with the landed part.)
+      this.flying.forEach((f, k) => {
+        this.m.compose(this.v.set(f.x, f.y, f.z), this.q.setFromEuler(this.e.set(f.rx, f.ry, 0)), this.s.set(1, 1, 1));
+        this.chunks.setMatrixAt(this.landed + k, this.m);
+        this.chunks.setColorAt(this.landed + k, this.c.setHex(f.color));
+      });
+      this.chunks.count = this.landed + this.flying.length;
+      this.chunks.instanceMatrix.needsUpdate = true;
+      this.chunks.instanceColor.needsUpdate = true;
+    }
+    return removed;
+  }
   update(sim, dt) {
     const bc = sim.buildingCells;
     if (!this.mesh || !bc) return;
@@ -199,8 +230,8 @@ export class BuildingCellsRenderer {
         } else {
           if (id >= 0) this.mesh.setVisibleAt(id, false);
           this.m.compose(this.v.set(c.x, -50, c.z), this.q.identity(), this.s.set(0.001, 0.001, 0.001));
-          // Rubble heap where it stood (drivable).
-          for (let k = 0; k < 3; k++) {
+          // Rubble heap where it stood (drivable; gone once CLEAR swept it).
+          for (let k = 0; k < (c.cleared ? 0 : 3); k++) {
             this.e.set(k, c.id + k, k * 0.7);
             this.rubble.setMatrixAt(r++, this.m.compose(this.v.set(c.x + (k - 1) * c.w * 0.25, 0.42, c.z + ((k * 7) % 3 - 1) * c.d * 0.2), this.q.setFromEuler(this.e), this.s.set(c.w * 0.45, 0.6, c.d * 0.45)));
           }

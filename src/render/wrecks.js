@@ -230,6 +230,18 @@ export class WreckRenderer {
         m.scale.setScalar(0.11 * (1 - t) * (1 + flare));
       });
     }
+    // Wrecks swept away (CLEAR item): their slots go back to the pool.
+    if (this.slots.size && (sim.stats?.cleared || 0) !== this.clearedSeen) {
+      this.clearedSeen = sim.stats?.cleared || 0;
+      const ids = new Set(sim.wrecks.map((w) => w.id));
+      for (const [id, slot] of this.slots)
+        if (!ids.has(id)) {
+          slot.id = null;
+          slot.group.visible = false;
+          this.scene.remove(slot.group);
+          this.slots.delete(id);
+        }
+    }
   }
   reset() {
     this.slots.clear();
