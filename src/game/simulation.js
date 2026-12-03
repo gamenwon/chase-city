@@ -1,4 +1,5 @@
 import { resetDurability, hurt, hurtImpact, hurtPolice, pushHitFx } from "./durability.js";
+import { resetItems, useItem } from "./items.js";
 import { ChaseCamera } from "../render/camera.js";
 import { CONFIG, clamp, angleDelta } from "./config.js";
 import { RoadNavigation, distance } from "./navigation.js";
@@ -236,6 +237,8 @@ export class Simulation {
     this.mission = createMission(missionId);
     this.events = [];
     this.eventId = 0;
+    // Item slots (REPAIR / SHIELD / CLEAR): back to the start each game.
+    resetItems(this);
     this.impactId = 0;
     this.contactEvents = [];
     this.impacts = [];
@@ -602,6 +605,10 @@ export class Simulation {
   }
   // V2.0 continue (after a rewarded ad): undo a failure once per run and
   // play on from where it happened. Returns false if not allowed.
+  // Use an item from its slot (items.js): validated, applied, consumed.
+  useItem(id) {
+    return useItem(this, id);
+  }
   revive() {
     const m = this.mission,
       kind = this.result;

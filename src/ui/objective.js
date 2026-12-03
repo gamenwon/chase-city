@@ -1,0 +1,72 @@
+// What the top-centre mission card shows, per mission (one place, used by
+// every map): a short label, the main value, an optional progress bar
+// (or the TARGET's durability), the time left with its own bar when the
+// mission has a clock, and a one-line note.
+//   DOWNTOWN  COIN RUSH   coins collected / required, time left
+//   PORT      CARGO RUN   cargo delivered / required, time left
+//   MINE      ESCAPE      time left to escape (big), lockdown / exit note
+//   TARGET    HUNT        the target's durability bar
+// Plain data: interface.js draws it, tests read it.
+import { CARGO, MINE_ESCAPE, timeLeft } from "../game/missions.js";
+import { formatTime } from "./format.js";
+
+const clock = (sim, def) => {
+  if (!def.timeLimit) return null;
+  const left = Math.max(0, timeLeft(sim));
+  return { left, total: def.timeLimit, text: formatTime(Math.ceil(left)), share: left / def.timeLimit };
+};
+
+export function objectiveView(sim) {
+  const def = sim.mission?.definition;
+  if (!def) return null;
+  const p = sim.mission.progress || 0;
+  const time = clock(sim, def);
+  const count = (label, got, need, extra = {}) => ({ label, value: `${got} / ${need}`, bar: need ? { share: Math.min(1, got / need), kind: "progress" } : null, time, note: null, ...extra });
+  switch (def.id) {
+    case "cityChaos": {
+      const c = sim.chaos;
+      return { label: "CITY CHAOS", value: formatTime(sim.elapsed), bar: null, time: null, note: c?.carried > 0 ? `택배 ${c.carried}` : null };
+    }
+    case "coinRush":
+      return count("코인", p, sim.coins.filter((c) => c.rush).length);
+    case "cargoRun": {
+      const c = sim.cargo;
+      return count("화물 운송", c?.delivered || 0, CARGO.count, { note: c?.carried.length ? `적재 ${c.carried.length}/${CARGO.capacity}` : null });
+    }
+    case "mineEscape": {
+      const open = sim.escape.phase === "open" || sim.escape.phase === "escaped";
+      return {
+        label: "탈출 남은 시간",
+        value: time ? time.text : "-",
+        bar: null,
+        time: time && { ...time, text: null },
+        note: open ? `${sim.escape.exit?.name || "출구"} 열림 · 탈출하세요` : `봉쇄 해제까지 ${Math.max(0, Math.ceil(MINE_ESCAPE.lockdown - sim.elapsed))}초`,
+        urgent: !!time && time.left < 20,
+      };
+    }
+    case "targetHunt":
+    case "trainHunt": {
+      const t = sim.target;
+      if (!t) return { label: "TARGET", value: "-", bar: null, time, note: null };
+      const d = Math.round(Math.hypot(t.x - sim.player.x, t.z - sim.player.z));
+      return {
+        label: "TARGET",
+        value: t.state === "wrecked" ? "파괴!" : `${Math.ceil(Math.max(0, t.health))}%`,
+        bar: { share: Math.max(0, t.health) / 100, kind: "target", hits: t.hits || 0 },
+        time,
+        note: t.state === "wrecked" ? null : `${d} m`,
+      };
+    }
+    case "parcels":
+      return count("택배 수거", p, def.target);
+    default:
+      break;
+  }
+  // The rest by kind: survive (then the gate), checkpoints, collecting.
+  if (def.type === "chase")
+    return sim.escape.phase === "locked"
+      ? count("생존", Math.floor(p), def.target, { value: `${Math.floor(p)} / ${def.target}초` })
+      : { label: "탈출", value: "게이트로 이동", bar: null, time, note: null };
+  const need = def.id === "trainCoins" ? sim.coins.filter((c) => c.route != null).length : def.target;
+  return count(def.progressLabel || "진행", Math.floor(p), need);
+}

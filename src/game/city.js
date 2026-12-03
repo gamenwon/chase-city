@@ -515,6 +515,7 @@ function carsOverlap(sim, city, b) {
 function addTreeSolid(city, prop, solid) {
   city.solids.push(solid);
   prop.solidId = city.solids.length - 1;
+  prop.solidRef = solid; // (CLEAR takes this box away again)
   prop.solidPending = null;
 }
 
@@ -1031,6 +1032,7 @@ function syncParked(sim, city) {
     // parked cars only up to the budget.
     if (
       !spot.car &&
+      !spot.cleared && // (swept away by CLEAR: gone for good)
       d < range &&
       (spot.wrecked || active < city.budget.parked)
     ) {

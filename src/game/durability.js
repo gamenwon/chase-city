@@ -60,6 +60,12 @@ export function resetDurability(sim) {
 export function hurt(sim, kind, base, key = null, cap = DAMAGE.windowCap) {
   if (!sim.hp || sim.result || !(base > 0) || sim.noDamage) return 0;
   const now = sim.elapsed;
+  // SHIELD item (items.js): no damage of any kind while it lasts (the
+  // hit itself still happens: bounce, shake, sound).
+  if (now < (sim.shieldUntil ?? -Infinity)) {
+    sim.damageStats.shielded = (sim.damageStats.shielded || 0) + 1;
+    return 0;
+  }
   if (key != null) {
     const last = sim.damageKeys.get(key);
     if (last != null && now - last < DAMAGE.cooldown) {
