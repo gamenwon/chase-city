@@ -33,62 +33,6 @@ a:focus-visible {
   inset: 0;
   display: block;
 }
-#hud {
-  position: fixed;
-  inset: 30px 36px auto;
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  z-index: 3;
-  pointer-events: none;
-}
-.brand {
-  font-family: "Barlow Condensed", Impact, sans-serif;
-  text-decoration: none;
-  color: #fff8e7;
-  font-size: 35px;
-  font-weight: 900;
-  letter-spacing: -1px;
-  line-height: 0.85;
-  pointer-events: auto;
-  text-shadow: 0 2px 16px #102a3250;
-}
-.brand span {
-  color: #ffd120;
-}
-.brand small {
-  display: block;
-  font: 9px sans-serif;
-  letter-spacing: 3px;
-  margin-top: 10px;
-}
-.stats {
-  display: flex;
-  gap: 32px;
-  align-items: start;
-  background: #102a32e8;
-  padding: 14px 18px;
-  border-radius: 4px;
-}
-.stats small {
-  display: block;
-  font-size: 10px;
-  color: #a8c2bb;
-}
-.stats strong {
-  font-family: "Barlow Condensed", monospace;
-  font-size: 29px;
-  line-height: 1.4;
-}
-.stats button {
-  pointer-events: auto;
-  border: 1px solid #72938a;
-  background: none;
-  color: white;
-  border-radius: 3px;
-  width: 35px;
-  height: 35px;
-}
 .meter {
   height: 3px;
   background: #54716b;
@@ -101,23 +45,6 @@ a:focus-visible {
   width: 100%;
   transition: width 0.1s;
 }
-.district {
-  position: fixed;
-  bottom: 30px;
-  left: 36px;
-  font: 700 13px monospace;
-  letter-spacing: 2px;
-  z-index: 3;
-}
-.district small {
-  display: block;
-  margin-top: 8px;
-  font:
-    10px "Noto Sans KR",
-    sans-serif;
-  letter-spacing: 1px;
-  color: #d7e6d8;
-}
 .live {
   display: inline-block;
   width: 7px;
@@ -125,35 +52,6 @@ a:focus-visible {
   border-radius: 50%;
   background: #ffcf16;
   margin-right: 6px;
-}
-#heat {
-  position: fixed;
-  right: 36px;
-  top: 145px;
-  display: grid;
-  justify-items: end;
-  z-index: 2;
-  text-shadow: 0 2px 8px #102a32;
-}
-#heat > span {
-  font: 10px monospace;
-  letter-spacing: 3px;
-}
-#heat b {
-  color: #ffce19;
-  font-size: 26px;
-  letter-spacing: 4px;
-}
-#heat small {
-  font-size: 10px;
-  margin: 6px 0;
-}
-#heat .meter {
-  width: 125px;
-}
-#arrest-bar {
-  background: #ff513b;
-  width: 0;
 }
 .overlay {
   position: fixed;
@@ -258,23 +156,6 @@ kbd {
   letter-spacing: 1px;
   margin-top: 10px;
 }
-#speed {
-  position: fixed;
-  bottom: 25px;
-  right: 36px;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-#speed strong {
-  font:
-    800 60px "Barlow Condensed",
-    monospace;
-}
-#speed span {
-  font: 10px monospace;
-  color: #dde6d4;
-}
 #touch {
   display: none;
   position: fixed;
@@ -317,37 +198,8 @@ kbd {
   .playing #touch {
     display: flex;
   }
-  .playing #speed {
-    bottom: 115px;
-  }
-  .playing .district {
-    display: none;
-  }
 }
 @media (max-width: 700px) {
-  #hud {
-    inset: max(20px, env(safe-area-inset-top)) 20px auto;
-  }
-  .brand {
-    font-size: 27px;
-  }
-  .stats {
-    gap: 14px;
-    padding: 9px 12px;
-  }
-  .stats strong {
-    font-size: 23px;
-  }
-  .stats .meter {
-    width: 60px;
-  }
-  .stats small {
-    font-size: 8px;
-  }
-  #heat {
-    right: 20px;
-    top: 115px;
-  }
   .overlay {
     padding: 130px 7vw 85px;
     background: linear-gradient(90deg, #092e37ed, #092e3790);
@@ -364,14 +216,6 @@ kbd {
   .instructions {
     gap: 9px;
     font-size: 9px;
-  }
-  .district {
-    left: 20px;
-    bottom: 20px;
-    font-size: 10px;
-  }
-  #speed {
-    right: 20px;
   }
   .overlay p {
     font-size: 12px;
@@ -396,9 +240,6 @@ kbd {
   }
   .eyebrow {
     margin-bottom: 10px;
-  }
-  #heat {
-    top: 95px;
   }
   .mobile-hint {
     margin-top: 10px;
@@ -470,39 +311,11 @@ kbd {
   margin: 0;
   text-align: right;
 }
-#mission-hud {
-  position: fixed;
-  z-index: 1;
-  left: 50%;
-  top: 110px;
-  transform: translateX(-50%);
-  background: #102a32e0;
-  border: 1px solid #54716b;
-  padding: 10px 20px;
-  text-align: center;
-}
-#mission-hud span {
-  display: block;
-  font: 9px monospace;
-  letter-spacing: 2px;
-  color: #ffcf19;
-}
-#mission-hud strong {
-  display: block;
-  font-size: 13px;
-  margin-top: 5px;
-}
 #touch .steering {
   width: 100%;
   justify-content: space-between;
 }
 @media (max-width: 700px) {
-  #mission-hud {
-    top: 100px;
-    left: 20px;
-    transform: none;
-    padding: 8px 12px;
-  }
   .overlay section {
     padding: 24px;
   }
@@ -538,87 +351,9 @@ kbd {
   .overlay .mobile-hint {
     display: none;
   }
-  #mission-hud {
-    top: 85px;
-  }
-}
-
-.stats #mute {
-  width: auto;
-  min-width: 56px;
-  font-size: 10px;
-  padding: 0 6px;
-  white-space: nowrap;
-}
-@media (max-width: 700px) {
-  .stats {
-    gap: 8px;
-    padding: 8px;
-  }
-  .stats #mute {
-    min-width: 44px;
-    font-size: 9px;
-  }
-  .brand {
-    font-size: 24px;
-  }
-  .brand small {
-    font-size: 7px;
-    letter-spacing: 2px;
-  }
 }
 /* Keep the additional sound button inside narrow iPhone viewports, including
    the wider system-font fallback when web fonts cannot be loaded. */
-@media (max-width: 700px) {
-  #hud {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px;
-  }
-  .brand {
-    font-size: 20px;
-  }
-  .brand small {
-    font-size: 6px;
-    letter-spacing: 1.3px;
-  }
-  .stats {
-    gap: 6px;
-    padding: 8px;
-  }
-  .stats strong {
-    font-size: 20px;
-  }
-  .stats .meter {
-    width: 50px;
-  }
-  .stats #pause {
-    width: 28px;
-  }
-  .stats #mute {
-    min-width: 44px;
-  }
-}
-@media (max-width: 360px) {
-  #hud {
-    grid-template-columns: 1fr;
-  }
-  .brand {
-    font-size: 18px;
-  }
-  .brand small {
-    display: none;
-  }
-  .stats {
-    justify-self: end;
-  }
-  #mission-hud {
-    top: 115px;
-  }
-  #heat {
-    top: 130px;
-  }
-}
 
 #notice:not(:empty) {
   z-index: 5;
@@ -702,93 +437,6 @@ kbd {
   width: 6px;
   height: 22px;
   background: #77ff9a;
-}
-
-/* V1.8 driver's-view PIP. The bonnet camera is drawn on the game canvas
-   inside this frame; the frame only adds the border and label. Desktop: top
-   centre, below the HUD band, with the mission card moved below it. Phone:
-   right column under the WANTED meter, clear of the steering buttons.
-   Landscape phone: left column under the logo. */
-#pip {
-  --pip-w: clamp(200px, 24vw, 300px);
-  position: fixed;
-  z-index: 2;
-  top: 132px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: var(--pip-w);
-  aspect-ratio: 16 / 9;
-  border: 2px solid #ffd120;
-  border-radius: 4px;
-  box-shadow: 0 6px 18px #071f2b80;
-  pointer-events: none;
-  display: none;
-}
-body.playing #pip:not([hidden]) {
-  display: block;
-}
-#pip span {
-  position: absolute;
-  left: 6px;
-  top: 4px;
-  font: 700 9px monospace;
-  letter-spacing: 1.5px;
-  color: #fff8e7;
-  text-shadow: 0 1px 3px #071f2b;
-}
-body.pip-on #mission-hud {
-  top: calc(142px + clamp(200px, 24vw, 300px) * 9 / 16);
-}
-body.pip-on #notice:not(:empty) {
-  top: calc(200px + clamp(200px, 24vw, 300px) * 9 / 16);
-}
-.stats #pip-toggle {
-  width: auto;
-  min-width: 38px;
-  font-size: 10px;
-  padding: 0 6px;
-}
-.stats #pip-toggle[aria-pressed="true"] {
-  background: #ffd120;
-  border-color: #ffd120;
-  color: #102a32;
-}
-@media (max-width: 700px) {
-  #pip {
-    --pip-w: min(46vw, 176px);
-    left: auto;
-    right: 20px;
-    transform: none;
-    top: 225px;
-  }
-  body.pip-on #mission-hud {
-    top: 100px;
-  }
-  body.pip-on #notice:not(:empty) {
-    top: 175px;
-  }
-  .stats #pip-toggle {
-    min-width: 30px;
-    font-size: 9px;
-    padding: 0 4px;
-  }
-}
-@media (max-height: 520px) {
-  #pip {
-    --pip-w: min(24vw, 176px);
-    left: max(20px, env(safe-area-inset-left));
-    right: auto;
-    transform: none;
-    top: 96px;
-  }
-  body.pip-on #mission-hud {
-    top: 85px;
-  }
-}
-@media (max-width: 360px) {
-  #pip {
-    top: 240px;
-  }
 }
 
 /* V1.8 BUSTED moment: red/blue police light wash at the screen edges while
@@ -987,9 +635,6 @@ body.busted::after {
   font-size: 13px;
   white-space: nowrap;
 }
-body.no-police #heat {
-  display: none;
-}
 @media (max-width: 700px) {
   .overlay section {
     max-height: calc(100dvh - 150px);
@@ -1009,9 +654,6 @@ body.no-police #heat {
 }
 @media (max-width: 700px) {
   /* The menu card is tall on phones: the district label would sit on it. */
-  body:not(.playing) .district {
-    display: none;
-  }
 }
 
 /* V2.0 arrest countdown (cordon closed or pinned by police cars) */
@@ -1079,12 +721,6 @@ body.busted #arrest-countdown {
 
 /* Coins this run (HUD): a small gold coin and the count; it pops when it
    goes up. */
-.stats .coins strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #ffd84a;
-}
 .coin-icon {
   display: inline-block;
   width: 0.72em;
@@ -1094,15 +730,9 @@ body.busted #arrest-countdown {
   box-shadow: inset 0 0 0 2px #c48a0a;
   flex: none;
 }
-.stats .coins strong.bump span {
-  animation: coin-bump 0.25s ease-out;
-}
 @keyframes coin-bump {
   0% { transform: scale(1.35); }
   100% { transform: scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .stats .coins strong.bump span { animation: none; }
 }
 
 /* Developer vehicle picker (briefing). */
@@ -1144,29 +774,9 @@ body.busted #arrest-countdown {
 }
 
 /* Durability gauge (restored): colour by state, a slow pulse when critical. */
-.stats .hp .meter i { transition: width 0.15s, background 0.3s; }
-.stats .hp[data-state="ok"] .meter i { background: #4cd964; }
-.stats .hp[data-state="dmg"] .meter i { background: #ffd120; }
-.stats .hp[data-state="low"] .meter i { background: #ff8a1a; }
-.stats .hp[data-state="crit"] .meter i { background: #ff3b3b; }
-.stats .hp[data-state="low"] strong { color: #ffb36a; }
-.stats .hp[data-state="crit"] strong { color: #ff6b6b; animation: hp-pulse 1.2s ease-in-out infinite; }
 @keyframes hp-pulse { 50% { opacity: 0.55; } }
-@media (prefers-reduced-motion: reduce) { .stats .hp[data-state="crit"] strong { animation: none; } }
 
 /* CITY CHAOS HUD (interface.js chaosHud). */
-#chaos-carry {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 2px 7px;
-  border-radius: 3px;
-  background: #ffb347;
-  color: #2a1700;
-  font: 800 11px "Barlow Condensed", sans-serif;
-  letter-spacing: 1px;
-}
-#chaos-carry[hidden] { display: none; }
-#heat b.up { animation: chaos-star 0.5s ease-out 3; }
 @keyframes chaos-star { 50% { transform: scale(1.25); color: #fff; } }
 #chaos-pop {
   position: fixed;
@@ -1223,7 +833,7 @@ body.busted #arrest-countdown {
   #chaos-pop.big { font-size: 26px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #chaos-pop, #heat b.up { animation: none; }
+  #chaos-pop { animation: none; }
 }
 
 /* CITY CHAOS result (interface.js chaosResult). */
@@ -1268,7 +878,6 @@ body.busted #arrest-countdown {
   color: #102a32;
   font: 800 9px sans-serif;
 }
-#mission-hud #chaos-carry { color: #2a1700; font: 800 13px "Noto Sans KR", sans-serif; letter-spacing: 0; justify-self: start; width: auto; margin: 6px 0 0; padding: 2px 9px; }
 
 /* Pause popup: leave for the mission select, with a confirmation. */
 #exit-confirm {
@@ -1288,24 +897,6 @@ body.busted #arrest-countdown {
 .overlay.confirming .secondary-actions { display: none; }
 
 /* Material test pass switch (evaluation build). */
-.stats #gfx-toggle {
-  width: auto;
-  min-width: 46px;
-  font-size: 10px;
-  padding: 0 6px;
-}
-.stats #gfx-toggle[aria-pressed="true"] {
-  background: #4cd964;
-  border-color: #4cd964;
-  color: #102a32;
-}
-@media (max-width: 700px) {
-  .stats #gfx-toggle {
-    min-width: 38px;
-    font-size: 9px;
-    padding: 0 4px;
-  }
-}
 
 /* ===================================================================
    PHONES, BOTH ORIENTATIONS (mobile test build)
@@ -1415,39 +1006,9 @@ body {
 
 /* ---------- phone, portrait ---------- */
 @media (orientation: portrait) and (max-width: 600px) {
-  #hud {
-    inset: max(10px, var(--sat)) max(10px, var(--sar)) auto max(10px, var(--sal));
-    gap: 8px;
-  }
   /* (No room for the logo beside the stats on a narrow screen.) */
-  .brand { display: none; }
-  #hud { justify-content: flex-end; }
-  .stats { gap: 12px; padding: 5px 8px; align-items: center; }
-  .stats small { font-size: 7px; }
-  .stats strong { font-size: 17px; line-height: 1.25; }
-  .stats .meter { width: 40px; }
-  .stats button { width: 30px; height: 30px; }
-  #mission-hud,
-  body.pip-on #mission-hud {
-    top: calc(max(10px, var(--sat)) + 46px);
-    left: max(10px, var(--sal));
-    transform: none;
-    padding: 6px 10px;
-  }
-  #heat { top: calc(max(10px, var(--sat)) + 46px); right: max(10px, var(--sar)); }
-  #heat b { font-size: 20px; letter-spacing: 2px; }
-  #heat .meter { width: 96px; }
   #chaos-pop { top: calc(max(10px, var(--sat)) + 128px); left: max(12px, var(--sal)); }
-  #notice:not(:empty), body.pip-on #notice:not(:empty) { top: calc(max(10px, var(--sat)) + 122px); }
-  #pip { top: calc(max(10px, var(--sat)) + 128px); right: max(10px, var(--sar)); }
-  #speed {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    bottom: calc(max(14px, var(--sab)) + 14px);
-  }
-  .playing #speed { bottom: calc(max(14px, var(--sab)) + 14px); }
-  #speed strong { font-size: 44px; }
+  #notice:not(:empty) { top: calc(max(10px, var(--sat)) + 122px); }
   #escape-guidance { bottom: calc(max(14px, var(--sab)) + 92px); }
   .overlay,
   .overlay.chaos-res {
@@ -1467,48 +1028,14 @@ body {
 
 /* ---------- phone, landscape ---------- */
 @media (orientation: landscape) and (max-height: 520px) {
-  #hud {
-    inset: max(8px, var(--sat)) max(12px, var(--sar)) auto max(12px, var(--sal));
-  }
-  .brand { font-size: 18px; }
-  .brand small { display: none; }
-  body.playing .brand { visibility: hidden; }
-  .stats { gap: 14px; padding: 4px 8px; align-items: center; }
-  .stats small { font-size: 7px; }
-  .stats strong { font-size: 17px; line-height: 1.2; }
-  .stats .meter { width: 44px; }
-  .stats button { width: 28px; height: 28px; }
-  .stats #pip-toggle, .stats #gfx-toggle { min-width: 30px; font-size: 9px; padding: 0 4px; }
-  #mission-hud,
-  body.pip-on #mission-hud {
-    top: calc(max(8px, var(--sat)) + 26px);
-    left: max(12px, var(--sal));
-    transform: none;
-    padding: 5px 10px;
-  }
-  #mission-hud strong { font-size: 12px; margin-top: 2px; }
-  #heat { top: calc(max(8px, var(--sat)) + 44px); right: max(12px, var(--sar)); }
-  #heat b { font-size: 18px; letter-spacing: 2px; }
-  #heat small { margin: 2px 0; }
-  #heat .meter { width: 90px; }
   #chaos-pop { top: calc(max(8px, var(--sat)) + 120px); left: max(14px, var(--sal)); font-size: 20px; }
-  #notice:not(:empty), body.pip-on #notice:not(:empty) { top: calc(max(8px, var(--sat)) + 64px); font-size: 11px; padding: 8px 12px; }
-  #pip { top: calc(max(8px, var(--sat)) + 112px); left: max(12px, var(--sal)); }
+  #notice:not(:empty) { top: calc(max(8px, var(--sat)) + 64px); font-size: 11px; padding: 8px 12px; }
   #touch { height: 70vh; }
   #touch button span { width: 64px; height: 64px; font-size: 26px; }
-  #speed {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    bottom: max(8px, var(--sab));
-  }
-  .playing #speed { bottom: max(8px, var(--sab)); }
-  #speed strong { font-size: 38px; }
   #escape-guidance { bottom: calc(max(8px, var(--sab)) + 56px); padding: 5px 12px; }
   #escape-guidance strong { font-size: 18px; }
   #arrest-countdown { top: 46%; padding: 8px 16px 10px; }
   #arrest-countdown strong { font-size: 52px; }
-  .district { display: none; }
   .overlay,
   .overlay.chaos-res {
     z-index: 6;
@@ -1582,18 +1109,6 @@ body {
 
 /* Readability over the bright city: the floating HUD text (WANTED and its
    hint, speed) gets a dark translucent backing; every text is light. */
-#heat {
-  background: #0b1f26b8;
-  padding: 5px 8px 6px;
-  border-radius: 4px;
-}
-#heat small { color: #fff8e7; }
-#speed {
-  background: #0b1f26a8;
-  padding: 0 10px 2px;
-  border-radius: 4px;
-}
-#speed span { color: #fff8e7; }
 
 /* No gaps: the canvas fills the whole screen, notch areas included. */
 html, body { width: 100%; height: 100%; background: #102a32; }
@@ -1607,15 +1122,9 @@ html, body { width: 100%; height: 100%; background: #102a32; }
 /* ---- UI/UX restructure: main screen, vehicle select, options popup, dev panel ----
    Flat panels in the game's dark teal with the yellow accent; sized to fit a
    landscape phone (844 x 390) without scrolling. */
-body.in-menu #hud,
-body.in-menu .district,
-body.in-menu #heat,
-body.in-menu #mission-hud,
-body.in-menu #speed,
 body.in-menu #touch,
 body.in-menu #notice,
 body.in-menu #escape-guidance,
-body.in-menu #pip,
 body.in-menu #chaos-marks,
 body.in-menu #chaos-pop { visibility: hidden; }
 .menu-screen {
@@ -1822,3 +1331,250 @@ body.in-menu #chaos-pop { visibility: hidden; }
 #stick i { position: absolute; left: 31px; top: 31px; width: 44px; height: 44px; border-radius: 50%; background: #ffcf19; box-shadow: 0 2px 0 #00000055; }
 body[data-control="C"] #stick.active { display: block; }
 body[data-control="C"] #touch .steering { display: none; }
+
+/* ================= In-game HUD (v71) =================
+   Top: score (left), the mission card (centre), pause (right).
+   Bottom centre, between the steering zones: the durability gauge over the
+   three item slots. Portrait and landscape each get their own sizes and
+   offsets (same places). Every part sits inside the safe area; the camera
+   keeps the car out from under them (render/camera.js safe area). */
+.hud-layer { position: fixed; z-index: 6; pointer-events: none; }
+.hud-layer > * { pointer-events: auto; }
+body.in-menu .hud-layer { visibility: hidden; }
+.hud-card {
+  background: #0b1f26d0;
+  border: 1px solid #ffffff2e;
+  border-radius: 10px;
+  box-shadow: 0 3px 0 #06161bcc;
+  color: #fff8e7;
+}
+#topbar {
+  top: max(8px, var(--sat));
+  left: max(8px, var(--sal));
+  right: max(8px, var(--sar));
+  height: 52px;
+}
+#hud-score {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: 78px;
+  padding: 5px 11px 6px;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+#hud-score small, #objective small {
+  font: 700 9px/1.1 ui-monospace, monospace;
+  letter-spacing: 1.6px;
+  color: #9fd2e0;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#hud-score strong {
+  font: 800 24px/1.05 "Barlow Condensed", Impact, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #ffd84a;
+}
+#hud-score.bump strong { animation: score-bump 0.3s ease-out; }
+@keyframes score-bump { 40% { transform: scale(1.18); } }
+#objective {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  width: min(46vw, 260px);
+  padding: 5px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  pointer-events: none;
+}
+#objective .obj-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+#objective strong {
+  font: 800 20px/1.05 "Barlow Condensed", Impact, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#objective .obj-bar, #objective .obj-tbar {
+  height: 6px;
+  border-radius: 3px;
+  background: #ffffff1f;
+  overflow: hidden;
+}
+#objective .obj-bar i, #objective .obj-tbar i { display: block; height: 100%; width: 0; border-radius: 3px; transition: width 0.15s linear; }
+#objective .obj-bar i { background: #4cd9a0; }
+#objective .obj-bar[data-kind="target"] { height: 9px; border: 1px solid #ff4b5c; }
+#objective .obj-bar[data-kind="target"] i { background: linear-gradient(90deg, #ff4b5c, #ffb03a); }
+#objective .obj-bar.hit { animation: obj-hit 0.18s ease-out; }
+@keyframes obj-hit { 50% { box-shadow: 0 0 0 2px #fff8; } }
+#objective .obj-time { display: flex; align-items: center; gap: 6px; }
+#objective .obj-time span { font: 700 12px/1 ui-monospace, monospace; color: #cfe9f0; min-width: 38px; }
+#objective .obj-time span[hidden] { display: none; }
+#objective .obj-tbar { flex: 1; height: 4px; }
+#objective .obj-tbar i { background: #7cc4ff; }
+#objective.urgent .obj-tbar i { background: #ff6b6b; }
+#objective.urgent strong, #objective.urgent .obj-time span { color: #ff8a8a; }
+#objective .obj-note { color: #cfe9f0; letter-spacing: 0.6px; text-transform: none; font-size: 10px; }
+#objective [hidden] { display: none; }
+#pause {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  border: 1px solid #ffffff3a;
+  background: #0b1f26d0;
+  box-shadow: 0 3px 0 #06161bcc;
+  color: #fff8e7;
+  font: 800 18px/1 "Barlow Condensed", Impact, sans-serif;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#pause:active { transform: translateY(2px); box-shadow: 0 1px 0 #06161bcc; }
+
+#dock {
+  left: 50%;
+  bottom: calc(max(10px, var(--sab)) + 4px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  width: 196px;
+}
+#hp-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: #0b1f26c8;
+  border: 1px solid #ffffff2a;
+  pointer-events: none;
+}
+#hp-box .meter { flex: 1; height: 9px; border-radius: 5px; background: #ffffff22; overflow: hidden; }
+#hp-box .meter i { display: block; height: 100%; width: 100%; border-radius: 5px; transition: width 0.2s linear, background 0.3s; }
+#hp-box strong { font: 800 14px/1 "Barlow Condensed", Impact, sans-serif; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+#hp-box[data-state="ok"] .meter i { background: #4cd964; }
+#hp-box[data-state="dmg"] .meter i { background: #ffd120; }
+#hp-box[data-state="low"] .meter i { background: #ff8a1a; }
+#hp-box[data-state="crit"] .meter i { background: #ff3b3b; }
+#hp-box[data-state="low"] strong { color: #ffb36a; }
+#hp-box[data-state="crit"] strong { color: #ff6b6b; animation: hp-pulse 1.2s ease-in-out infinite; }
+@keyframes hp-pulse { 50% { opacity: 0.55; } }
+#items { display: flex; justify-content: space-between; gap: 8px; }
+#items .item {
+  --c: #4cd964;
+  --p: 0;
+  position: relative;
+  flex: 0 0 auto;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border-radius: 14px;
+  border: 2px solid var(--c);
+  background: #0b1f26e0;
+  box-shadow: 0 3px 0 #06161b;
+  color: var(--c);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+}
+#items .item[data-item="shield"] { --c: #5fd4ff; }
+#items .item[data-item="clear"] { --c: #ffc93a; }
+#items .item svg { width: 27px; height: 27px; fill: currentColor; position: relative; z-index: 1; }
+#items .item .tag { font: 700 8px/1 ui-monospace, monospace; letter-spacing: 0.8px; color: #fff8e7cc; position: relative; z-index: 1; }
+#items .item .qty {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--c);
+  color: #0b1f26;
+  font: 800 11px/16px "Barlow Condensed", Impact, sans-serif;
+  text-align: center;
+  z-index: 2;
+}
+/* Shield running: a sweep showing the time left, the seconds in the middle. */
+#items .item .ring { position: absolute; inset: 0; background: conic-gradient(var(--c) calc(var(--p) * 360deg), transparent 0); opacity: 0.32; display: none; }
+#items .item .left { position: absolute; inset: auto 0 4px; font: 800 12px/1 "Barlow Condensed", Impact, sans-serif; font-style: normal; color: #fff; z-index: 2; display: none; }
+#items .item.active { box-shadow: 0 0 0 2px #fff8, 0 0 16px var(--c); }
+#items .item.active .ring, #items .item.active .left { display: block; }
+#items .item.active .tag { display: none; }
+#items .item[aria-disabled="true"] { opacity: 0.62; }
+#items .item.empty { opacity: 0.38; filter: grayscale(1); box-shadow: none; }
+#items .item.empty .qty { background: #6b7b80; }
+#items .item.used { animation: item-used 0.35s ease-out; }
+#items .item.refused { animation: item-refused 0.3s ease-in-out; }
+@keyframes item-used { 0% { transform: scale(0.88); background: var(--c); } 100% { transform: scale(1); } }
+@keyframes item-refused { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+@media (prefers-reduced-motion: reduce) {
+  #items .item.used, #items .item.refused, #hud-score.bump strong { animation: none; }
+}
+/* Under the mission card: the guide arrow, notices, the combo line. */
+#escape-guidance { top: calc(max(8px, var(--sat)) + 76px); bottom: auto; left: 50%; transform: translateX(-50%); }
+#notice:not(:empty) { top: calc(max(8px, var(--sat)) + 76px); left: 50%; right: auto; transform: translateX(-50%); max-width: min(86vw, 420px); text-align: center; }
+#escape-guidance:not([hidden]) ~ #notice:not(:empty) { top: calc(max(8px, var(--sat)) + 136px); }
+#chaos-pop { left: max(10px, var(--sal)); top: calc(max(8px, var(--sat)) + 58px); font-size: 22px; }
+#chaos-pop.big { font-size: 26px; }
+#fps { left: max(6px, var(--sal)); bottom: auto; top: calc(max(8px, var(--sat)) + 60px); }
+
+/* Desktop (mouse): no touch steering; the same places, a little larger. */
+@media (pointer: fine) and (min-width: 901px) {
+  #topbar { height: 60px; }
+  #hud-score strong { font-size: 28px; }
+  #objective { width: 300px; }
+  #objective strong { font-size: 23px; }
+  #dock { width: 216px; }
+  #items .item { width: 64px; height: 64px; }
+}
+/* Phone, portrait: narrow top row; slots between the steering arrows. */
+@media (orientation: portrait) and (max-width: 600px) {
+  #topbar { height: 50px; }
+  #hud-score { min-width: 70px; padding: 4px 9px 5px; }
+  #hud-score strong { font-size: 21px; }
+  /* (Centred, so it keeps clear of the wider of score and pause.) */
+  #objective { width: calc(100vw - 2 * (max(8px, var(--sal)) + 84px)); max-width: 230px; }
+  #hud-score { max-width: 80px; }
+  #objective strong { font-size: 18px; }
+  #pause { width: 44px; height: 44px; }
+  #dock { width: min(184px, calc(100vw - 2 * 100px)); bottom: calc(max(12px, var(--sab)) + 6px); }
+  #items .item { width: 56px; height: 56px; }
+}
+@media (orientation: portrait) and (max-width: 360px) {
+  #dock { width: 166px; }
+  #items .item { width: 50px; height: 50px; }
+  #items .item svg { width: 23px; height: 23px; }
+}
+/* Phone, landscape: short screen; a thin top row, compact dock. */
+@media (orientation: landscape) and (max-height: 520px) {
+  #topbar { height: 42px; top: max(6px, var(--sat)); }
+  #hud-score { padding: 3px 9px 4px; min-width: 70px; }
+  #hud-score strong { font-size: 19px; }
+  #objective { width: min(34vw, 250px); padding: 3px 10px 4px; gap: 2px; }
+  #objective strong { font-size: 17px; }
+  #objective .obj-note { display: none; }
+  #pause { width: 40px; height: 40px; }
+  #dock { width: 184px; gap: 5px; bottom: calc(max(6px, var(--sab)) + 4px); }
+  #hp-box { padding: 3px 8px; }
+  #items .item { width: 52px; height: 52px; border-radius: 12px; }
+  #items .item svg { width: 24px; height: 24px; }
+  #escape-guidance { top: calc(max(6px, var(--sat)) + 52px); padding: 5px 10px; }
+  #notice:not(:empty) { top: calc(max(6px, var(--sat)) + 52px); }
+  #escape-guidance:not([hidden]) ~ #notice:not(:empty) { top: calc(max(6px, var(--sat)) + 104px); }
+  #chaos-pop { top: calc(max(6px, var(--sat)) + 48px); font-size: 18px; }
+  #fps { top: calc(max(6px, var(--sat)) + 48px); }
+}

@@ -1,12 +1,9 @@
 import { CONFIG } from "../game/config.js";
 import { tallyRows } from "../game/tally.js";
-import { MAPS } from "../world/maps.js";
-export const formatTime = (t) =>
-  `${Math.floor(t / 60)
-    .toString()
-    .padStart(2, "0")}:${Math.floor(t % 60)
-    .toString()
-    .padStart(2, "0")}`;
+import { formatTime } from "./format.js";
+import { objectiveView } from "./objective.js";
+import { SLOT_ORDER, itemView } from "../game/items.js";
+export { formatTime };
 const credits = (n) => `${Math.round(n).toLocaleString("ko-KR")} 코인`;
 export class Interface {
   constructor() {
@@ -15,15 +12,19 @@ export class Interface {
     this.best = 0;
     this.elements = Object.fromEntries(
       [
-        "time",
-        "time-label",
-        "coins",
+        "score",
+        "score-label",
         "health",
         "health-bar",
-        "arrest",
-        "arrest-bar",
-        "mission-progress",
-        "mission-number",
+        "obj-label",
+        "obj-value",
+        "obj-bar",
+        "obj-fill",
+        "obj-time",
+        "obj-time-text",
+        "obj-time-fill",
+        "obj-note",
+        "objective",
         "eyebrow",
         "title",
         "message",
@@ -46,13 +47,64 @@ export class Interface {
       this.best = Number(localStorage.getItem("chase-city-best")) || 0;
     } catch {}
   }
+  // Item slot buttons: a tap (pointerdown, so a second finger works while
+  // the first one steers) or keys 1 / 2 / 3. onUse(id) -> { ok, reason }.
+  bindItems(onUse) {
+    if (typeof document === "undefined") return;
+    this.itemButtons = Object.fromEntries(
+      SLOT_ORDER.map((id) => [id, document.querySelector(`#items [data-item="${id}"]`)]),
+    );
+    const fire = (id) => {
+      const r = onUse(id) || {};
+      const b = this.itemButtons[id];
+      if (!b) return r;
+      b.classList.remove("used", "refused");
+      void b.offsetWidth;
+      b.classList.add(r.ok ? "used" : "refused");
+      return r;
+    };
+    for (const [id, b] of Object.entries(this.itemButtons)) {
+      if (!b) continue;
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        fire(id);
+      });
+      // (Keyboard / screen reader activation; pointer taps are handled above.)
+      b.addEventListener("click", (e) => {
+        if (e.detail === 0) fire(id);
+      });
+      b.addEventListener("contextmenu", (e) => e.preventDefault());
+    }
+    window.addEventListener("keydown", (e) => {
+      const id = { Digit1: "repair", Digit2: "shield", Digit3: "clear", Numpad1: "repair", Numpad2: "shield", Numpad3: "clear" }[e.code];
+      if (id && !e.repeat && document.body.classList.contains("playing")) fire(id);
+    });
+  }
   update(sim, escapeView = null) {
     const e = this.elements;
-    e.time.textContent = formatTime(sim.elapsed);
+    // Top left: the run's score (CITY CHAOS points, else the coins won
+    // this run).
+    const chaos = !!sim.chaos;
+    const score = chaos ? sim.chaos.score || 0 : sim.runCoins || 0;
+    if (score !== this.shownScore || chaos !== this.shownChaos) {
+      e.score.textContent = score.toLocaleString("en-US");
+      if (chaos !== this.shownChaos) e["score-label"].textContent = chaos ? "SCORE" : "COINS";
+      const box = e.score.parentElement;
+      if (score > (this.shownScore ?? 0) && chaos === this.shownChaos) {
+        box.classList.remove("bump");
+        void box.offsetWidth;
+        box.classList.add("bump");
+      }
+      this.shownScore = score;
+      this.shownChaos = chaos;
+    }
+    this.objective(sim);
     // Durability gauge: green, yellow, orange, red (a slow pulse when
     // critical).
     const hp = Math.max(0, sim.health);
-    e.health.textContent = `${Math.ceil(hp)}%`;
+    const hpText = `${Math.ceil(hp)}%`;
+    if (e.health.textContent !== hpText) e.health.textContent = hpText;
     e["health-bar"].style.width = `${hp}%`;
     const state = hp > 60 ? "ok" : hp > 30 ? "dmg" : hp > 10 ? "low" : "crit";
     if (state !== this.hpState) {
@@ -60,29 +112,7 @@ export class Interface {
       const box = document.querySelector("#hp-box");
       if (box) box.dataset.state = state;
     }
-    // Coins this run.
-    const coins = sim.runCoins || 0;
-    if (coins !== this.shownCoins) {
-      e.coins.textContent = String(coins);
-      const box = e.coins.parentElement;
-      box.classList.remove("bump");
-      void box.offsetWidth;
-      if (coins > (this.shownCoins ?? 0)) box.classList.add("bump");
-      this.shownCoins = coins;
-    }
-    e["arrest-bar"].style.width =
-      `${(sim.arrest / CONFIG.arrestSeconds) * 100}%`;
-    e.arrest.textContent =
-      sim.arrest > 0.1
-        ? "포위 위험! 열린 방향으로 탈출하세요"
-        : "경찰을 따돌리세요";
-    document.querySelector("#speed strong").textContent = Math.round(
-      sim.started && !sim.result
-        ? Math.hypot(sim.player.vx, sim.player.vz) * 3.6
-        : 0,
-    );
-    e["mission-progress"].textContent = sim.mission.definition.hud(sim);
-    this.targetBar(sim);
+    this.items(sim);
     // Arrest countdown: shown the moment the arrest timer runs (cordon
     // closed, or police cars holding the car stuck), whole seconds left.
     const counting = sim.started && !sim.result && sim.arrest > 0;
@@ -99,12 +129,11 @@ export class Interface {
         `${(1 - sim.arrest / CONFIG.arrestSeconds) * 100}%`;
     }
     const notice = document.querySelector("#notice");
-    if (sim.escape.phase === "open" && sim.elapsed - sim.escape.openedAt < 4)
-      notice.textContent = "ESCAPE ROUTE OPEN!";
-    else if (sim.barricadeWarning)
-      notice.textContent = `${Math.max(1, Math.ceil(sim.barricadeWarning.time - sim.elapsed))}초 후 전방 도로 통제 · 다른 도로로 우회하세요`;
-    else if (sim.cargo?.note && sim.elapsed - sim.cargo.note.at < 2.5) notice.textContent = sim.cargo.note.text;
-    else notice.textContent = "";
+    let note = "";
+    if (sim.escape.phase === "open" && sim.elapsed - sim.escape.openedAt < 4) note = "ESCAPE ROUTE OPEN!";
+    else if (sim.barricadeWarning) note = `${Math.max(1, Math.ceil(sim.barricadeWarning.time - sim.elapsed))}초 후 전방 도로 통제 · 다른 도로로 우회하세요`;
+    else if (sim.cargo?.note && sim.elapsed - sim.cargo.note.at < 2.5) note = sim.cargo.note.text;
+    if (notice.textContent !== note) notice.textContent = note;
     const guidance = document.querySelector("#escape-guidance");
     guidance.hidden = !escapeView;
     if (escapeView) {
@@ -115,50 +144,66 @@ export class Interface {
       document.querySelector("#escape-name").textContent = escapeView.name;
     }
   }
-  // TARGET HUNT: the target's durability as a bar under the mission card
-  // (red, shrinking, flashes on a hit). Built once, hidden otherwise.
-  targetBar(sim) {
-    const t = sim.target;
-    let box = this.targetBox;
-    if (!t) {
-      if (box) box.hidden = true;
-      return;
+  // Top centre: the mission card (objective.js decides what it says).
+  objective(sim) {
+    const e = this.elements, v = objectiveView(sim);
+    if (!v) return;
+    const set = (el, text) => {
+      if (el.textContent !== text) el.textContent = text;
+    };
+    set(e["obj-label"], v.label);
+    set(e["obj-value"], v.value);
+    e.objective.classList.toggle("urgent", !!v.urgent || (!!v.time && v.time.left < 10));
+    e["obj-bar"].hidden = !v.bar;
+    if (v.bar) {
+      e["obj-bar"].dataset.kind = v.bar.kind;
+      e["obj-fill"].style.width = `${(v.bar.share * 100).toFixed(1)}%`;
+      if (v.bar.kind === "target" && v.bar.hits !== this.lastTargetHits) {
+        if (this.lastTargetHits != null && v.bar.hits > this.lastTargetHits) {
+          e["obj-bar"].classList.remove("hit");
+          void e["obj-bar"].offsetWidth;
+          e["obj-bar"].classList.add("hit");
+        }
+        this.lastTargetHits = v.bar.hits;
+      }
     }
-    if (!box) {
-      box = this.targetBox = document.createElement("div");
-      box.id = "target-hud";
-      box.innerHTML = '<span>TARGET</span><div class="bar"><i></i></div>';
-      document.getElementById("mission-hud").append(box);
-      const style = document.createElement("style");
-      style.textContent = `#target-hud{margin-top:7px;display:flex;align-items:center;gap:8px}
-#target-hud span{font:700 9px monospace;letter-spacing:2px;color:#ff6b7a}
-#target-hud .bar{flex:1;min-width:110px;height:8px;background:#ffffff26;border:1px solid #ff4b5c;border-radius:2px;overflow:hidden}
-#target-hud i{display:block;height:100%;background:linear-gradient(90deg,#ff4b5c,#ffb03a);transition:width .15s}
-#target-hud.hit .bar{box-shadow:0 0 0 2px #fff6}
-#target-hud[hidden]{display:none}`;
-      document.head.append(style);
-      this.targetFill = box.querySelector("i");
-      this.lastTargetHits = 0;
+    e["obj-time"].hidden = !v.time;
+    if (v.time) {
+      e["obj-time-text"].hidden = !v.time.text;
+      if (v.time.text) set(e["obj-time-text"], v.time.text);
+      e["obj-time-fill"].style.width = `${(v.time.share * 100).toFixed(1)}%`;
     }
-    box.hidden = false;
-    this.targetFill.style.width = `${Math.max(0, t.health)}%`;
-    if (t.hits !== this.lastTargetHits) {
-      this.lastTargetHits = t.hits;
-      box.classList.add("hit");
-      clearTimeout(this.hitTimer);
-      this.hitTimer = setTimeout(() => box.classList.remove("hit"), 160);
+    e["obj-note"].hidden = !v.note;
+    if (v.note) set(e["obj-note"], v.note);
+  }
+  // Bottom centre: the three item slots (count, active time, disabled).
+  items(sim) {
+    if (!this.itemButtons) return;
+    for (const id of SLOT_ORDER) {
+      const b = this.itemButtons[id];
+      if (!b) continue;
+      const v = itemView(sim, id);
+      const key = `${v.count}|${v.active ? Math.ceil(v.remaining * 10) : ""}|${v.usable}`;
+      if (b.dataset.key === key) continue;
+      b.dataset.key = key;
+      b.querySelector(".qty").textContent = String(v.count);
+      b.classList.toggle("active", v.active);
+      b.classList.toggle("empty", v.count <= 0 && !v.active);
+      b.setAttribute("aria-disabled", String(!v.usable));
+      if (id === "shield") {
+        const left = b.querySelector(".left");
+        left.textContent = v.active ? v.remaining.toFixed(1) : "";
+        b.style.setProperty("--p", v.active ? (v.remaining / v.duration).toFixed(3) : "0");
+      }
     }
   }
-  // CITY CHAOS HUD: wanted stars (1-5), parcels carried, a short
-  // combo / callout line under the top bar, and the screen-edge markers.
+  // CITY CHAOS: a short combo / callout line under the score, and the
+  // screen-edge markers. (Wanted level: no panel; the police show it.)
   // Built once; hidden outside CITY CHAOS.
   chaosHud(sim, marks = []) {
     const c = sim.chaos;
     document.body.classList.toggle("chaos", !!c);
     if (!this.chaosEls) {
-      const carry = document.createElement("span");
-      carry.id = "chaos-carry";
-      document.getElementById("mission-hud").append(carry);
       const pop = document.createElement("div");
       pop.id = "chaos-pop";
       pop.setAttribute("aria-live", "polite");
@@ -173,26 +218,14 @@ export class Interface {
         return m;
       });
       document.body.append(pop, box);
-      this.chaosEls = { carry, pop, box, chips, stars: document.querySelector("#heat b"), popKey: "" };
+      this.chaosEls = { pop, box, chips, popKey: "" };
     }
     const E = this.chaosEls;
     if (!c) {
-      E.carry.hidden = true;
       E.pop.hidden = true;
       E.box.hidden = true;
-      if (E.starsSet) {
-        E.stars.textContent = "★ ★ ★";
-        E.starsSet = false;
-      }
       return;
     }
-    const stars = "★".repeat(c.level) + "☆".repeat(5 - c.level);
-    if (E.stars.textContent !== stars) E.stars.textContent = stars;
-    E.starsSet = true;
-    E.stars.classList.toggle("up", sim.elapsed - c.levelUpAt < 1.5);
-    E.carry.hidden = c.carried <= 0;
-    const carryText = `택배 ${c.carried}`;
-    if (E.carry.textContent !== carryText) E.carry.textContent = carryText;
     // One line at a time: the running combo, else the latest callout.
     const now = sim.elapsed, k = c.combo;
     let text = "", kind = "";
@@ -236,16 +269,12 @@ export class Interface {
       Math.round(amount).toLocaleString("ko-KR");
   }
   // HUD parts that depend on the mission (set once per mission change).
-  setMissionHud(sim, number) {
-    const def = sim.mission.definition,
-      map = MAPS[sim.mapId || def.mapId];
-    this.elements["mission-number"].textContent =
-      def.type === "chaos" ? "CITY CHAOS" : `${def.training ? "TRAINING" : "MISSION"} / ${String(number).padStart(2, "0")}`;
-    this.elements["time-label"].textContent =
-      def.type === "chase" ? "도주 시간" : "주행 시간";
+  // (The map and mission names are on the briefing, not in the HUD.)
+  setMissionHud(sim) {
+    const def = sim.mission.definition;
     document.body.classList.toggle("no-police", !sim.policeEnabled);
-    document.querySelector("#district-name").textContent = map.label;
-    document.querySelector("#district-tagline").textContent = map.tagline;
+    document.body.dataset.map = sim.mapId || def.mapId || "";
+    this.lastTargetHits = null;
   }
   show(eyebrow, title, message, button) {
     this.overlay.hidden = false;

@@ -6,7 +6,88 @@ export class ChaseCamera {
     this.follow = new THREE.Vector3(0, 0, 8);
     this.lead = new THREE.Vector3();
     this.point = new THREE.Vector3();
+    // HUD safe area (setSafeArea): the part of the screen the car must
+    // stay in, as NDC; a smoothed offset keeps it inside a slightly smaller
+    // comfort box, a hard stop keeps it inside the safe box itself.
+    this.safe = null;
+    this.safeOffset = new THREE.Vector3();
+    this.safeWant = new THREE.Vector3();
+    this.ndc = new THREE.Vector3();
+    this.ray = new THREE.Vector3();
+    this.safeStats = { corrections: 0, hard: 0 };
     this.resize(width, height);
+  }
+  // Screen rectangle (CSS px from the top left) free of HUD, for a screen
+  // width x height. Recomputed by the game on resize / rotation.
+  setSafeArea(rect, width, height) {
+    if (!rect || !(width > 0) || !(height > 0)) {
+      this.safe = null;
+      return;
+    }
+    const nx = (px) => (px / width) * 2 - 1, ny = (py) => 1 - (py / height) * 2;
+    this.safe = { left: nx(rect.left), right: nx(rect.right), top: ny(rect.top), bottom: ny(rect.bottom), px: { ...rect, width, height } };
+    this.safeOffset.set(0, 0, 0);
+  }
+  // How far (world x, z) the view must move so the car's screen box
+  // (centre and a body-sized margin, at its height) sits inside box b
+  // (NDC): 0 when it already does.
+  safeShift(player, b, out) {
+    out.set(0, 0, 0);
+    const cam = this.camera, y = (player.y || 0) + 1;
+    const c = this.ndc.set(player.x, y, player.z).project(cam);
+    if (c.z > 1 || c.z < -1) return out;
+    const cx = c.x, cy = c.y;
+    // (Half the car's size on screen: a 2.6 m radius each way, its roof.)
+    const r = this.ray.set(player.x + 2.6, y, player.z).project(cam);
+    const hx = Math.abs(r.x - cx) + 0.01;
+    const up = this.ray.set(player.x, y + 1.6, player.z - 2.6).project(cam);
+    const hyTop = Math.abs(up.y - cy) + 0.01;
+    const dn = this.ray.set(player.x, y - 1, player.z + 2.6).project(cam);
+    const hyBot = Math.abs(cy - dn.y) + 0.01;
+    let tx = cx, ty = cy;
+    if (b.right - b.left > 2 * hx) tx = Math.min(b.right - hx, Math.max(b.left + hx, cx));
+    if (b.top - b.bottom > hyTop + hyBot) ty = Math.min(b.top - hyTop, Math.max(b.bottom + hyBot, cy));
+    if (tx === cx && ty === cy) return out;
+    // Where the car should be on screen, back on its own height plane:
+    // moving the view by (car - that point) puts it exactly there.
+    const v = this.ray.set(tx, ty, 0.5).unproject(cam).sub(cam.position);
+    if (Math.abs(v.y) < 1e-6) return out;
+    const k = (y - cam.position.y) / v.y;
+    out.set(player.x - (cam.position.x + v.x * k), 0, player.z - (cam.position.z + v.z * k));
+    return out;
+  }
+  // Keep the car out from under the HUD: called after the view is placed.
+  // (Camera position only: nothing about driving or collisions changes.)
+  applySafeArea(player, dt) {
+    const s = this.safe;
+    if (!s) return;
+    const cam = this.camera;
+    // Comfort box: the safe box less a margin (about 6 % of the screen).
+    const mx = Math.min(0.12, (s.right - s.left) * 0.08), my = Math.min(0.12, (s.top - s.bottom) * 0.08);
+    const comfort = { left: s.left + mx, right: s.right - mx, top: s.top - my, bottom: s.bottom + my };
+    // The smoothed offset is measured with itself taken out (so it can
+    // ease back to nothing when the car is well inside again).
+    cam.position.sub(this.safeOffset);
+    cam.updateMatrixWorld(true);
+    this.safeShift(player, comfort, this.safeWant);
+    if (this.safeWant.lengthSq() > 0) this.safeStats.corrections++;
+    this.safeOffset.lerp(this.safeWant, dt > 0 ? 1 - Math.exp(-dt * 6) : 1);
+    cam.position.add(this.safeOffset);
+    cam.updateMatrixWorld(true);
+    // Hard stop: never under the HUD, even in a sudden swerve or a crash.
+    const hard = this.safeShift(player, s, this.point);
+    if (hard.lengthSq() > 1e-6) {
+      this.safeStats.hard++;
+      cam.position.add(hard);
+      this.safeOffset.add(hard);
+      cam.updateMatrixWorld(true);
+    }
+  }
+  // Where the car is on screen (NDC -1..1, and CSS px when known).
+  playerScreen(player) {
+    const c = this.ndc.set(player.x, (player.y || 0) + 1, player.z).project(this.camera);
+    const px = this.safe?.px;
+    return { x: c.x, y: c.y, ...(px ? { px: ((c.x + 1) / 2) * px.width, py: ((1 - c.y) / 2) * px.height } : {}) };
   }
   // Phones (either orientation) and desktop. The view keeps its angle
   // everywhere; desktop keeps its framing (fov 43). Phones (mobile test
@@ -58,6 +139,7 @@ export class ChaseCamera {
   reset() {
     this.follow.set(0, 0, 8);
     this.lead.set(0, 0, 0);
+    this.safeOffset.set(0, 0, 0);
     this.shake = 0;
   }
   // V1.8 crash shake. It is only added around the actual draw call (see
@@ -100,6 +182,7 @@ export class ChaseCamera {
       this.camera.position.set(this.follow.x + 30, 60 + this.follow.y, this.follow.z + 40);
       this.camera.lookAt(this.follow.x, this.follow.y, this.follow.z - 6);
       this.camera.updateMatrixWorld(true);
+      this.applySafeArea(player, dt);
       return;
     }
     // Phones: a short look-ahead along the car's motion.
@@ -130,6 +213,7 @@ export class ChaseCamera {
     this.camera.position.set(fx + 26 * d, 64 * d + this.follow.y, fz + 40 * d);
     this.camera.lookAt(fx, this.follow.y, fz);
     this.camera.updateMatrixWorld(true);
+    this.applySafeArea(player, dt);
   }
   visible(point, entries, player = null) {
     const target = { x: point.x, y: point.y ?? 1.1, z: point.z };

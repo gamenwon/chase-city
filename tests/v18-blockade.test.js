@@ -10,7 +10,6 @@ import {
   roadExtent,
   playerRoad,
 } from "../src/game/roadblock.js";
-import { BonnetCamera, BONNET } from "../src/render/pip.js";
 import { escapeAttempts } from "../scripts/audit-arrests.js";
 
 // Player fleeing east along the z = 0 road; three officers tailing it and
@@ -230,37 +229,3 @@ test("roadblocks are not planned while a cordon is forming or in the first secon
   assert.equal(s.roadblockEvents.length, 0);
 });
 
-test("the bonnet camera sits over the bonnet looking down the road and maps its frame to a GL viewport", () => {
-  const cam = new BonnetCamera();
-  cam.update({ x: 10, z: 20, angle: -Math.PI / 2 });
-  const p = cam.camera.position;
-  assert.ok(Math.abs(p.x - (10 + BONNET.forward)) < 1e-9);
-  assert.equal(p.y, BONNET.up);
-  assert.ok(Math.abs(p.z - 20) < 1e-9);
-  assert.ok(Math.abs(cam.target.x - 35) < 1e-9, "looks ahead, east");
-  const box = (left, top, width, height) => ({
-    left,
-    top,
-    width,
-    height,
-    right: left + width,
-    bottom: top + height,
-  });
-  const frame = {
-    hidden: false,
-    getBoundingClientRect: () => box(418, 132, 264, 149),
-  };
-  const canvas = { getBoundingClientRect: () => box(0, 0, 1100, 740) };
-  assert.deepEqual(cam.frameRect(frame, canvas), {
-    x: 420,
-    y: 740 - 281 + 2,
-    w: 260,
-    h: 145,
-  });
-  assert.equal(cam.frameRect({ ...frame, hidden: true }, canvas), null);
-  const collapsed = {
-    hidden: false,
-    getBoundingClientRect: () => box(0, 0, 0, 0),
-  };
-  assert.equal(cam.frameRect(collapsed, canvas), null);
-});

@@ -475,6 +475,9 @@ function finishRun() {
   refreshAds();
 }
 document.querySelector("#pause").addEventListener("click", pause);
+// Item slots (REPAIR / SHIELD / CLEAR): only while the game runs (a tap
+// on a paused or finished game does nothing and uses nothing).
+ui.bindItems((id) => (state === "running" ? sim.useItem(id) : { ok: false, reason: "not-running" }));
 // BGM and SFX: separate switches (options popup), each remembered.
 const soundKeys = { bgm: "chase-city-bgm", sfx: "chase-city-sfx" };
 const readSound = (k) => {
@@ -498,30 +501,7 @@ function setSound(kind, on) {
   applySound();
 }
 applySound();
-// V1.8 driver's-view PIP: on by default on desktop, off on phones and
-// touch screens (small screen, battery). The viewer's choice is remembered.
-const pipToggle = document.querySelector("#pip-toggle");
-const pipKey = "chase-city-pip";
-function readPipChoice() {
-  try {
-    const saved = localStorage.getItem(pipKey);
-    if (saved === "on" || saved === "off") return saved === "on";
-  } catch {}
-  return !(matchMedia("(pointer: coarse)").matches || innerWidth < 700);
-}
-function setPip(enabled, remember = false) {
-  renderer?.setPip(enabled);
-  document.body.classList.toggle("pip-on", enabled);
-  pipToggle.setAttribute("aria-pressed", String(enabled));
-  pipToggle.title = enabled ? "운전자 시점 끄기 (V)" : "운전자 시점 켜기 (V)";
-  if (remember)
-    try {
-      localStorage.setItem(pipKey, enabled ? "on" : "off");
-    } catch {}
-}
-setPip(readPipChoice());
-pipToggle.addEventListener("click", () => setPip(!renderer?.pipEnabled, true));
-// Developer settings (FPS, PIP, materials, weather, fullscreen): a panel
+// Developer settings (FPS, materials, weather, fullscreen): a panel
 // of their own, opened with ?dev (a DEV button on the main screen) or the
 // ` key; never on the player's screens.
 if (params.has("dev")) document.querySelector("#dev-open").hidden = false;
@@ -531,7 +511,6 @@ window.addEventListener("keydown", (e) => {
     if (state === "paused") resume();
     else if (!menus.garage.hidden) menus.hideGarage();
   }
-  if (e.code === "KeyV" && !e.repeat) setPip(!renderer?.pipEnabled, true);
   if (e.code === "KeyG" && !e.repeat && renderer) toggleGfx();
 });
 // Material test pass switch (HUD button and G): before/after in place.

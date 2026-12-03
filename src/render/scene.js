@@ -1,5 +1,6 @@
 import { spawnView, inspectSpawn } from "../game/spawning.js";
 import { WreckRenderer, wreckPose } from "./wrecks.js";
+import { ItemEffects } from "./items.js";
 import * as THREE from "three";
 import { RoadEventsRenderer } from "./road-events.js";
 import { ChaseCamera } from "./camera.js";
@@ -8,7 +9,6 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CONFIG } from "../game/config.js";
 import { BuildingOcclusion } from "./occlusion.js";
 import { ExplosionEffects } from "./explosions.js";
-import { BonnetCamera } from "./pip.js";
 import { OfficerRenderer } from "./officers.js";
 import { CityLifeRenderer } from "./city.js";
 import { NightLights, NIGHT } from "./night.js";
@@ -134,6 +134,7 @@ export class CityRenderer {
     // Weather (test build): clear / snow / rain over the day or night look.
     this.weather = new Weather(this, { mobile, roadColor: theme.road });
     this.wreckRenderer = new WreckRenderer(this.scene);
+    this.itemFx = new ItemEffects(this.scene);
     this.roadEvents = new RoadEventsRenderer(this.scene);
     this.officers = new OfficerRenderer(this.scene);
     this.cityLife = new CityLifeRenderer(this.scene);
@@ -166,10 +167,6 @@ export class CityRenderer {
     // depot, yard sites, storefronts, loose furniture, parked vehicles)
     // and their destruction: built per city by attachLocations(sim).
     this.locations = null;
-    // V1.8 driver's-view PIP, drawn into the #pip frame when switched on.
-    this.bonnet = new BonnetCamera();
-    this.pipFrame = document.querySelector("#pip");
-    this.pipEnabled = false;
     this.resetMetrics();
     this.follow = new THREE.Vector3(0, 0, 0);
     this.resize();
@@ -437,10 +434,45 @@ export class CityRenderer {
     this.renderer.setSize(w, h);
     this.cameraRig.resize(w, h);
     document.documentElement.dataset.orient = w < h ? "portrait" : "landscape";
+    this.measureSafeArea(true);
+  }
+  // The screen area free of HUD (top bar above, durability + item slots
+  // and the steering arrows below), handed to the camera so the car is
+  // never drawn under them. Read from the page layout itself, so each
+  // orientation's own HUD sizes count; re-read on resize and twice a
+  // second (the mission card can grow a line).
+  measureSafeArea(force = false) {
+    if (typeof document === "undefined") return;
+    const now = performance.now();
+    if (!force && now - (this.safeMeasuredAt || 0) < 500) return;
+    this.safeMeasuredAt = now;
+    const w = innerWidth, h = innerHeight;
+    const rects = (sel) =>
+      [...document.querySelectorAll(sel)]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0);
+    const top = rects("#topbar > *").reduce((m, r) => Math.max(m, r.bottom), 0);
+    const below = rects("#dock, #touch .steering button span");
+    const bottom = below.reduce((m, r) => Math.min(m, r.top), h);
+    const css = getComputedStyle(document.documentElement);
+    const inset = (k) => parseFloat(css.getPropertyValue(k)) || 0;
+    const rect = {
+      top: Math.min(h * 0.4, top + 6),
+      bottom: Math.max(h * 0.6, bottom - 6),
+      left: Math.max(4, inset("--sal")),
+      right: w - Math.max(4, inset("--sar")),
+    };
+    const key = `${w}x${h}:${Math.round(rect.top)},${Math.round(rect.bottom)},${Math.round(rect.left)},${Math.round(rect.right)}`;
+    if (key === this.safeKey) return;
+    this.safeKey = key;
+    this.safeRect = rect;
+    this.cameraRig.setSafeArea(rect, w, h);
   }
   render(sim, dt, running = sim.started && !sim.result) {
     this.lastSimChaos = !!sim.chaos;
+    this.measureSafeArea();
     const p = sim.player;
+    this.lastPlayer = p;
     // The chosen car's model (vehicle collection; the classic car otherwise).
     if (this.playerModelId !== (sim.vehicleId || "starter")) this.setPlayerModel(sim.vehicleId || "starter");
     this.world?.update?.(sim, dt);
@@ -585,6 +617,13 @@ export class CityRenderer {
         }
       }
     this.wreckRenderer.update(sim, this.camera);
+    // Items: shield bubble, repair ring, CLEAR shockwave (and the landed
+    // fragments it sweeps from the explosion, wall and facility debris).
+    this.itemFx.update(sim, this.player, (x, z, r) => {
+      this.effects.debris.removeNear(x, z, r);
+      this.cells.removeNear(x, z, r);
+      this.locations?.clearNear(x, z, r);
+    });
     this.occlusion.update(this.camera.position, p, dt);
     if ((sim.timeOfDay || "day") !== this.tod) this.applyTimeOfDay(sim.timeOfDay || "day");
     if (this.tod === "night") {
@@ -597,7 +636,10 @@ export class CityRenderer {
       this.renderer.render(this.scene, this.camera),
     );
     this.lastMainCalls = this.renderer.info.render.calls;
-    this.renderPip(p);
+  }
+  // Where the player's car is on screen (debug / tests).
+  playerScreen() {
+    return this.lastPlayer ? this.cameraRig.playerScreen(this.lastPlayer) : null;
   }
   // V2.0: the on-screen arrow (escape gate, or the mission's next item).
   get guidanceView() {
@@ -607,17 +649,6 @@ export class CityRenderer {
   }
   get chaosMarks() {
     return this.chaos.marks;
-  }
-  setPip(enabled) {
-    this.pipEnabled = enabled;
-    if (this.pipFrame) this.pipFrame.hidden = !enabled;
-  }
-  renderPip(player) {
-    if (!this.pipEnabled) return;
-    const rect = this.bonnet.frameRect(this.pipFrame, this.renderer.domElement);
-    if (!rect) return;
-    this.bonnet.update(player);
-    this.bonnet.render(this.renderer, this.scene, this.buildings, rect);
   }
   captureFrame(width, height) {
     const target = new THREE.WebGLRenderTarget(width, height);
@@ -653,6 +684,7 @@ export class CityRenderer {
     for (const event of sim.events)
       if (event.id > this.lastExplosionMetric) {
         this.lastExplosionMetric = event.id;
+        if (event.type === "item") continue;
         this.screenMetrics.explosions++;
         if (this.cameraRig.visible({ ...event, y: 2 }, this.buildings))
           this.screenMetrics.visibleExplosions++;
@@ -711,6 +743,7 @@ export class CityRenderer {
   reset() {
     this.roadEvents.reset();
     this.wreckRenderer.reset();
+    this.itemFx.reset();
     this.officers.reset();
     this.cityLife.reset();
     this.pickups.reset();
