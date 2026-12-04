@@ -2,6 +2,9 @@ import { clamp } from "../game/config.js";
 import { renderHipHop, HIPHOP_RATE } from "./hiphop.js";
 // BGM test selection: the original file, or one of the three hip-hop
 // tracks synthesized in code (hiphop.js).
+import { RadioPlayer, RADIO } from "./radio.js";
+const RADIO_DUCK = RADIO.duck;
+
 export const BGM_TRACKS = Object.freeze(["original", "A", "B", "C"]);
 // Render a hip-hop track off the main thread (a worker, dropped when
 // done); without workers (or if one fails), on the main thread.
@@ -120,6 +123,9 @@ export class SoundSystem {
     this.cooldowns = {};
     this.lastTargets = null;
     this.music = { state: "none", source: null, gain: null, track: "original", token: 0, original: null, generated: null };
+    // Police radio: its own layer (audio/radio.js); the music dips under it.
+    this.radio = new RadioPlayer(this);
+    this.radioDuck = 1;
   }
   unlock() {
     try {
@@ -340,7 +346,10 @@ export class SoundSystem {
   setMuted(value) {
     this.muted = value;
     if (this.sfxBus) this.parameter(this.sfxBus.gain, value ? 0 : 1, 0.015);
-    if (value) this.stopVoices();
+    if (value) {
+      this.stopVoices();
+      this.radio.stop();
+    }
   }
   // Music on/off (the effects are not touched).
   setMusic(on) {
@@ -451,17 +460,30 @@ export class SoundSystem {
   musicLevel(time = 0.6) {
     const m = this.music;
     if (!m.gain || !this.context) return;
-    this.parameter(m.gain.gain, this.musicOff ? 0 : this.running ? MUSIC.playing : MUSIC.idle, time);
+    this.parameter(m.gain.gain, this.musicOff ? 0 : this.running ? MUSIC.playing * this.radioDuck : MUSIC.idle, time);
+  }
+  // Under a police radio call the music steps back a little, then comes
+  // back smoothly.
+  setRadioDuck(on) {
+    const level = on ? RADIO_DUCK : 1;
+    if (level === this.radioDuck) return;
+    this.radioDuck = level;
+    if (this.music.gain && this.context) {
+      this.music.gain.gain.cancelScheduledValues(this.context.currentTime);
+      this.musicLevel(on ? 0.12 : 0.6);
+    }
   }
   // Briefly lower the music under a big sound.
   duck(depth = 0.45, hold = 0.25) {
     const m = this.music;
+    if (this.musicOff || m.state !== "playing") this.radio.dip(depth, hold);
     if (!m.gain || m.state !== "playing" || !this.running || this.musicOff) return;
     const g = m.gain.gain, now = this.context.currentTime;
     g.cancelScheduledValues(now);
     g.setValueAtTime(g.value, now);
-    g.setTargetAtTime(MUSIC.playing * (1 - depth), now, 0.04);
-    g.setTargetAtTime(MUSIC.playing, now + hold, 0.5);
+    g.setTargetAtTime(MUSIC.playing * this.radioDuck * (1 - depth), now, 0.04);
+    g.setTargetAtTime(MUSIC.playing * this.radioDuck, now + hold, 0.5);
+    this.radio.dip(depth, hold); // (a call steps back under a blast too)
   }
   setRunning(value) {
     this.running = value;
@@ -475,6 +497,7 @@ export class SoundSystem {
       // Paused / finished: no screech sources running in the background.
       if (this.loops?.skid?.live) this.loops.skid.stop();
       this.stopVoices();
+      this.radio.stop(); // (paused / quit: the call stops at once)
     }
   }
   reset() {
@@ -482,6 +505,7 @@ export class SoundSystem {
     this.lastImpact = 0;
     this.cooldowns = {};
     this.stopVoices();
+    this.radio.reset();
   }
   stopVoices() {
     for (const voice of [...this.voices]) {
@@ -695,8 +719,10 @@ export class SoundSystem {
     body.stop(start + 1.35);
     tail.stop(start + 2.7);
   }
-  finish(success) {
+  finish(success, sim) {
     this.setRunning(false);
+    // The police radio's last word: "Suspect apprehended." / "We lost the suspect."
+    if (sim) this.radio.final(sim);
     [...(success ? [523, 659, 784] : [220, 164, 110])].forEach((hz, i) =>
       this.voice("tone", 1, hz, i * 0.12),
     );
@@ -705,6 +731,9 @@ export class SoundSystem {
     if (!this.context || !this.available) return;
     if (!this.running) return;
     try {
+      try {
+        this.radio.update(sim);
+      } catch {} // (a radio fault never silences the game)
       const targets = soundTargets(sim);
       this.lastTargets = targets;
       this.parameter(this.loops.engine.source.frequency, targets.engineHz);

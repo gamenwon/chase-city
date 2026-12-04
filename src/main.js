@@ -696,7 +696,7 @@ function frame(ms) {
       accumulator -= 1 / 60;
       if (sim.result) {
         state = "over";
-        audio.finish(sim.result === "success");
+        audio.finish(sim.result === "success", sim);
         if (sim.result === "arrested") {
           // BUSTED: hold the frozen scene of officers covering the boxed-in
           // car for a moment, with the lights flashing, before the result.
