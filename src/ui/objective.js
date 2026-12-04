@@ -17,6 +17,17 @@ const clock = (sim, def) => {
   return { left, total: def.timeLimit, text: formatTime(Math.ceil(left)), share: left / def.timeLimit };
 };
 
+// COIN RUSH's last ten seconds: the whole seconds left (10..1) while the
+// run is on, else 0.
+export const FINAL_COUNTDOWN = 10;
+export function finalSeconds(sim) {
+  const def = sim.mission?.definition;
+  if (def?.id !== "coinRush" || !def.timeLimit || !sim.started || sim.result) return 0;
+  const left = timeLeft(sim);
+  if (!(left > 0) || left > FINAL_COUNTDOWN) return 0;
+  return Math.ceil(left);
+}
+
 export function objectiveView(sim) {
   const def = sim.mission?.definition;
   if (!def) return null;

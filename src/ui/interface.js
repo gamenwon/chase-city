@@ -1,7 +1,7 @@
 import { CONFIG } from "../game/config.js";
 import { tallyRows } from "../game/tally.js";
 import { formatTime } from "./format.js";
-import { objectiveView } from "./objective.js";
+import { objectiveView, finalSeconds } from "./objective.js";
 import { SLOT_ORDER, itemView } from "../game/items.js";
 export { formatTime };
 const credits = (n) => `${Math.round(n).toLocaleString("ko-KR")} 코인`;
@@ -129,6 +129,7 @@ export class Interface {
       document.getElementById("arrest-count-bar").style.width =
         `${(1 - sim.arrest / CONFIG.arrestSeconds) * 100}%`;
     }
+    this.finalCountdown(sim);
     const notice = document.querySelector("#notice");
     let note = "";
     if (sim.escape.phase === "open" && sim.elapsed - sim.escape.openedAt < 4) note = "ESCAPE ROUTE OPEN!";
@@ -145,6 +146,19 @@ export class Interface {
         `${Math.ceil(escapeView.distance)} m`;
       document.querySelector("#escape-name").textContent = escapeView.name;
     }
+  }
+  // COIN RUSH: 10, 9, ... 1 over the middle of the screen in the last ten
+  // seconds of the clock (a pop on each new second).
+  finalCountdown(sim) {
+    const box = document.getElementById("final-countdown");
+    if (!box) return;
+    const left = finalSeconds(sim);
+    if (box.hidden !== !left) box.hidden = !left;
+    if (!left || box.textContent === String(left)) return;
+    box.textContent = left;
+    box.classList.remove("tick");
+    void box.offsetWidth;
+    box.classList.add("tick");
   }
   // Top centre: the mission card (objective.js decides what it says).
   objective(sim) {
