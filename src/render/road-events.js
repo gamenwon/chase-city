@@ -106,7 +106,8 @@ export class RoadEventsRenderer {
     this.cones ||= [];
     let nc = 0;
     for (const b of sim.barricades) {
-      const group = this.barriers[b.id - 1];
+      // (One barrier per schedule slot; more slots than built: build it.)
+      const group = (this.barriers[b.id - 1] ||= this.barrier());
       group.visible = true;
       // The heavy barrier across the carriageway only.
       const road = b.road || b;

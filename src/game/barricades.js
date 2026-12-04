@@ -104,7 +104,8 @@ export function planBarricade(player, navigation, solids, active, fleet, id) {
 export function updateBarricades(sim) {
   let changed = false;
   // (A mission can set its own times: COIN RUSH, from the boss level.)
-  for (const time of sim.barricadeTimes ?? BARRICADE_TIMES) {
+  const times = sim.barricadeTimes ?? BARRICADE_TIMES;
+  for (const [slot, time] of times.entries()) {
     if (sim.elapsed + 1e-7 >= time - 2 && !sim.barricadeWarnings.has(time)) {
       sim.barricadeWarnings.add(time);
       sim.barricadeWarning = { time, until: time };
@@ -119,7 +120,10 @@ export function updateBarricades(sim) {
         [...sim.staticSolids, ...sim.wrecks.filter((w) => w.solid)],
         sim.barricades,
         sim.police,
-        time / 10,
+        // Its slot in the schedule, 1..n (the renderer's barrier for it;
+        // with the default 10..50 s schedule the same as time / 10. A
+        // mission's own times, e.g. COIN RUSH's 63.4 s, are no index).
+        slot + 1,
       );
       if (b) {
         Object.assign(b, {
