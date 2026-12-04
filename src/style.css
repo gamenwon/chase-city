@@ -1578,3 +1578,95 @@ body.in-menu .hud-layer { visibility: hidden; }
   #chaos-pop { top: calc(max(6px, var(--sat)) + 48px); font-size: 18px; }
   #fps { top: calc(max(6px, var(--sat)) + 48px); }
 }
+
+/* ================= v72: larger mission card, main-screen pause, restart =================
+   The mission card's main figure (coins / cargo / escape time / target)
+   reads at a glance: label over a big number, the clock bar under it. The
+   score grows with it. --hud-h is how far below the safe top the card
+   reaches; what sits under the card (guide arrow, notices, combo line)
+   starts there. The camera's safe area is measured from the real card, so
+   the car stays clear of it in every layout. */
+:root { --hud-h: 96px; }
+#objective { width: min(52vw, 300px); padding: 5px 12px 7px; gap: 4px; }
+#objective .obj-row { flex-direction: column; align-items: center; gap: 1px; }
+#objective small#obj-label { font-size: 10px; letter-spacing: 2px; }
+#objective strong {
+  font-size: 36px;
+  line-height: 0.95;
+  letter-spacing: 0.5px;
+  text-shadow: 0 2px 0 #06161b;
+}
+#objective .obj-note { text-align: center; }
+#objective .obj-time span { font-size: 13px; }
+#hud-score strong { font-size: 30px; }
+#escape-guidance { top: calc(max(8px, var(--sat)) + var(--hud-h)); }
+#notice:not(:empty) { top: calc(max(8px, var(--sat)) + var(--hud-h)); }
+#escape-guidance:not([hidden]) ~ #notice:not(:empty) { top: calc(max(8px, var(--sat)) + var(--hud-h) + 60px); }
+#chaos-pop { top: calc(max(8px, var(--sat)) + 66px); }
+#fps { top: calc(max(8px, var(--sat)) + 68px); }
+@media (pointer: fine) and (min-width: 901px) {
+  :root { --hud-h: 108px; }
+  #objective { width: 340px; }
+  #objective strong { font-size: 44px; }
+  #hud-score strong { font-size: 34px; }
+  #pause { width: 52px; height: 52px; font-size: 20px; }
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  :root { --hud-h: 92px; }
+  #objective { max-width: 240px; padding: 4px 10px 6px; }
+  #objective strong { font-size: 32px; }
+  #hud-score strong { font-size: 25px; }
+  #chaos-pop { top: calc(max(8px, var(--sat)) + 60px); }
+}
+@media (orientation: portrait) and (max-width: 360px) {
+  :root { --hud-h: 84px; }
+  #objective strong { font-size: 27px; }
+  #hud-score strong { font-size: 22px; }
+}
+/* (Short landscape: the card stays a single block, just less tall.) */
+@media (orientation: landscape) and (max-height: 520px) {
+  :root { --hud-h: 76px; }
+  #objective { width: min(38vw, 280px); padding: 3px 12px 5px; gap: 3px; }
+  #objective small#obj-label { font-size: 9px; }
+  #objective strong { font-size: 30px; }
+  #objective .obj-time span { font-size: 12px; }
+  #hud-score strong { font-size: 24px; }
+  #escape-guidance, #notice:not(:empty) { top: calc(max(6px, var(--sat)) + var(--hud-h)); }
+  #escape-guidance:not([hidden]) ~ #notice:not(:empty) { top: calc(max(6px, var(--sat)) + var(--hud-h) + 52px); }
+  #chaos-pop { top: calc(max(6px, var(--sat)) + 52px); }
+  #fps { top: calc(max(6px, var(--sat)) + 52px); }
+}
+
+/* Main screen: the pause button (sound on / off) next to the coins. */
+.home-right { display: flex; align-items: center; gap: 10px; }
+.home-pause {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: #102e37;
+  border: 1px solid #47656c;
+  color: #fff8e7;
+  font: 800 20px/1 "Barlow Condensed", Impact, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.home-pause:hover, .home-pause:focus-visible { border-color: #ffcf19; color: #ffcf19; }
+.home-pause:active { transform: translateY(2px); }
+/* Opened from the main screen: the sound switches only (no run to resume,
+   restart or leave; the test selectors stay in the in-game popup). */
+#options.home-mode .opt-control,
+#options.home-mode #opt-resume,
+#options.home-mode #opt-restart,
+#options.home-mode #opt-main { display: none; }
+#opt-restart span { margin-left: 4px; }
+/* The confirmation (main screen / restart): while it asks, the popup shows
+   it alone (so a scrolled popup on a short landscape screen cannot leave it
+   half off the box), the two answers stacked full width: CANCEL on top,
+   the action (나가기 / 다시 시작) under it, both in view at once. */
+#options.confirming .popup-box > :not(.confirm) { display: none; }
+#options .confirm { position: static; inset: auto; padding: 4px 0 0; }
+#options .confirm-actions { flex-direction: column; gap: 8px; }
+#options .confirm-actions > .primary,
+#options .confirm-actions > .secondary { flex: none; width: 100%; min-width: 0; min-height: 48px; margin: 0; }

@@ -8,13 +8,21 @@
 //   vehicle page    the five cars (direct pick), a large picture of the
 //                   chosen one, its figures from the vehicle config, what
 //                   only it does; CONFIRM (back to the main screen) or X
-//   options popup   BGM / SFX on-off (saved), main screen (asks first),
-//                   resume, X
+//   options popup   BGM / SFX on-off (saved), restart the same map from the
+//                   start (asks first), main screen (asks first), resume, X;
+//                   opened from the main screen (its pause button) it shows
+//                   the sound switches only
 //   developer panel fullscreen, PIP, materials, FPS, weather (?dev or the
 //                   ` key; never on the player's screens)
 import { MISSIONS } from "../game/missions.js";
 import { MAPS } from "../world/maps.js";
 import { getVehicle, vehicleSpecs, PLAYER_LINEUP } from "../game/vehicles.js";
+
+// The confirmation's words per action (main screen / restart).
+export const CONFIRMS = Object.freeze({
+  main: { title: "메인 화면으로 나갈까요?", text: "진행 중인 게임이 종료됩니다. 모은 코인은 저장됩니다.", ok: "나가기" },
+  restart: { title: "처음부터 다시 시작할까요?", text: "같은 맵에서 처음부터 다시 시작합니다. 시간·점수·내구도·아이템이 모두 초기화됩니다. 모은 코인은 저장됩니다.", ok: "다시 시작" },
+});
 
 const $ = (id) => document.getElementById(id);
 const TYPE_TAGS = { chaos: "FREE PLAY", chase: "CHASE", collect: "COLLECT", carry: "CARRY", hunt: "HUNT", stealth: "STEALTH", evade: "EVADE" };
@@ -25,8 +33,8 @@ const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ pre
 const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
 
 export class Menus {
-  constructor({ onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl, onBgm }) {
-    this.cb = { onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onSound, onControl, onBgm };
+  constructor({ onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onRestart, onSound, onControl, onBgm }) {
+    this.cb = { onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onRestart, onSound, onControl, onBgm };
     for (const b of document.querySelectorAll("[data-bgm]")) b.addEventListener("click", () => this.cb.onBgm?.(b.dataset.bgm));
     // Control mode (comparison test): A / B / C, switched at once.
     for (const b of document.querySelectorAll("[data-ctl]")) b.addEventListener("click", () => this.cb.onControl?.(b.dataset.ctl));
@@ -42,14 +50,22 @@ export class Menus {
     $("garage-ok").addEventListener("click", () => {
       if (this.picked) this.cb.onConfirmVehicle(this.picked);
     });
-    $("opt-close").addEventListener("click", () => this.cb.onResume());
+    this.optionsMode = "game";
+    this.sound = { bgm: true, sfx: true };
+    // (From the main screen X only closes; in a run it carries on.)
+    $("opt-close").addEventListener("click", () => (this.optionsMode === "home" ? this.hideOptions() : this.cb.onResume()));
     $("opt-resume").addEventListener("click", () => this.cb.onResume());
-    $("opt-main").addEventListener("click", () => this.confirm(true));
+    $("opt-restart").addEventListener("click", () => this.confirm(true, "restart"));
+    $("opt-main").addEventListener("click", () => this.confirm(true, "main"));
     $("confirm-cancel").addEventListener("click", () => this.confirm(false));
     $("confirm-ok").addEventListener("click", () => {
+      const kind = this.confirmKind;
       this.confirm(false);
-      this.cb.onExitToMain();
+      if (kind === "restart") this.cb.onRestart?.();
+      else this.cb.onExitToMain();
     });
+    // Main screen pause button: the sound switches (BGM / SFX).
+    $("home-pause").addEventListener("click", () => this.showOptions(this.sound, "home"));
     for (const kind of ["bgm", "sfx"])
       $(`opt-${kind}`).addEventListener("click", () => this.cb.onSound(kind, $(`opt-${kind}`).getAttribute("aria-pressed") !== "true"));
     // Main stages / Training Mode: which list the main screen shows.
@@ -191,15 +207,23 @@ export class Menus {
   }
 
   // ---- in-game options popup ----
-  showOptions(sound) {
+  // mode "game" (paused run: everything) or "home" (main screen: sound only)
+  showOptions(sound, mode = "game") {
+    this.optionsMode = mode;
     this.setSound(sound);
     this.confirm(false);
+    this.options.classList.toggle("home-mode", mode === "home");
+    $("opt-title").textContent = mode === "home" ? "사운드" : "옵션";
+    $("opt-close").setAttribute("aria-label", mode === "home" ? "닫기" : "닫기 (게임 계속)");
     this.options.hidden = false;
-    focus($("opt-resume"));
+    focus($(mode === "home" ? "opt-bgm" : "opt-resume"));
   }
   hideOptions() {
     this.confirm(false);
     this.options.hidden = true;
+    if (this.optionsMode === "home") focus($("home-pause"));
+    this.optionsMode = "game";
+    this.options.classList.remove("home-mode");
   }
   // BGM test: the chosen track pressed; busy while it is being made.
   setBgm(track, playing) {
@@ -212,13 +236,21 @@ export class Menus {
     for (const b of document.querySelectorAll("[data-ctl]")) b.setAttribute("aria-pressed", String(b.dataset.ctl === mode));
   }
   setSound({ bgm, sfx }) {
+    this.sound = { bgm, sfx };
     for (const [kind, on] of [["bgm", bgm], ["sfx", sfx]]) {
       const b = $(`opt-${kind}`);
       b.setAttribute("aria-pressed", String(on));
       b.querySelector("b").textContent = on ? "ON" : "OFF";
     }
   }
-  confirm(open) {
+  confirm(open, kind = "main") {
+    if (open) {
+      const c = CONFIRMS[kind];
+      this.confirmKind = kind;
+      $("confirm-title").textContent = c.title;
+      $("confirm-text").textContent = c.text;
+      $("confirm-ok").textContent = c.ok;
+    } else this.confirmKind = null;
     this.confirmBox.hidden = !open;
     this.options.classList.toggle("confirming", open);
     if (open) focus($("confirm-cancel"));

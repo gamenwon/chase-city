@@ -55,6 +55,7 @@ const menus = new Menus({
   onConfirmVehicle: (id) => confirmVehicle(id),
   onResume: () => resume(),
   onExitToMain: () => exitToMain(),
+  onRestart: () => restartRun(),
   onSound: (kind, on) => setSound(kind, on),
   onControl: (mode) => setControl(mode),
   onBgm: (track) => setBgm(track),
@@ -209,9 +210,15 @@ function briefing() {
 // is being played.
 function chooseMission(id) {
   if (!renderer || state === "running") return;
+  newRun(id);
+  progress.setLastMission(id);
+  briefing();
+}
+// A fresh run of a mission, ready to start (seed: the same city again).
+function newRun(id, seed) {
   payCoins(); // (a run left mid-way keeps what it collected)
   document.body.classList.remove("busted");
-  sim.reset(id, progress.selectedVehicle);
+  sim.reset(id, progress.selectedVehicle, { seed });
   renderer.setLayout(sim.layout);
   renderer.attachLocations(sim);
   showSeed();
@@ -220,8 +227,17 @@ function chooseMission(id) {
   state = "ready";
   result = null;
   input.clear();
-  progress.setLastMission(id);
-  briefing();
+}
+// Options popup: RESTART (after the confirmation): the same map (the same
+// city) from the very start: clock, score, durability, police, debris and
+// the three items all back to the start; not a continue. Coins picked up
+// so far are kept (as when leaving for the main screen).
+function restartRun() {
+  if (state !== "paused" || !renderer) return;
+  menus.hideOptions();
+  newRun(sim.missionId, sim.layout.seed);
+  ui.setMissionHud(sim, missionNumber());
+  startGame();
 }
 // Map management: a main-stage map card plays CITY CHAOS on that map
 // (only that map is loaded; the old one is dropped by the renderer).
@@ -509,6 +525,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "Backquote" && !e.repeat) menus.toggleDev();
   if (e.code === "Escape" && !e.repeat) {
     if (state === "paused") resume();
+    else if (!menus.options.hidden) menus.hideOptions();
     else if (!menus.garage.hidden) menus.hideGarage();
   }
   if (e.code === "KeyG" && !e.repeat && renderer) toggleGfx();

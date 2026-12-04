@@ -130,7 +130,9 @@ export class Simulation {
     const def = getMission(missionId);
     return def.stageMap && this.stageMap && isStageMap(this.stageMap) ? this.stageMap : def.mapId;
   }
-  reset(missionId = this.missionId, vehicleId = this.vehicleId) {
+  // options.seed: build this city again (RESTART: the same map from the
+  // start) instead of a fresh one.
+  reset(missionId = this.missionId, vehicleId = this.vehicleId, options = {}) {
     this.runNumber++;
     this.mapId = this.runMap(missionId);
     if (this.cityGenerator) {
@@ -138,7 +140,7 @@ export class Simulation {
       // game's own random source), or the fixed replay seed.
       // (Each mission says its map: the generator builds that map, e.g.
       // the fixed training ground or a fresh downtown.)
-      const seed = this.fixedSeed ?? ((Math.random() * 2 ** 31) >>> 0);
+      const seed = Number.isFinite(options.seed) ? options.seed : this.fixedSeed ?? ((Math.random() * 2 ** 31) >>> 0);
       const layout = this.cityGenerator(seed, this.runMap(missionId));
       if (layout !== this.layout) this.setLayout(layout);
     }
