@@ -120,6 +120,27 @@ export class Progress {
     this.save();
     return previous;
   }
+  // COIN RUSH: per-vehicle records (plays, clears, best score, best clear
+  // time, the run the best score came from). Returns the record as it was
+  // before this run ({bestScore: 0} if none).
+  // (repeat: the same run again, after a continue: not another play.)
+  recordVehicleRun(missionId, vehicleId, { success, score, bigCoins, time, repeat = false }) {
+    const m = (this.data.missions[missionId] ||= { plays: 0, clears: 0, bestTime: null });
+    const by = (m.byVehicle ||= {});
+    const r = (by[vehicleId] ||= { plays: 0, clears: 0, bestScore: 0, bestTime: null, best: null });
+    const before = { ...r };
+    if (!repeat) r.plays++;
+    if (success) {
+      r.clears++;
+      if (r.bestTime === null || time < r.bestTime) r.bestTime = time;
+    }
+    if (score > r.bestScore) Object.assign(r, { bestScore: score, best: { score, bigCoins, success: !!success, time: success ? time : null } });
+    this.save();
+    return before;
+  }
+  vehicleRecord(missionId, vehicleId) {
+    return this.data.missions[missionId]?.byVehicle?.[vehicleId] || null;
+  }
   missionRecord(missionId) {
     return this.data.missions[missionId] || null;
   }

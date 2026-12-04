@@ -79,6 +79,8 @@ const destroyerPasses = (q) => q.kind === "barricade" || q.kind === "wreck";
 
 export function destroyerEnabled(sim) {
   if (sim.destroyerOption === false) return false;
+  // (A mission's own pressure brings the boss in later: COIN RUSH.)
+  if (sim.pressure && !sim.pressure.boss) return false;
   // (A mission can bring the boss too: rules.boss, the map missions.)
   return !!(sim.chaos || sim.destroyerOption || sim.mission?.definition?.rules?.boss) && sim.policeEnabled !== false;
 }

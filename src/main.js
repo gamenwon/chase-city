@@ -3,6 +3,7 @@ import { SoundSystem } from "./audio/sound.js";
 const audio = new SoundSystem();
 import { Simulation } from "./game/simulation.js";
 import { getMission } from "./game/missions.js";
+import { rushScore, bigTaken, RUSH_TOTAL } from "./game/coinrush.js";
 import { missionOrder, nextMission, TRAINING_ORDER } from "./game/catalog.js";
 import { PLAYER_LINEUP } from "./game/vehicles.js";
 import { Progress } from "./game/progress.js";
@@ -447,6 +448,7 @@ function resultInfo() {
   return {
     earned: result.earned,
     previousBest: result.previousBest,
+    rush: result.rush,
     hasNext: !!nextMission(sim.missionId, order),
   };
 }
@@ -454,6 +456,7 @@ function resultInfo() {
 // balance when the run ends (success or failure), once: what was already
 // paid for this run (before a continue) is not paid again.
 let coinPaid = { run: null, amount: 0 };
+let rushRecord = { run: null, before: null };
 function payCoins() {
   if (!sim.runCoins) return 0;
   const already = coinPaid.run === runKey() ? coinPaid.amount : 0;
@@ -484,8 +487,18 @@ function finishRun() {
     previousBest = record?.bestScore || 0;
     if (recordedRun !== runKey()) progress.recordScore(sim.missionId, sim.chaos.score, { time: Math.round(sim.elapsed), wanted: sim.chaos.maxLevel, vehicle: sim.vehicleId });
   }
+  // COIN RUSH: the score and this car's records (best score, clears).
+  let rush = null;
+  if (sim.rush) {
+    const again = rushRecord.run === runKey();
+    const score = rushScore(sim);
+    const before = progress.recordVehicleRun(sim.missionId, sim.vehicleId, { success, score, bigCoins: bigTaken(sim), time: sim.elapsed, repeat: again });
+    if (!again) rushRecord = { run: runKey(), before };
+    const prev = rushRecord.before;
+    rush = { score, bigCoins: bigTaken(sim), total: RUSH_TOTAL, time: success ? sim.mission.completedAt ?? sim.elapsed : null, vehicle: sim.vehicle?.name || sim.vehicleId, best: Math.max(prev.bestScore || 0, score), previousBest: prev.bestScore || 0, newBest: score > (prev.bestScore || 0) && score > 0, bestTime: progress.vehicleRecord(sim.missionId, sim.vehicleId)?.bestTime ?? null, clears: progress.vehicleRecord(sim.missionId, sim.vehicleId)?.clears || 0 };
+  }
   recordedRun = runKey();
-  result = { base, earned, doubled: false, previousBest };
+  result = { base, earned, doubled: false, previousBest, rush };
   ui.setWallet(progress.credits);
   ui.gameover(sim, resultInfo());
   refreshAds();

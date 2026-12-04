@@ -2,13 +2,14 @@
 // every map): a short label, the main value, an optional progress bar
 // (or the TARGET's durability), the time left with its own bar when the
 // mission has a clock, and a one-line note.
-//   DOWNTOWN  COIN RUSH   coins collected / required, time left
+//   DOWNTOWN  COIN RUSH   BIG COINS / 10, time left; then ESCAPE + gate
 //   PORT      CARGO RUN   cargo delivered / required, time left
 //   MINE      ESCAPE      time left to escape (big), lockdown / exit note
 //   TARGET    HUNT        the target's durability bar
 // Plain data: interface.js draws it, tests read it.
 import { CARGO, MINE_ESCAPE, timeLeft } from "../game/missions.js";
 import { formatTime } from "./format.js";
+import { RUSH, RUSH_TOTAL, bigTaken } from "../game/coinrush.js";
 
 const clock = (sim, def) => {
   if (!def.timeLimit) return null;
@@ -27,8 +28,13 @@ export function objectiveView(sim) {
       const c = sim.chaos;
       return { label: "CITY CHAOS", value: formatTime(sim.elapsed), bar: null, time: null, note: c?.carried > 0 ? `택배 ${c.carried}` : null };
     }
-    case "coinRush":
-      return count("코인", p, sim.coins.filter((c) => c.rush).length);
+    case "coinRush": {
+      // BIG COINS out of the ten needed; once the gate is open the escape
+      // is the goal (the coins still shown, up to all fifteen).
+      const n = bigTaken(sim);
+      if (sim.escape.phase === "locked") return count("BIG COIN", n, RUSH.need);
+      return { label: "ESCAPE", value: sim.escape.exit?.name || "탈출 게이트", bar: null, time, note: `BIG COIN ${n}/${RUSH_TOTAL}`, escape: true, urgent: !!time && time.left < 20 };
+    }
     case "cargoRun": {
       const c = sim.cargo;
       return count("화물 운송", c?.delivered || 0, CARGO.count, { note: c?.carried.length ? `적재 ${c.carried.length}/${CARGO.capacity}` : null });

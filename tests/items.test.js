@@ -242,9 +242,9 @@ test("HUD mission card: coins / cargo / escape time / target bar per map, with t
   const c = make("coinRush");
   c.start();
   let v = objectiveView(c);
-  assert.equal(v.label, "코인");
-  assert.match(v.value, /^0 \/ \d+$/);
-  assert.ok(v.time && v.time.total === 150 && v.time.text === "02:30");
+  assert.equal(v.label, "BIG COIN");
+  assert.equal(v.value, "0 / 10");
+  assert.ok(v.time && v.time.total === 180 && v.time.text === "03:00");
   const p = make("cargoRun", "port");
   p.start();
   v = objectiveView(p);

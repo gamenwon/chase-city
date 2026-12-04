@@ -1522,6 +1522,7 @@ export function updateCity(sim, dt) {
     if (!t.parked && t.state !== "wreck") hitProps(sim, city, t, 1.3, false);
   // TARGET HUNT: the fleeing car crashes through street furniture too.
   if (sim.target?.state === "fleeing") hitProps(sim, city, sim.target, 1.25, false, 0.7);
+  for (const t of sim.carriers || []) if (t.state === "fleeing") hitProps(sim, city, t, 1.25, false, 0.7);
   updateProps(sim, city, dt);
   updatePedestrians(sim, city, dt);
   updateTraffic(sim, city, dt);

@@ -103,7 +103,8 @@ export function planBarricade(player, navigation, solids, active, fleet, id) {
 }
 export function updateBarricades(sim) {
   let changed = false;
-  for (const time of BARRICADE_TIMES) {
+  // (A mission can set its own times: COIN RUSH, from the boss level.)
+  for (const time of sim.barricadeTimes ?? BARRICADE_TIMES) {
     if (sim.elapsed + 1e-7 >= time - 2 && !sim.barricadeWarnings.has(time)) {
       sim.barricadeWarnings.add(time);
       sim.barricadeWarning = { time, until: time };

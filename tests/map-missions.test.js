@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
 import { mapGenerator } from "../src/world/maps.js";
-import { MISSIONS, COIN_RUSH, CARGO } from "../src/game/missions.js";
+import { MISSIONS, CARGO } from "../src/game/missions.js";
 import { destroyerEnabled } from "../src/game/destroyer.js";
 import { angleDelta } from "../src/game/config.js";
 import { random } from "../scripts/autoplay.js";
@@ -22,50 +22,7 @@ const aim = (p, t) => {
   return { left: d > 0.03, right: d < -0.03 };
 };
 
-test("COIN RUSH (downtown): 32 gold coins in 8 groups spread over the city, the run's only coins; police and boss on; all collected = success, the clock = failure", () => {
-  const s = make("coinRush");
-  assert.equal(s.mapId, "downtown");
-  assert.ok(s.policeEnabled !== false && s.police.length > 0, "police");
-  assert.ok(destroyerEnabled(s), "the boss truck");
-  assert.equal(MISSIONS.coinRush.timeLimit, 150);
-  const rush = s.coins.filter((c) => c.rush);
-  assert.equal(rush.length, COIN_RUSH.groups * COIN_RUSH.perGroup);
-  assert.equal(s.coins.length, rush.length, "no other coins this run");
-  // Spread: groups far apart, all inside the city.
-  const groups = [];
-  for (let k = 0; k < rush.length; k += COIN_RUSH.perGroup) groups.push(rush[k]);
-  for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) assert.ok(Math.hypot(groups[i].x - groups[j].x, groups[i].z - groups[j].z) > 20, "groups apart");
-  // Reachable in time: a greedy route over the road graph, at 20 m/s.
-  let at = s.player, total = 0;
-  const left = [...groups];
-  while (left.length) {
-    left.sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z));
-    const g = left.shift();
-    const path = s.navigation.findPath({ x: at.x, z: at.z }, { x: g.x, z: g.z }, 1.4);
-    assert.ok(path.length > 0, "a road to every group");
-    let d = Math.hypot(path[0].x - at.x, path[0].z - at.z);
-    for (let k = 1; k < path.length; k++) d += Math.hypot(path[k].x - path[k - 1].x, path[k].z - path[k - 1].z);
-    total += d;
-    at = g;
-  }
-  assert.ok(total / 20 < MISSIONS.coinRush.timeLimit * 0.75, `route ${total.toFixed(0)} m`);
-  // Success when all are taken; the guide points at the nearest left.
-  const g = MISSIONS.coinRush.guide(s);
-  assert.ok(g && rush.some((c) => c.x === g.x && c.z === g.z));
-  for (const c of rush) c.taken = true;
-  s.update(1 / 60, {});
-  assert.equal(s.result, "success");
-  // Out of time: failure.
-  // (Out of time: the car parked, the police kept away for the test.)
-  const t = make("coinRush", 4);
-  for (let f = 0; f < 60 * 151 && !t.result; f++) {
-    t.police = [];
-    t.destroyer = null;
-    t.arrest = 0;
-    t.update(1 / 60, {});
-  }
-  assert.equal(t.result, "timeout");
-});
+// (COIN RUSH: its own file, coinrush.test.js.)
 
 test("CARGO RUN (port): six crates on ship 1's deck (north of the town), a drop zone on ship 2's (south); one crate at a time; the harbour takes the carried crate back to ship 1; all across = success", () => {
   const s = make("cargoRun");

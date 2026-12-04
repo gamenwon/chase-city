@@ -463,6 +463,7 @@ class ContactShadows {
     put(p, 2.4, 3.6);
     for (const c of sim.police) if (c.state === "active") put(c, 2.4, 3.6);
     if (sim.target && sim.target.state !== "wrecked") put(sim.target, 2.4, 3.6);
+    for (const t of sim.carriers || []) if (t.state !== "wrecked") put(t, 2.4, 3.6);
     for (const t of sim.city?.traffic || []) if (Math.abs(t.x - p.x) < 70 && Math.abs(t.z - p.z) < 70) put(t, 2.4, 3.8);
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;

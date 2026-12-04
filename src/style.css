@@ -839,6 +839,9 @@ body.busted #arrest-countdown {
 /* CITY CHAOS result (interface.js chaosResult). */
 #chaos-result { margin: 6px 0 14px; max-width: 560px; }
 #chaos-result[hidden] { display: none; }
+#rush-result { margin: 6px 0 14px; max-width: 560px; }
+#rush-result[hidden] { display: none; }
+#rush-result .cr-grid dd { overflow-wrap: anywhere; }
 .cr-score { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .cr-score small { font: 700 10px monospace; letter-spacing: 2px; color: #9fbeb9; width: 100%; }
 .cr-score strong { font: 900 italic 46px "Barlow Condensed", Impact, sans-serif; color: #ffce19; line-height: 1; }
@@ -863,6 +866,7 @@ body.busted #arrest-countdown {
 .overlay.chaos-res .instructions { display: none; }
 @media (min-width: 701px) {
   .overlay.chaos-res .cr-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .overlay.chaos-res #rush-result .cr-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .overlay.chaos-res .cr-grid div { padding: 4px 6px; }
 }
 .vp-card { position: relative; }
@@ -1670,3 +1674,7 @@ body.in-menu .hud-layer { visibility: hidden; }
 #options .confirm-actions { flex-direction: column; gap: 8px; }
 #options .confirm-actions > .primary,
 #options .confirm-actions > .secondary { flex: none; width: 100%; min-width: 0; min-height: 48px; margin: 0; }
+
+/* Result / start panel up: the durability bar and item slots step aside
+   (the taller COIN RUSH result reaches the bottom of a phone). */
+body:not(.playing) #dock { visibility: hidden; }

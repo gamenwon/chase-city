@@ -40,6 +40,7 @@ export class Interface {
         "next-mission",
         "open-select",
         "chaos-result",
+        "rush-result",
         "result-vehicle",
       ].map((id) => [id, document.getElementById(id)]),
     );
@@ -133,6 +134,7 @@ export class Interface {
     if (sim.escape.phase === "open" && sim.elapsed - sim.escape.openedAt < 4) note = "ESCAPE ROUTE OPEN!";
     else if (sim.barricadeWarning) note = `${Math.max(1, Math.ceil(sim.barricadeWarning.time - sim.elapsed))}초 후 전방 도로 통제 · 다른 도로로 우회하세요`;
     else if (sim.cargo?.note && sim.elapsed - sim.cargo.note.at < 2.5) note = sim.cargo.note.text;
+    else if (sim.rush?.note && sim.elapsed - sim.rush.note.at < 2.2) note = sim.rush.note.text;
     if (notice.textContent !== note) notice.textContent = note;
     const guidance = document.querySelector("#escape-guidance");
     guidance.hidden = !escapeView;
@@ -288,6 +290,7 @@ export class Interface {
     this.elements["next-mission"].hidden = true;
     this.elements["open-select"].hidden = true;
     this.elements["chaos-result"].hidden = true;
+    this.elements["rush-result"].hidden = true;
     this.elements["result-vehicle"].hidden = true;
     this.start.textContent = button;
     this.start.focus({ preventScroll: true });
@@ -334,10 +337,35 @@ export class Interface {
       const detail =
         def.type === "chase"
           ? `도주 ${formatTime(sim.elapsed)} · 최고 기록 ${formatTime(this.best)}`
-          : `${def.progressLabel} ${sim.mission.progress} / ${def.target}${def.unit}`;
+          : def.id === "coinRush"
+            ? `BIG COIN ${sim.mission.progress} / ${def.target}`
+            : `${def.progressLabel} ${sim.mission.progress} / ${def.target}${def.unit}`;
       this.show(eyebrow, title, `${why} ${detail}`, "RESTART →");
     }
     this.showResultDetails(sim, info);
+  }
+  // COIN RUSH result: success or why it failed, the score, BIG COINS of
+  // 15, the clear time, the car, that car's best (and a new record).
+  // RETRY (a new random run, same car), vehicle select, main screen.
+  rushResult(sim, info) {
+    const r = info.rush, e = this.elements;
+    const set = (id, v) => (document.getElementById(id).textContent = v);
+    this.overlay.classList.add("chaos-res");
+    e["rush-result"].hidden = false;
+    set("rr-score", r.score.toLocaleString("en-US"));
+    document.getElementById("rr-new").hidden = !r.newBest;
+    set("rr-prev", r.previousBest > 0 ? `이전 최고 ${r.previousBest.toLocaleString("en-US")}` : "첫 기록");
+    set("rr-big", `${r.bigCoins} / ${r.total}`);
+    set("rr-time", r.time != null ? formatTime(r.time) : "-");
+    set("rr-vehicle", r.vehicle);
+    set("rr-best", r.best.toLocaleString("en-US"));
+    set("rr-best-time", r.bestTime != null ? formatTime(r.bestTime) : "-");
+    set("rr-coins", `+${credits(info.earned ?? sim.credits)}`);
+    this.start.textContent = "RETRY →";
+    e["next-mission"].hidden = true;
+    e["open-select"].hidden = false;
+    e["result-vehicle"].hidden = false;
+    this.setAds(info.ads || {});
   }
   // CITY CHAOS result: BUSTED / WRECKED, the score (and personal best),
   // what the run did. RETRY, vehicle select, mission select.
@@ -372,6 +400,7 @@ export class Interface {
   }
   showResultDetails(sim, info = {}) {
     if (sim.mission.definition.type === "chaos") return this.chaosResult(sim, info);
+    if (info.rush) return this.rushResult(sim, info);
     const e = this.elements;
     e["result-details"].hidden = false;
     e["result-time"].textContent = formatTime(sim.elapsed);

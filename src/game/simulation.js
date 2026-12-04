@@ -160,6 +160,10 @@ export class Simulation {
     this.pickups = [];
     this.checkpoints = []; // driving practice (training)
     this.target = null; // TARGET HUNT: the fleeing car (target.js)
+    this.carriers = []; // COIN RUSH: the three coin carriers (coinrush.js)
+    this.rush = null;
+    this.pressure = null; // (a mission's own police pressure: fleet, boss)
+    this.barricadeTimes = null; // (a mission's own barricade times)
     resetDestroyer(this); // the hostile ram truck (destroyer.js)
     this.chaos = null; // CITY CHAOS state (chaos.js), set by its setup
     this.chaosMode = !!missionRules.chaos;
@@ -1103,7 +1107,9 @@ export class Simulation {
       ? Math.min(CONFIG.maxPolice, chaosFleet(this))
       : fleet
         ? Math.min(CONFIG.maxPolice, fleet.max, fleet.start + Math.floor((this.elapsed + 1e-7) / fleet.every))
-        : Math.min(CONFIG.maxPolice, 4 + Math.floor((this.elapsed + 1e-7) / 10));
+        : this.pressure
+          ? Math.min(CONFIG.maxPolice, this.pressure.fleet)
+          : Math.min(CONFIG.maxPolice, 4 + Math.floor((this.elapsed + 1e-7) / 10));
     while (
       this.reinforcementsEnabled &&
       this.policeEnabled &&
@@ -1271,6 +1277,12 @@ export class Simulation {
       updateTarget(this, dt);
       if (this.target?.state === "fleeing") updateJump(this, this.target, dt, 1.1);
       resolveTargetContact(this);
+    }
+    // COIN RUSH: the coin carriers, each on its own.
+    for (const t of this.carriers) {
+      updateTarget(this, dt, t);
+      if (t.state === "fleeing") updateJump(this, t, dt, 1.1);
+      resolveTargetContact(this, t);
     }
     // DESTROYER: hunts, charges, rams; fights the player's car (destroyer.js).
     updateDestroyer(this, dt);

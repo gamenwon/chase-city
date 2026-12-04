@@ -217,7 +217,7 @@ export class Weather {
     g.globalCompositeOperation = "lighter";
     g.lineCap = "butt";
     const w = Math.max(1.2, 0.34 * k);
-    const cars = [sim.player, ...sim.police.filter((c) => c.state === "active"), ...(sim.target?.state === "fleeing" ? [sim.target] : [])];
+    const cars = [sim.player, ...sim.police.filter((c) => c.state === "active"), ...(sim.target?.state === "fleeing" ? [sim.target] : []), ...(sim.carriers || []).filter((t) => t.state === "fleeing")];
     for (const t of sim.city?.traffic || []) if (!t.parked && t.state !== "wreck" && Math.abs(t.x - center.x) < 70 && Math.abs(t.z - center.z) < 70) cars.push(t);
     let drew = false;
     for (const c of cars) {

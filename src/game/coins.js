@@ -244,6 +244,38 @@ export function spillCoins(sim, x, z, n = SPILL.count) {
   return made;
 }
 
+// COIN RUSH: a coin carrier lets go of one BIG COIN (the mission's
+// objective). Thrown onto the road ahead of it (drivable, clear of
+// solids), or round it, or at the player's car if there is no such spot:
+// it can always be reached. Never capped or cleared away;
+// only the player picking it up takes it.
+export const BIG = Object.freeze({ value: 10, size: 3.2 });
+export function dropBigCoin(sim, t, carrier) {
+  if (!sim.coins) return null;
+  const ok = (x, z) =>
+    !(sim.nearSolids && sim.nearSolids(x, z, 1.2).length) &&
+    (!sim.navigation?.allowed || sim.navigation.allowed({ x, z }));
+  // Thrown ahead along the van's road: the player chasing it drives
+  // straight over it (behind the van would be behind the player's car, a
+  // turn and a lap away). The last one (the van stops, a wreck) to one side
+  // so the wreck never covers it. Then round it; never under the van.
+  const fx = -Math.sin(t.angle), fz = -Math.cos(t.angle), rx = Math.cos(t.angle), rz = -Math.sin(t.angle);
+  const tries = [];
+  const sides = t.carrier?.stock === 0 ? [2.6, -2.6] : [0, 1.6, -1.6];
+  for (const k of [6, 8, 10, 4.5]) for (const l of sides) tries.push([t.x + fx * k + rx * l, t.z + fz * k + rz * l]);
+  const base = Math.random() * Math.PI * 2;
+  for (let k = 0; k < 8; k++) {
+    const a = base + k * 0.79, r = SPILL.r0 + 1 + Math.random() * (SPILL.r1 - SPILL.r0);
+    tries.push([t.x + Math.cos(a) * r, t.z + Math.sin(a) * r]);
+  }
+  // (Nowhere at all: at the player's car, which has just hit it.)
+  let [x, z] = tries.find(([x, z]) => ok(x, z)) || [sim.player.x, sim.player.z];
+  const coin = { id: sim.coins.length, x, z, y: groundHeight(sim.layout?.mounds || [], x, z) + 1.9, kind: "big", big: true, rush: true, carrier, value: BIG.value, size: BIG.size, taken: false, born: sim.elapsed, fromX: t.x, fromZ: t.z };
+  sim.coins.push(coin);
+  sim.coinStats.spilled = (sim.coinStats.spilled || 0) + 1;
+  return coin;
+}
+
 // Every step: the player drives through coins (never police or traffic).
 export function updateCoins(sim) {
   const p = sim.player;
@@ -264,7 +296,8 @@ export function updateCoins(sim) {
     sim.coinStats.picked++;
     sim.coinStats.pickedValue += c.value;
     sim.coinStats.byKind[c.kind] = (sim.coinStats.byKind[c.kind] || 0) + c.value;
-    sim.coinFx.push({ x: c.x, y: c.y, z: c.z, value: c.value, time: sim.elapsed, kind: "pick", id: c.id, size: c.size || 1 });
+    sim.coinFx.push({ x: c.x, y: c.y, z: c.z, value: c.value, time: sim.elapsed, kind: "pick", id: c.id, size: c.size || 1, big: !!c.big });
+    if (c.big) sim.events.push({ id: ++sim.eventId, type: "bigCoin", x: c.x, z: c.z, time: sim.elapsed });
     // (A big coin: a call-out on screen too.)
     if (c.size && sim.chaos?.feed) {
       sim.chaos.feed.push({ text: `+${c.value} 코인!`, kind: "big", time: sim.elapsed });

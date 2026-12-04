@@ -31,6 +31,7 @@ import { LocationsRuntime } from "../preview/locations/runtime.js";
 import { jumpPitch } from "../game/jumps.js";
 import { setLocations } from "../preview/locations/layout-consts.js";
 import { TargetRenderer } from "./target.js";
+import { CarrierRenderer } from "./carriers.js";
 import { PickupRenderer } from "./pickups.js";
 import { CheckpointRenderer } from "./checkpoints.js";
 import { PortRenderer } from "./port.js";
@@ -149,6 +150,9 @@ export class CityRenderer {
     this.port.setLayout(layout);
     this.targetView = new TargetRenderer(this.scene);
     if (this.gfx.on) this.targetView.setGfx(this.gfx);
+    // COIN RUSH: the three coin carriers.
+    this.carrierView = new CarrierRenderer(this.scene);
+    if (this.gfx.on) this.carrierView.setGfx(this.gfx);
     this.destroyerView = new DestroyerRenderer(this.scene);
     this.hitFx = new HitFx(this.scene, this.cameraRig);
     if (this.gfx.on) this.destroyerView.setGfx(this.gfx);
@@ -326,6 +330,7 @@ export class CityRenderer {
     // Every other car too: traffic, the coin carrier.
     this.cityLife?.setGfx(on ? this.gfx : null);
     this.targetView?.setGfx(on ? this.gfx : null);
+    this.carrierView?.setGfx(on ? this.gfx : null);
     this.destroyerView?.setGfx(on ? this.gfx : null);
     // Police cars too: drop them all, the render loop builds new ones.
     if (this.police) {
@@ -547,6 +552,7 @@ export class CityRenderer {
     this.effects.setViewers(this.camera.position, [
       p,
       ...(sim.target && sim.target.state !== "wrecked" ? [sim.target] : []),
+      ...(sim.carriers || []).filter((t) => t.state !== "wrecked"),
       ...sim.police.filter(
         (c) => c.state === "active" && Math.abs(c.x - p.x) < 45 && Math.abs(c.z - p.z) < 45,
       ),
@@ -568,6 +574,7 @@ export class CityRenderer {
     this.port.update(sim, dt);
     this.chaos.update(sim, this.camera);
     this.targetView.update(sim, this.camera, (k) => this.cameraRig.kick(k));
+    this.carrierView.update(sim, (k) => this.cameraRig.kick(k));
     this.destroyerView.update(sim, this.camera);
     this.hitFx.update(sim, dt, { player: this.player, destroyer: this.destroyerView.car, target: this.targetView.car });
     this.water.update(sim.city, sim.elapsed, this.camera);
@@ -751,6 +758,7 @@ export class CityRenderer {
     this.port.reset();
     this.chaos.reset();
     this.targetView.reset();
+    this.carrierView.reset();
     this.destroyerView.reset();
     this.hitFx.reset();
     this.water.reset();

@@ -746,6 +746,8 @@ export class SoundSystem {
         this.voice("tone", 0.55, f.kind === "pick" ? 1319 : 1175, 0);
         this.voice("tone", 0.5, f.kind === "pick" ? 1760 : 1568, 0.055);
         if (f.kind !== "pick") this.voice("tone", 0.5, 2093, 0.11);
+        // (COIN RUSH BIG COIN: a rising fanfare on top.)
+        if (f.big) [2093, 2637, 3136].forEach((hz, i) => this.voice("tone", 0.5, hz, 0.11 + i * 0.07));
       }
       // CITY CHAOS cues: a combo tick (higher with the count), target
       // down, a delivery, the wanted level going up. Rapid ones merge.

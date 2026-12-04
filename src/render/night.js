@@ -215,6 +215,7 @@ export class NightLights {
     const cars = [[sim.player, sim.vehicleId || "starter"]];
     for (const c of sim.police) if (c.state === "active") cars.push([c, "police:" + (c.heavy || "patrol")]);
     if (sim.target?.state === "fleeing") cars.push([sim.target, "target"]);
+    for (const t of sim.carriers || []) if (t.state === "fleeing") cars.push([t, "target"]);
     for (const t of sim.city?.traffic || []) if (t.state !== "wreck" && !t.parked) cars.push([t, "civ:" + (t.vtype || "city")]);
     let nb = 0, nd = 0;
     const e = (this.euler ||= new THREE.Euler(0, 0, 0, "YXZ")), car4 = (this.car4 ||= new THREE.Matrix4()), p3 = (this.p3 ||= new THREE.Vector3());

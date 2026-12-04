@@ -16,7 +16,7 @@ import { CONFIG, clamp, angleDelta } from "./config.js";
 import { policeContact } from "./police.js";
 import { addWreck } from "./wrecks.js";
 import { makePath, pointAt, project } from "./citygraph.js";
-import { spillCoins, SPILL } from "./coins.js";
+import { spillCoins, SPILL, dropBigCoin } from "./coins.js";
 import { avoidPoint, watchStuck, recovering, recoveredNow } from "./npcnav.js";
 import { pushHitFx } from "./durability.js";
 
@@ -41,6 +41,8 @@ export const TARGET = Object.freeze({
   rearm: 6, // m apart (or rearmTime s) before the next hit can count
   rearmTime: 2.5,
   wreckCoins: 2, // big coins thrown out when it is finally wrecked (plus the CITY CHAOS reward)
+  carrierFree: 0.6, // s out of contact before a COIN RUSH carrier re-arms by time
+  carrierFlee: 70, // m: a COIN RUSH carrier runs from the player only this close
   memory: 10, // junctions remembered to avoid loops
   winDelay: 1.6, // s from the takedown to the result screen
 });
@@ -146,7 +148,8 @@ export function createTarget(sim, opts = {}) {
         // Leaving away from the player (it has a head start).
         const away = Math.hypot(nb.x - p.x, nb.z - p.z) > Math.hypot(x - p.x, z - p.z);
         if (!away) continue;
-        segs.push({ from: NET ? NET.nodes.get(id) : { x, z }, to: nb, score: ahead + sim.random() * 0.6 });
+        // (opts.anywhere: any direction, at random: COIN RUSH's carriers.)
+        segs.push({ from: NET ? NET.nodes.get(id) : { x, z }, to: nb, score: opts.anywhere ? sim.random() : ahead + sim.random() * 0.6 });
       }
   segs.sort((a, b) => b.score - a.score);
   let pick = segs[0];
@@ -224,7 +227,11 @@ function chooseNext(sim, t, cur, prev) {
   for (const n of options) {
     const dx = n.x - cur.x, dz = n.z - cur.z;
     // Away from the player (the far end's distance), never straight at him.
-    let s = Math.hypot(n.x - p.x, n.z - p.z) * 0.9;
+    // (A COIN RUSH carrier only runs from a player who is after it, within
+    // TARGET.carrierFlee m; further off it roams the city, so the three
+    // vans stay spread out instead of all piling up at the far edge.)
+    const flee = t.carrier && dp > TARGET.carrierFlee ? 0 : 0.9;
+    let s = Math.hypot(n.x - p.x, n.z - p.z) * flee;
     s -= Math.max(0, (dx * toPlayer.x + dz * toPlayer.z) / ((Math.hypot(dx, dz) || 1) * dp)) * 28;
     // Recently visited junctions are avoided (no loops).
     const seen = t.visited.filter((k) => k === key(n)).length;
@@ -243,8 +250,9 @@ function chooseNext(sim, t, cur, prev) {
   return scored[0].n;
 }
 
-export function updateTarget(sim, dt) {
-  const t = sim.target;
+// (t: the car to drive; sim.target by default, or one of COIN RUSH's
+// three coin carriers, sim.carriers.)
+export function updateTarget(sim, dt, t = sim.target) {
   if (!t || t.state === "wrecked") return;
   useNet(sim);
   if (t.state === "waiting") {
@@ -298,7 +306,12 @@ export function updateTarget(sim, dt) {
     aim = lanePoint(t.from, t.to, clamp(progress(t.from, t.to, t.x, t.z) + 9, 0, L));
   }
   // Re-armed for the next hit once the player has dropped back.
-  if (!t.armed && (Math.hypot(sim.player.x - t.x, sim.player.z - t.z) > TARGET.rearm || sim.elapsed - t.lastHitAt > TARGET.rearmTime)) t.armed = true;
+  // (A COIN RUSH carrier: only after the cars have really come apart; the
+  // time rule needs them out of contact too, so holding the bumper against
+  // it never pays twice.)
+  const apart = Math.hypot(sim.player.x - t.x, sim.player.z - t.z) > TARGET.rearm;
+  const free = !t.carrier || sim.elapsed - (t.lastContactAt ?? -9) > TARGET.carrierFree;
+  if (!t.armed && (apart || (free && sim.elapsed - t.lastHitAt > TARGET.rearmTime))) t.armed = true;
   // Something solid right ahead (a wreck in the street, a collapsed span,
   // a corner): steer for the nearest clear heading and ease off; never
   // floor it into an obstacle, even escaping.
@@ -319,13 +332,17 @@ export function updateTarget(sim, dt) {
   } else {
     const turn = angleDelta(want, t.angle);
     t.angle += clamp(turn, -TARGET.turnRate * dt, TARGET.turnRate * dt);
-    let target = TARGET.cruise;
+    // (t.cruise: a mission's own top speed for it, the same for every van
+    // of that mission: COIN RUSH's carriers.)
+    const cruise = t.cruise ?? TARGET.cruise;
+    let target = cruise;
     if (turning && d < 16) target = TARGET.corner;
     if (Math.abs(turn) > 0.5) target = Math.min(target, TARGET.corner);
     if (t.surge > 0) {
       t.surge -= dt;
       // CITY CHAOS: the coin carrier breaks away at 150% for a moment.
-      target = sim.chaos ? Math.max(target, TARGET.cruise * TARGET.escapeBoost) : target + TARGET.surge;
+      // (A COIN RUSH carrier too, after each coin it lets go.)
+      target = sim.chaos || t.carrier ? Math.max(target, cruise * (t.escapeBoost ?? TARGET.escapeBoost)) : target + TARGET.surge;
       if (Math.abs(turn) > 0.5) target = Math.min(target, TARGET.corner * 1.2);
     }
     if (avoid) target = Math.min(target, TARGET.corner);
@@ -395,12 +412,12 @@ export function replanTarget(sim, t) {
 }
 
 // The player rams the target: box contact, damage by closing speed.
-export function resolveTargetContact(sim) {
-  const t = sim.target,
-    p = sim.player;
+export function resolveTargetContact(sim, t = sim.target) {
+  const p = sim.player;
   if (!t || t.state !== "fleeing" || (t.level || 0) !== (p.level || 0)) return 0;
   const contact = policeContact(p, t);
   if (!contact) return 0;
+  t.lastContactAt = sim.elapsed;
   const { x: nx, z: nz, depth } = contact;
   // Separate (the target is a little lighter than the player's car).
   p.x -= nx * depth * 0.45;
@@ -417,7 +434,8 @@ export function resolveTargetContact(sim) {
   if (closing < TARGET.minHit || sim.elapsed - t.lastHitAt < TARGET.hitCooldown) return 0;
   // CITY CHAOS: a hit counts only with real impact and after the cars
   // have come apart since the last one (no coin stream from contact).
-  if (sim.chaos && (closing < TARGET.validHit || !t.armed)) return 0;
+  // (The same for a COIN RUSH carrier.)
+  if ((sim.chaos || t.carrier) && (closing < TARGET.validHit || !t.armed)) return 0;
   t.lastHitAt = sim.elapsed;
   t.armed = false;
   // Proportional to impact severity: a rear-end bump ~5-12, a hard ram
@@ -430,6 +448,9 @@ export function resolveTargetContact(sim) {
   // one big coin and it breaks away at speed; after about five
   // reference-strength hits (fewer from a heavy, hard-hitting car) it is
   // wrecked, with a final coin reward.
+  // COIN RUSH carrier: its own rule (carrierHit): one BIG COIN a hit, the
+  // fifth one blows it up; the car and how hard it hit do not matter.
+  if (t.carrier) return carrierHit(sim, t, closing);
   const carrier = !!sim.chaos;
   const st = sim.vehicle?.stats || {};
   const damage = carrier ? 0 : clamp((closing - 2) * 3.2, 2, 34) * Math.sqrt(st.impact || 1);
@@ -453,19 +474,50 @@ export function resolveTargetContact(sim) {
   sim.recordImpact?.(p, closing, "player-target");
   sim.events.push({ id: ++sim.eventId, type: "targetHit", x: (p.x + t.x) / 2, z: (p.z + t.z) / 2, strength: closing, damage, time: sim.elapsed });
   if (sim.events.length > 64) sim.events.shift();
-  if (t.health <= 0) takedown(sim);
+  if (t.health <= 0) takedown(sim, t);
   return closing;
 }
 
-function takedown(sim) {
-  const t = sim.target;
+// COIN RUSH: a valid player hit on a coin carrier. It lets go of exactly
+// one BIG COIN and breaks away at speed; from the third hit it shows
+// damage (light smoke, then heavy); the fifth (its last coin) blows it up.
+// Its driving is the same until then.
+function carrierHit(sim, t, closing) {
+  const c = t.carrier, p = sim.player;
+  if (c.stock <= 0 || t.state !== "fleeing") return 0;
+  t.lastHitAt = sim.elapsed;
+  t.armed = false;
+  c.stock--;
+  c.hits++;
+  c.damage = c.hits >= 4 ? 2 : c.hits >= 3 ? 1 : 0;
+  dropBigCoin(sim, t, c.id);
+  t.hits++;
+  t.escapes++;
+  t.biggestHit = Math.max(t.biggestHit, closing);
+  t.next = null; // pick the next junction afresh, away from the player
+  t.speed *= clamp(1 - closing * 0.03, 0.5, 0.9);
+  t.surge = TARGET.surgeTime;
+  pushHitFx(sim, { kind: "coin", x: (p.x + t.x) / 2, z: (p.z + t.z) / 2 });
+  sim.recordImpact?.(p, closing, "player-target");
+  sim.events.push({ id: ++sim.eventId, type: "targetHit", carrier: c.id, x: (p.x + t.x) / 2, z: (p.z + t.z) / 2, strength: closing, damage: 0, stock: c.stock, time: sim.elapsed });
+  if (sim.events.length > 64) sim.events.shift();
+  if (c.stock === 0) {
+    t.health = 0;
+    takedown(sim, t);
+  }
+  return closing;
+}
+
+function takedown(sim, t = sim.target) {
+  if (t.state === "wrecked") return;
   t.state = "wrecked";
   t.wreckedAt = sim.elapsed;
   t.speed = 0;
   sim.events.push({
     id: ++sim.eventId,
     type: "explosion",
-    cause: "target",
+    cause: t.carrier ? "carrier" : "target",
+    carrier: t.carrier?.id,
     x: t.x,
     z: t.z,
     angle: t.angle,

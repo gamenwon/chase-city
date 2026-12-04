@@ -23,6 +23,7 @@
 import { crossedExit } from "./escape.js";
 import { createTarget, TARGET } from "./target.js";
 import { createChaos, updateChaos } from "./chaos.js";
+import { RUSH, RUSH_TOTAL, setupCoinRush, updateCoinRush, rushGuide, bigTaken } from "./coinrush.js";
 import { TRAINING_PLACEMENTS as TP } from "../world/training.js";
 
 const SURVIVAL_SECONDS = 60;
@@ -107,46 +108,42 @@ export const MISSIONS = Object.freeze({
   // ---- Map missions (main stage, one per map, with the police and the
   // DESTROYER boss as in a chase): listed under each map's CITY CHAOS.
 
-  // DOWNTOWN: COIN RUSH. A set of gold coins in groups across the whole
-  // city (the run's only coins): collect every one before the clock runs
-  // out. The arrow points to the nearest one left.
+  // DOWNTOWN: COIN RUSH (coinrush.js). Three coin carriers (gold, blue,
+  // green), five BIG COINS each: ram one to knock a coin out (the fifth
+  // hit blows it up). Ten BIG COINS open the escape gate; through it before
+  // the clock runs out. The map's ordinary coins are only score.
   coinRush: Object.freeze({
     id: "coinRush",
     type: "collect",
     mapMission: true,
     title: "코인 러시",
-    objective: "제한 시간 안에 도시 곳곳의 골드 코인을 모두 모으세요. 경찰과 보스 트럭이 쫓아옵니다.",
+    objective: "코인 차량 3대를 들이받아 BIG COIN을 빼앗으세요. 10개를 모으면 탈출 게이트가 열립니다. 게이트를 통과하면 성공!",
     mapId: "downtown",
     durationClass: "challenge",
-    timeLimit: 150,
-    target: COIN_RUSH.groups * COIN_RUSH.perGroup,
+    timeLimit: RUSH.timeLimit,
+    target: RUSH.need,
     reward: Object.freeze({ type: "credits", amount: 700 }),
     rules: Object.freeze({ police: true, boss: true }),
     failOn: Object.freeze(["arrested", "destroyed", "timeout"]),
     continueOn: Object.freeze(["arrested", "destroyed", "timeout"]),
-    progressLabel: "코인",
+    progressLabel: "BIG COIN",
     unit: "개",
-    progress: (sim) => (sim.coins || []).filter((c) => c.rush && c.taken).length,
+    progress: (sim) => bigTaken(sim),
     setup(sim) {
-      sim.coins = coinRushCoins(sim);
+      setupCoinRush(sim);
     },
     update(sim) {
-      const rush = sim.coins.filter((c) => c.rush);
-      if (rush.length && rush.every((c) => c.taken)) {
-        sim.mission.progress = rush.length;
+      updateCoinRush(sim);
+      if (sim.escape.phase === "open" && crossedExit(sim.previousPlayer, sim.player, sim.escape.exit)) {
+        sim.escape.phase = "escaped";
         completeMission(sim);
       }
     },
-    guide: (sim) => {
-      const p = sim.player;
-      let best = null, bd = Infinity;
-      for (const c of sim.coins) if (c.rush && !c.taken) {
-        const d = Math.hypot(c.x - p.x, c.z - p.z);
-        if (d < bd) (bd = d), (best = c);
-      }
-      return best ? { x: best.x, z: best.z, name: "코인" } : null;
-    },
-    hud: (sim) => `코인 ${sim.mission.progress} / ${sim.coins.filter((c) => c.rush).length} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
+    guide: (sim) => rushGuide(sim),
+    hud: (sim) =>
+      sim.escape.phase === "locked"
+        ? `BIG COIN ${bigTaken(sim)} / ${RUSH.need} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`
+        : `탈출 · ${sim.escape.exit.name} (BIG COIN ${bigTaken(sim)}/${RUSH_TOTAL})`,
   }),
 
   // DESERT MINE: MINE ESCAPE. From the pit floor up to the rim and out
@@ -563,6 +560,7 @@ export function createMission(id = "survival60") {
 export function completeMission(sim) {
   const m = sim.mission;
   m.status = "completed";
+  m.completedAt ??= sim.elapsed;
   if (!m.rewardGranted) {
     sim.credits += m.definition.reward.amount;
     m.rewardGranted = true;
