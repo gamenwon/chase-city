@@ -17,6 +17,7 @@ import { GeneratedWorld } from "./world.js";
 import { MaterialPass, paintToon } from "./pbr.js";
 import { DestroyerRenderer } from "./destroyer.js";
 import { HitFx } from "./hitfx.js";
+import { FloatingScores } from "./floating-score.js";
 import { CITY_HALF } from "../world/citygen.js";
 import { Weather } from "./weather.js";
 import { OverpassRenderer } from "./overpass.js";
@@ -155,6 +156,8 @@ export class CityRenderer {
     if (this.gfx.on) this.carrierView.setGfx(this.gfx);
     this.destroyerView = new DestroyerRenderer(this.scene);
     this.hitFx = new HitFx(this.scene, this.cameraRig);
+    // "+N" over what was destroyed (shared by every map and mission).
+    this.floatingScores = new FloatingScores(this.scene, this.renderer);
     if (this.gfx.on) this.destroyerView.setGfx(this.gfx);
     this.water = new WaterJets(this.scene);
     // V2.1 elevated road(s) of a generated city.
@@ -577,6 +580,7 @@ export class CityRenderer {
     this.carrierView.update(sim, (k) => this.cameraRig.kick(k));
     this.destroyerView.update(sim, this.camera);
     this.hitFx.update(sim, dt, { player: this.player, destroyer: this.destroyerView.car, target: this.targetView.car });
+    this.floatingScores.update(sim, this.camera, this.safeRect);
     this.water.update(sim.city, sim.elapsed, this.camera);
     this.overpass.update(sim, dt);
     // Police helicopter (after the camera has moved this frame).
@@ -761,6 +765,7 @@ export class CityRenderer {
     this.carrierView.reset();
     this.destroyerView.reset();
     this.hitFx.reset();
+    this.floatingScores.reset();
     this.water.reset();
     this.cameraRig.reset();
     this.trails.reset();

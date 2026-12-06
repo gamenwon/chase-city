@@ -532,7 +532,7 @@ export function wreckDestroyer(sim, d) {
   if (!d.rewarded && byPlayer) {
     d.rewarded = true;
     const R = DESTROYER.reward;
-    chaosReward(sim, { text: `DESTROYER DOWN! +${R.coins}`, kind: "destroyer", coins: R.coins, score: R.score, heat: R.heat, x: d.x, z: d.z });
+    chaosReward(sim, { text: `DESTROYER DOWN! +${R.coins}`, kind: "destroyer", coins: R.coins, score: R.score, heat: R.heat, x: d.x, z: d.z, y: (d.y || 0) + 4.2 });
     // And a shower of coins on the street to drive through.
     spillCoins(sim, d.x, d.z, DESTROYER.bossCoins);
   }

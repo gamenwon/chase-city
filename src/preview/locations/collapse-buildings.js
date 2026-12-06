@@ -22,6 +22,7 @@ import * as THREE from "three";
 import { hurt } from "../../game/durability.js";
 import { hurtDestroyerEnv } from "../../game/destroyer.js";
 import { chaosDestroyed } from "../../game/chaos.js";
+import { groundAnchor } from "../../game/scorefx.js";
 
 export const COLLAPSE = Object.freeze({ crack: 8, base: 14, perMetre: 0.3, gap: 0.6 });
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -117,7 +118,7 @@ export class BuildingCollapse {
     this.stats.collapsed++;
     sim.stats.buildingsCollapsed = (sim.stats.buildingsCollapsed || 0) + 1;
     const byPlayer = car === sim.player;
-    if (sim.chaos) chaosDestroyed(sim, "building", `building:${i}`, b.x, b.z, 0, byPlayer);
+    if (sim.chaos) chaosDestroyed(sim, "building", `building:${i}`, b.x, b.z, 0, byPlayer, groundAnchor(sim, b.x, b.z, (b.h || 8) + 2));
     // The building leaves the batch; its own copy comes down.
     e.gone = true;
     this.world.batch.setVisibleAt(e.batchId, false);

@@ -85,7 +85,7 @@ export class Simulation {
     this.onCityEvent = (e) => {
       const added = recordCityEvent(this.tally, e);
       // CITY CHAOS: what the player knocked down counts for the combo.
-      if (added && this.chaos) chaosDestroyed(this, e.type === "traffic" ? "traffic" : "prop", `tally:${e.type}:${e.targetId}`, e.x ?? this.player.x, e.z ?? this.player.z, 0, true);
+      if (added && this.chaos) chaosDestroyed(this, e.type === "traffic" ? "traffic" : "prop", `tally:${e.type}:${e.targetId}`, e.x ?? this.player.x, e.z ?? this.player.z, 0, true, Number.isFinite(e.y) ? e.y + 1.6 : null);
       return added;
     };
     this.reset();
@@ -566,8 +566,8 @@ export class Simulation {
     const depth = c.blastDepth || 0;
     this.stats.explosions++;
     // (CITY CHAOS: a car the player rammed or crushed is the player's.)
-    if (this.chaos) chaosDestroyed(this, "police", `police:${c.id}:${c.generation ?? 0}`, c.x, c.z, depth, ["rammed", "crushed"].includes(c.lastDamageCause));
-    awardCoins(this, `police:${c.id}:${c.generation ?? 0}`, "police", c.x, c.z, depth);
+    if (this.chaos) chaosDestroyed(this, "police", `police:${c.id}:${c.generation ?? 0}`, c.x, c.z, depth, ["rammed", "crushed"].includes(c.lastDamageCause), (c.y || 0) + 2.4);
+    awardCoins(this, `police:${c.id}:${c.generation ?? 0}`, "police", c.x, c.z, depth, (c.y || 0) + 2.4);
     if (c.lastDamageCause === "blast") this.stats.chainExplosions++;
     const crashSpeed = Math.hypot(c.vx, c.vz);
     addWreck(this, c, 0);

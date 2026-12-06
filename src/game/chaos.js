@@ -18,6 +18,7 @@
 //
 // Nothing here resets the city: destroyed things stay destroyed.
 // Every number is in CHAOS (evaluation build: balance later).
+import { scorePopup } from "./scorefx.js";
 import { createTarget } from "./target.js";
 import { spawnView, inspectSpawn } from "./spawning.js";
 
@@ -142,21 +143,24 @@ function callout(c, sim, text, kind) {
 
 // DESTROYER (destroyer.js): a feed line, and on its wreck coins, score and
 // heat (works outside CITY CHAOS too: then only the coins).
-export function chaosReward(sim, { text, kind = "destroyer", coins = 0, score = 0, heat = 0, x = sim.player.x, z = sim.player.z }) {
+export function chaosReward(sim, { text, kind = "destroyer", coins = 0, score = 0, heat = 0, x = sim.player.x, z = sim.player.z, y = null }) {
   const c = sim.chaos;
   if (c) {
     if (text) callout(c, sim, text, kind);
     c.score += Math.round(score);
+    scorePopup(sim, Math.round(score), x, y, z, kind);
     c.heat += heat;
     if (coins) (c.counts.destroyers = (c.counts.destroyers || 0) + 1);
   }
-  if (coins) payCoins(sim, coins, x, z, kind);
+  if (coins) payCoins(sim, coins, x, z, kind, y);
 }
 
 // Coins for an activity (not destruction: not under the destruction cap).
-function payCoins(sim, amount, x, z, reason) {
+function payCoins(sim, amount, x, z, reason, y = null) {
   if (!amount || sim.result) return;
   sim.runCoins += amount;
+  // (Floating score: the coins, when the HUD counts coins.)
+  if (!sim.chaos) scorePopup(sim, amount, x, y, z, reason);
   sim.coinStats.rewards++;
   sim.coinFx.push({ x, y: 2, z, value: amount, time: sim.elapsed, kind: "reward", reason });
   if (sim.coinFx.length > 40) sim.coinFx.shift();
@@ -169,7 +173,7 @@ function addScore(c, base) {
 // Something was destroyed (coins.js awardCoins, storefronts, the tally):
 // kind as in CHAOS.score, key unique per object, `byPlayer` when the cause
 // is known to be the player's own.
-export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = false) {
+export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = false, y = null) {
   const c = sim.chaos;
   if (!c || sim.result || !sim.started) return false;
   c.seen ||= new Set();
@@ -198,8 +202,9 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
   k.multiplier = Math.min(CHAOS.combo.maxMultiplier, 1 + CHAOS.combo.step * (k.count - 1));
   k.best = Math.max(k.best, k.count);
   k.label = k.count >= 20 ? "CITY CHAOS" : k.count >= 10 ? "MASSIVE DESTRUCTION" : k.chain ? "CHAIN REACTION" : "COMBO";
-  const S = CHAOS.score;
+  const S = CHAOS.score, before = c.score;
   addScore(c, ((S[kind] ?? S.prop) + (chainDepth > 0 ? S.chainLink : 0)) * k.multiplier);
+  scorePopup(sim, c.score - before, x, y, z, kind);
   return true;
 }
 
@@ -258,6 +263,7 @@ export function updateChaos(sim, dt) {
     c.counts.targets++;
     c.heat += CHAOS.heat.target;
     addScore(c, CHAOS.score.target);
+    scorePopup(sim, CHAOS.score.target, t.x, (t.y || 0) + 2.4, t.z, "target");
     payCoins(sim, CHAOS.coins.target, t.x, t.z, "target");
     callout(c, sim, "TARGET DOWN!", "target");
     c.targetDueAt = now + CHAOS.target.respawn;

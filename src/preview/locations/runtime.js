@@ -38,6 +38,7 @@ import { Storefronts } from "./storefronts.js";
 import { AdSystem } from "./ads.js";
 import { hitPillar } from "../../game/overpass.js";
 import { awardCoins } from "../../game/coins.js";
+import { groundAnchor } from "../../game/scorefx.js";
 import { PropBatch, PropInstances } from "./batch.js";
 
 const TOP = 0.4;
@@ -510,7 +511,7 @@ export class LocationsRuntime {
   explodeIsland(sim, isl) {
     if (isl.state !== "intact") return;
     isl.state = "wrecked";
-    awardCoins(sim, `island:${isl.x},${isl.z}`, "gas", isl.x, isl.z, 0);
+    awardCoins(sim, `island:${isl.x},${isl.z}`, "gas", isl.x, isl.z, 0, groundAnchor(sim, isl.x, isl.z, 5.5));
     isl.intact.visible = false;
     isl.wrecked.visible = true;
     this.stats.islands++;

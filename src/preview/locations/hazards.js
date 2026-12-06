@@ -600,7 +600,7 @@ export class DeckHazards {
     this.unbatch(h);
     const s = h.spec;
     this.stats.smashed = (this.stats.smashed || 0) + 1;
-    awardCoins(sim, `hazard:${s.ship}:${s.id}`, "prop", s.x, s.z, depth);
+    awardCoins(sim, `hazard:${s.ship}:${s.id}`, "prop", s.x, s.z, depth, (s.y || 0) + 2.6);
     for (let i = 0; i < (s.type === "cabin" || s.type === "hull" ? 8 : 4); i++) this.rt.throwChunk(i % 2, s.x, s.z, 4 + Math.random() * 6, heading + (Math.random() - 0.5) * 1.6, s.y + 1.2);
     if (WRECKS.has(s.type)) {
       h.state = "gone";
@@ -651,7 +651,7 @@ export class DeckHazards {
     if (depth) this.stats.chained++;
     const s = h.spec, now = sim.elapsed;
     // (Coins and CITY CHAOS score as the fuel station and the gas depot.)
-    awardCoins(sim, `hazard:${s.ship}:${s.id}`, { tank: "depot", hazmat: "depot", still: "depot", pump: "gas", drums: "prop", barrels: "prop" }[h.spec.type], s.x, s.z, depth);
+    awardCoins(sim, `hazard:${s.ship}:${s.id}`, { tank: "depot", hazmat: "depot", still: "depot", pump: "gas", drums: "prop", barrels: "prop" }[h.spec.type], s.x, s.z, depth, (s.y || 0) + 3.2);
     const ev = { id: ++sim.eventId, type: "explosion", cause: h.spec.type === "drums" || h.spec.type === "hazmat" ? "hazard" : "gas", strength: h.def.strength, major: h.spec.type === "tank" || h.spec.type === "still", x: s.x, y: s.y, z: s.z, angle: 0, time: now, delay: 0, chainDepth: depth, playerX: sim.player.x, playerZ: sim.player.z, hazard: h };
     sim.events.push(ev);
     if (sim.events.length > 64) sim.events.shift();

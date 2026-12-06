@@ -1275,7 +1275,7 @@ export function bump(a, ra, ma, b, rb, mb) {
 // blast system (it damages and shoves what is round it, may set off the
 // next one), then it is a charred wreck for good.
 function blowCar(sim, city, t) {
-  awardCoins(sim, `car:${t.id}`, "civilian", t.x, t.z, 0);
+  awardCoins(sim, `car:${t.id}`, "civilian", t.x, t.z, 0, (t.y || 0) + 2.4);
   t.exploded = true;
   t.burned = true;
   t.blowAt = null;

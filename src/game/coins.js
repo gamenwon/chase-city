@@ -20,6 +20,7 @@
 // solid. A collected coin does not come back in the same run.
 import { groundHeight, updateJump, JUMP } from "./jumps.js";
 import { overpassHeight } from "../world/citygen.js";
+import { scorePopup } from "./scorefx.js";
 import { chaosDestroyed } from "./chaos.js";
 
 export const COINS = Object.freeze({
@@ -182,14 +183,18 @@ export function resetCoins(sim) {
   sim.coinStats = { picked: 0, pickedValue: 0, byKind: {}, destruction: 0, chain: 0, rewards: 0 };
   sim.coinKeys = new Set();
   sim.coinFx = []; // { x, y, z, value, time, kind: "pick" | "reward" } for the renderer and sound
+  sim.scoreFx = []; // floating scores (scorefx.js)
+  sim.scoreFxId = 0;
 }
 
 // Destruction reward: once per key (object), chain links and the per-run
 // total capped.
-export function awardCoins(sim, key, kind, x, z, chainDepth = 0) {
+// `y`: where above the object its floating score shows (null: the ground
+// under it plus a lift; scorefx.js).
+export function awardCoins(sim, key, kind, x, z, chainDepth = 0, y = null) {
   // (CITY CHAOS: every reward-worthy destruction feeds the combo and the
   // wanted level; it checks who caused it and counts each object once.)
-  if (sim.chaos) chaosDestroyed(sim, kind, key, x, z, chainDepth);
+  if (sim.chaos) chaosDestroyed(sim, kind, key, x, z, chainDepth, false, y);
   if (!sim.coinKeys || sim.coinKeys.has(key) || sim.result) return 0;
   sim.coinKeys.add(key);
   const R = COINS.reward;
@@ -204,6 +209,9 @@ export function awardCoins(sim, key, kind, x, z, chainDepth = 0) {
   sim.coinStats.destruction += amount;
   sim.coinStats.rewards++;
   sim.runCoins += amount;
+  // (The floating score: the coins the HUD counts; in CITY CHAOS the HUD
+  // counts SCORE, shown by chaosDestroyed.)
+  if (!sim.chaos) scorePopup(sim, amount, x, y, z, kind);
   sim.coinFx.push({ x, y: 2, z, value: amount, time: sim.elapsed, kind: "reward", reason: kind });
   if (sim.coinFx.length > 40) sim.coinFx.shift();
   return amount;

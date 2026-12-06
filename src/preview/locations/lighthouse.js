@@ -160,12 +160,12 @@ export class Lighthouse {
       this.stage = 1;
       this.cracks.visible = true;
       this.glass.visible = false; // smashed: the light is out
-      awardCoins(sim, "lighthouse:1", "prop", L.x, L.z, depth);
+      awardCoins(sim, "lighthouse:1", "prop", L.x, L.z, depth, this.top + 1.5);
     }
     if (this.stage < 2 && this.hp >= LIGHTHOUSE.stage2) {
       this.stage = 2;
       this.soot.visible = true;
-      awardCoins(sim, "lighthouse:2", "prop", L.x, L.z, depth);
+      awardCoins(sim, "lighthouse:2", "prop", L.x, L.z, depth, this.top + 1.5);
     }
     if (this.hp >= LIGHTHOUSE.hp) this.explode(sim, x, z, depth);
     this.stats.stage = this.stage;
@@ -175,7 +175,7 @@ export class Lighthouse {
     this.stage = 3;
     this.stats.stage = 3;
     this.stats.exploded++;
-    awardCoins(sim, "lighthouse:3", "depot", L.x, L.z, depth);
+    awardCoins(sim, "lighthouse:3", "depot", L.x, L.z, depth, this.top + 1.5);
     for (const [y, delay] of [[this.top, 0], [8, 0.25]]) {
       sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "gas", strength: LIGHTHOUSE.blast, major: true, x: L.x, y, z: L.z, angle: 0, time: sim.elapsed, delay, chainDepth: depth, playerX: sim.player.x, playerZ: sim.player.z, lighthouse: true });
       if (sim.events.length > 64) sim.events.shift();
