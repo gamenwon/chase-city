@@ -213,7 +213,7 @@ export class DestroyerRenderer {
     m.traverse((o) => {
       if (o.isMesh) o.material = this.charMat;
     });
-    m.position.set(d.x, 0, d.z);
+    m.position.set(d.x, d.wreckY ?? d.y ?? 0, d.z);
     m.rotation.set(0.06, d.angle + 0.4, 0.12);
     m.scale.y = 0.9;
     this.scene.add(m);

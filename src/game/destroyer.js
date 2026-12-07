@@ -20,7 +20,7 @@
 // a new one later. At most one at a time. Every number is in DESTROYER.
 import { CONFIG, clamp, angleDelta } from "./config.js";
 import { hurt, pushHitFx } from "./durability.js";
-import { addWreck } from "./wrecks.js";
+import { addWreck, blastHeight } from "./wrecks.js";
 import { spawnView, inspectSpawn } from "./spawning.js";
 import { updateJump } from "./jumps.js";
 import { chaosReward } from "./chaos.js";
@@ -445,7 +445,7 @@ function contactOthers(sim, d, dt) {
   // solid).
   let shoved = false;
   for (const w of sim.wrecks) {
-    if (!w.solid || (d.level || 0) !== 0) continue;
+    if (!w.solid || (d.level || 0) !== 0 || w.level === 1) continue;
     const ox = Math.abs(w.x - d.x) - (w.w / 2 + DESTROYER.radius), oz = Math.abs(w.z - d.z) - (w.d / 2 + DESTROYER.radius);
     if (ox >= 0 || oz >= 0) continue;
     const dx = w.x - d.x, dz = w.z - d.z, dd = Math.hypot(dx, dz) || 1;
@@ -524,8 +524,9 @@ export function wreckDestroyer(sim, d) {
   S.kills++;
   const p = sim.player;
   const byPlayer = d.lastCause === "rammed" || Math.hypot(p.x - d.x, p.z - d.z) < 45;
-  addWreck(sim, d, 0);
-  sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "destroyer", boss: true, strength: 2.6, byPlayerCar: d.lastCause === "rammed", x: d.x, z: d.z, angle: d.angle, time: sim.elapsed, delay: 0, chainDepth: 1, playerX: p.x, playerZ: p.z });
+  // (Its burnt-out shell lies where it went up: deck, slope or street.)
+  d.wreckY = addWreck(sim, d, 0).y;
+  sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "destroyer", boss: true, strength: 2.6, byPlayerCar: d.lastCause === "rammed", x: d.x, z: d.z, ...blastHeight(sim, d), angle: d.angle, time: sim.elapsed, delay: 0, chainDepth: 1, playerX: p.x, playerZ: p.z });
   if (sim.events.length > 64) sim.events.shift();
   sim.stats.explosions = (sim.stats.explosions || 0) + 1;
   // The reward, once.

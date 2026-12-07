@@ -5,7 +5,7 @@ import { CONFIG, clamp, angleDelta } from "./config.js";
 import { RoadNavigation, distance } from "./navigation.js";
 import { resolveBuilding } from "../world/layout.js";
 import { inspectEnclosure } from "./arrest.js";
-import { addWreck, updateWrecks } from "./wrecks.js";
+import { addWreck, updateWrecks, wreckOnLevel, blastHeight } from "./wrecks.js";
 import { spawnView, inspectSpawn } from "./spawning.js";
 import { chooseExit, constrainToWorld } from "./escape.js";
 import { updateBarricades, MINI_GAP } from "./barricades.js";
@@ -28,7 +28,7 @@ import { resetCoins, updateCoins, awardCoins } from "./coins.js";
 import { resetRepairs, updateRepairs } from "./repairs.js";
 import { updateDestroyer, resetDestroyer } from "./destroyer.js";
 import { resetMine, mineDrive, roughGround } from "./mine.js";
-import { createOverpasses, pillarSolids, constrainLevels, hitPillar, updateOverpasses, updateFalling, sameLevel } from "./overpass.js";
+import { createOverpasses, pillarSolids, constrainLevels, hitPillar, updateOverpasses, updateFalling, sameLevel, overpassLocal } from "./overpass.js";
 import { createBuildingCells, cellSolids, hitWall } from "./buildings.js";
 import { updateRoadblock } from "./roadblock.js";
 import { updateCordon, cordonSealed } from "./cordon.js";
@@ -96,7 +96,8 @@ export class Simulation {
       ...pillarSolids(this),
       ...cellSolids(this),
       ...this.barricades,
-      ...this.wrecks.filter((w) => w.solid),
+      // (Wrecks up on an elevated deck: only the cars up there meet them.)
+      ...this.wrecks.filter((w) => w.solid && (w.level || 0) === 0),
       ...(this.city?.solids || []),
     ];
     this.navigation.setSolids([
@@ -385,8 +386,22 @@ export class Simulation {
   constrain(body, radius, fallback) {
     if (this.overpasses?.length) {
       // Two levels: on the overpass only its parapets count.
-      const deckHit = constrainLevels(this, body, radius);
-      if (body.level === 1) return deckHit;
+      let deckHit = constrainLevels(this, body, radius);
+      if (body.level === 1) {
+        // Wrecks lying on this deck (the ground solids are below it).
+        for (let pass = 0; pass < 4; pass++) {
+          let contact = false;
+          for (const w of this.wrecks)
+            if (w.solid && w.level === 1 && wreckOnLevel(w, body) && Math.abs(w.x - body.x) < radius + 4 && Math.abs(w.z - body.z) < radius + 4 && resolveBuilding(body, w, radius)) {
+              if (body === this.player) (this.pushedWrecks ||= new Set()).add(w);
+              contact = deckHit = true;
+              body.lastObstacleKind = "wreck";
+              body.lastObstacle = w;
+            }
+          if (!contact) break;
+        }
+        return deckHit;
+      }
     }
     let hit = false;
     const near = this.nearSolids(body.x, body.z, radius + 4);
@@ -521,7 +536,13 @@ export class Simulation {
         let moved = false;
         for (const w of this.pushedWrecks) {
           const nx = w.x + ux * step, nz = w.z + uz * step;
-          const blocked = Math.max(Math.abs(nx), Math.abs(nz)) > 104 || this.nearSolids(nx, nz, 5).some((q) => q !== w && Math.abs(q.x - nx) < (q.w + w.w) / 2 - 0.05 && Math.abs(q.z - nz) < (q.d + w.d) / 2 - 0.05);
+          const overlaps = (q) => q !== w && Math.abs(q.x - nx) < (q.w + w.w) / 2 - 0.05 && Math.abs(q.z - nz) < (q.d + w.d) / 2 - 0.05;
+          // (On a deck: along it, between its parapets, against the other
+          // wrecks up there; on the ground: against the ground solids.)
+          const op = w.level === 1 ? this.overpasses?.[w.op] : null;
+          const blocked = op
+            ? Math.abs(overpassLocal(op, nx, nz).lat) > op.W / 2 - Math.max(w.w, w.d) / 2 - 0.2 || this.wrecks.some((q) => q.solid && q.level === 1 && q.op === w.op && overlaps(q))
+            : Math.max(Math.abs(nx), Math.abs(nz)) > 104 || this.nearSolids(nx, nz, 5).some(overlaps);
           if (blocked) continue;
           w.x = nx;
           w.z = nz;
@@ -570,7 +591,10 @@ export class Simulation {
     awardCoins(this, `police:${c.id}:${c.generation ?? 0}`, "police", c.x, c.z, depth, (c.y || 0) + 2.4);
     if (c.lastDamageCause === "blast") this.stats.chainExplosions++;
     const crashSpeed = Math.hypot(c.vx, c.vz);
-    addWreck(this, c, 0);
+    const wreck = addWreck(this, c, 0);
+    // (Destroyed in the air over a ramp: it comes down on the surface below,
+    // where its persistent wreck lies.)
+    c.y = wreck.y;
     c.state = "wreck";
     c.health = 0;
     c.wreckAge = 0;
@@ -584,8 +608,9 @@ export class Simulation {
       crashSpeed,
       x: c.x,
       z: c.z,
-      // (Up on a ship's deck: the blast is drawn there.)
-      ...(c.y > 0.5 ? { y: c.y } : {}),
+      // (Up on a ship's deck, the elevated road, a hill: the blast is drawn
+      // on the surface the wreck lies on.)
+      ...(wreck.y > 0.05 ? { y: wreck.y } : {}),
       angle: c.angle,
       time: this.elapsed,
       delay: 0,
@@ -1419,7 +1444,7 @@ export class Simulation {
     if (this.hp <= 0) {
       this.result = "destroyed";
       // The getaway car goes up (once: the result ends the run).
-      this.events.push({ id: ++this.eventId, type: "explosion", cause: "player", byPlayerCar: true, x: p.x, z: p.z, angle: p.angle, time: this.elapsed, delay: 0, chainDepth: 0, playerX: p.x, playerZ: p.z });
+      this.events.push({ id: ++this.eventId, type: "explosion", cause: "player", byPlayerCar: true, x: p.x, z: p.z, ...blastHeight(this, p), angle: p.angle, time: this.elapsed, delay: 0, chainDepth: 0, playerX: p.x, playerZ: p.z });
       if (this.events.length > 64) this.events.shift();
     }
     else if (this.arrest >= CONFIG.arrestSeconds) this.result = "arrested";

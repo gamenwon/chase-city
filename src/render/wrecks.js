@@ -153,7 +153,7 @@ export class WreckRenderer {
       ),
     );
     for (const w of sim.wrecks) {
-      this.sphere.center.set(w.x, 4, w.z);
+      this.sphere.center.set(w.x, (w.y || 0) + 4, w.z);
       const visible =
         this.frustum.intersectsSphere(this.sphere) &&
         sim.elapsed - w.born >= CONFIG.wreckSeconds;
@@ -175,13 +175,15 @@ export class WreckRenderer {
         slot.id = w.id;
         slot.lastEffectTime = -Infinity;
         this.slots.set(w.id, slot);
-        slot.group.position.set(w.x, 0, w.z);
+        slot.group.position.set(w.x, w.y || 0, w.z);
         // Identical Euler (order XYZ) to the police mesh in scene.js, so the
         // car does not jump when the crash animation hands over to the wreck.
         slot.body.rotation.set(Math.PI, w.angle, WRECK_ROLL);
         slot.body.position.y = WRECK_LIFT;
       }
-      slot.group.position.set(w.x, 0, w.z); // (a wreck can be shoved)
+      // (On the surface it lies on: a deck, a slope, the street. A wreck
+      // can be shoved, or drop with a fallen deck span.)
+      slot.group.position.set(w.x, w.y || 0, w.z);
       const reentered = !slot.group.visible;
       if (!slot.group.parent) this.scene.add(slot.group);
       slot.group.visible = true;

@@ -5,6 +5,7 @@ import { buildLanes, buildWalks, pointAt, project, nearestWalk } from "./citygra
 import { overpassHeight } from "../world/citygen.js";
 import { overpassLocal, overpassGapAt } from "./overpass.js";
 import { resolveBuilding } from "../world/layout.js";
+import { blastHeight } from "./wrecks.js";
 
 // V1.9 city life: destructible street props, pedestrians and civilian
 // traffic. Everything here is lightweight arcade physics (circles, simple
@@ -1281,7 +1282,7 @@ function blowCar(sim, city, t) {
   t.blowAt = null;
   t.burnedAt = sim.elapsed;
   city.stats.carFires = (city.stats.carFires || 0) + 1;
-  sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "traffic", x: t.x, z: t.z, angle: t.angle, time: sim.elapsed, delay: 0, chainDepth: 1, playerX: sim.player.x, playerZ: sim.player.z });
+  sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "traffic", x: t.x, z: t.z, ...blastHeight(sim, t), angle: t.angle, time: sim.elapsed, delay: 0, chainDepth: 1, playerX: sim.player.x, playerZ: sim.player.z });
   if (sim.events.length > 64) sim.events.shift();
   sim.stats.explosions = (sim.stats.explosions || 0) + 1;
   // It hops and turns a little on its own blast.

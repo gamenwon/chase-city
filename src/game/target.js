@@ -14,7 +14,7 @@
 // At zero durability it crashes and explodes, and the mission is won.
 import { CONFIG, clamp, angleDelta } from "./config.js";
 import { policeContact } from "./police.js";
-import { addWreck } from "./wrecks.js";
+import { addWreck, blastHeight } from "./wrecks.js";
 import { makePath, pointAt, project } from "./citygraph.js";
 import { spillCoins, SPILL, dropBigCoin } from "./coins.js";
 import { avoidPoint, watchStuck, recovering, recoveredNow } from "./npcnav.js";
@@ -520,6 +520,7 @@ function takedown(sim, t = sim.target) {
     carrier: t.carrier?.id,
     x: t.x,
     z: t.z,
+    ...blastHeight(sim, t),
     angle: t.angle,
     time: sim.elapsed,
     delay: 0,

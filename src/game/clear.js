@@ -9,6 +9,7 @@
 // swept is listed in the item event so the renderer can push it outward
 // and fade it (render/items.js), and drop its own landed fragments there.
 import { PROPS } from "./city.js";
+import { wreckOnLevel, surfaceOf } from "./wrecks.js";
 
 // A box (x, z, w, d) touched by the circle.
 const reaches = (x, z, r, o, half = 0) => Math.hypot(o.x - x, o.z - z) <= r + half;
@@ -19,8 +20,10 @@ export function clearDebris(sim, x, z, r) {
   // Police wrecks (sim.wrecks): data, collision box and on-screen wreck.
   const keep = [];
   for (const w of sim.wrecks) {
-    if (w.born <= sim.elapsed && reaches(x, z, r, w, Math.min(w.w, w.d) / 2)) {
-      swept.push({ kind: "wreck", x: w.x, z: w.z, angle: w.angle, w: 2.1, d: 3.6, color: 0x2a2826 });
+    // (Only on the car's own level: a wreck up on the elevated road is not
+    // swept by a car on the street under it, nor the other way round.)
+    if (w.born <= sim.elapsed && wreckOnLevel(w, sim.player) && reaches(x, z, r, w, Math.min(w.w, w.d) / 2)) {
+      swept.push({ kind: "wreck", x: w.x, z: w.z, y: w.y || 0, angle: w.angle, w: 2.1, d: 3.6, color: 0x2a2826 });
       if (w.solid) solidsChanged = true;
     } else keep.push(w);
   }
@@ -32,13 +35,13 @@ export function clearDebris(sim, x, z, r) {
     // Wrecked traffic and parked cars: out of the traffic for good (a
     // parked wreck's spot is not refilled).
     city.traffic = city.traffic.filter((t) => {
-      if (t.state !== "wreck" || !reaches(x, z, r, t, 1)) return true;
+      if (t.state !== "wreck" || (t.level || 0) !== (sim.player.level || 0) || !reaches(x, z, r, t, 1)) return true;
       if (t.spot) {
         t.spot.cleared = true;
         t.spot.car = null;
         t.spot.wrecked = false;
       }
-      swept.push({ kind: "car", x: t.x, z: t.z, angle: t.angle, w: 1.9, d: 4, color: t.burned ? 0x1c1b1a : 0x4a4641 });
+      swept.push({ kind: "car", x: t.x, z: t.z, y: surfaceOf(sim, t).y, angle: t.angle, w: 1.9, d: 4, color: t.burned ? 0x1c1b1a : 0x4a4641 });
       return false;
     });
     // Knocked-down props (lying on the ground): gone; a fallen tree's box

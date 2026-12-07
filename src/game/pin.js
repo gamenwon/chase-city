@@ -24,6 +24,7 @@
 // player really gets away (moves ESCAPE_DISTANCE from where it was pinned)
 // or the probe finds a way out. A police car crashing or exploding next to
 // the player does not reset it by itself: only an actual way out does.
+import { wreckOnLevel } from "./wrecks.js";
 import { CONFIG } from "./config.js";
 import { bump, PROPS } from "./city.js";
 
@@ -373,6 +374,7 @@ const wrecksHolding = (sim) =>
   sim.wrecks.filter(
     (w) =>
       w.solid &&
+      wreckOnLevel(w, sim.player) &&
       Math.hypot(w.x - sim.player.x, w.z - sim.player.z) < PIN.NEAR + 2 &&
       bodyGap(sim.player, w) < PIN.WRECK_GAP,
   );

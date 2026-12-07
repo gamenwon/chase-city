@@ -149,7 +149,7 @@ export class ItemEffects {
       const delay = (l / (e.radius || 15)) * 0.32; // (when the wave gets there)
       if (g < GHOSTS) {
         const gh = this.ghosts[g++];
-        Object.assign(gh, { live: true, at: e.time + delay, x: d.x, z: d.z, ux: dx / l, uz: dz / l, angle: d.angle || 0, w: d.w, d: d.d, h: d.kind === "rubble" ? 0.9 : d.kind === "prop" ? 0.5 : 1.3 });
+        Object.assign(gh, { live: true, at: e.time + delay, x: d.x, y: d.y || 0, z: d.z, ux: dx / l, uz: dz / l, angle: d.angle || 0, w: d.w, d: d.d, h: d.kind === "rubble" ? 0.9 : d.kind === "prop" ? 0.5 : 1.3 });
         gh.mesh.material.color.setHex(d.color ?? 0x444444);
         gh.mesh.material.opacity = 1;
         gh.mesh.visible = false;
@@ -157,7 +157,7 @@ export class ItemEffects {
       for (let k = 0; k < 2 && p < PUFFS; k++) {
         const pf = this.puffs[p++];
         const a = Math.random() * Math.PI * 2;
-        Object.assign(pf, { live: true, at: e.time + delay, x: d.x + Math.cos(a) * 0.8, z: d.z + Math.sin(a) * 0.8, ux: dx / l, uz: dz / l, size: 0.9 + Math.random() * 0.7 });
+        Object.assign(pf, { live: true, at: e.time + delay, x: d.x + Math.cos(a) * 0.8, y: d.y || 0, z: d.z + Math.sin(a) * 0.8, ux: dx / l, uz: dz / l, size: 0.9 + Math.random() * 0.7 });
       }
     }
     for (; g < GHOSTS; g++) (this.ghosts[g].live = false), (this.ghosts[g].mesh.visible = false);
@@ -187,7 +187,7 @@ export class ItemEffects {
       }
       const push = 4.5 * (1 - (1 - k) * (1 - k));
       g.mesh.visible = true;
-      g.mesh.position.set(g.x + g.ux * push, g.h / 2 + Math.sin(k * Math.PI) * 0.6 - k * k * g.h, g.z + g.uz * push);
+      g.mesh.position.set(g.x + g.ux * push, g.y + g.h / 2 + Math.sin(k * Math.PI) * 0.6 - k * k * g.h, g.z + g.uz * push);
       g.mesh.quaternion.setFromAxisAngle(UP, g.angle);
       g.mesh.rotateOnAxis(this.axis.set(g.uz, 0, -g.ux), -k * 0.6);
       const s = 1 - 0.45 * k;
@@ -204,7 +204,7 @@ export class ItemEffects {
         continue;
       }
       p.mesh.visible = true;
-      p.mesh.position.set(p.x + p.ux * 3 * k, 0.5 + k * 1.6, p.z + p.uz * 3 * k);
+      p.mesh.position.set(p.x + p.ux * 3 * k, p.y + 0.5 + k * 1.6, p.z + p.uz * 3 * k);
       p.mesh.scale.setScalar(p.size * Math.sin(Math.PI * Math.min(1, k * 1.2)) + 0.01);
     }
   }
