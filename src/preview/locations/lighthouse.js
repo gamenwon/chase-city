@@ -61,7 +61,10 @@ export class Lighthouse {
     cyl(base, 3.4, 3.6, 3, STONE, 0, 0, 0, 8);
     B(base, 1.4, 2.2, 0.2, 0x3a2416, 0, 0, -3.45); // door (pier side)
     cyl(base, 3.7, 3.7, 0.25, 0x8a7558, 0, 3, 0, 8);
-    this.root.add(bake(base));
+    // (The door turned to the way in: map diversity pass.)
+    const baseMesh = bake(base);
+    baseMesh.rotation.y = L.doorRy || 0;
+    this.root.add(baseMesh);
     const t = new THREE.Group();
     const top = tower(t);
     const glassSrc = lantern(t, top);

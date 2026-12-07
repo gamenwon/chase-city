@@ -187,7 +187,11 @@ test("police unstick: a car with no headway for 2.5 s backs off (its own driving
 });
 
 test("wrecks on the right level: a wreck on an elevated deck is in the way of routes up there (not below); one on one side leaves a way past; CLEAR re-opens it", () => {
-  const s = make(2, { map: "downtown" });
+  // (Map diversity: not every city has an elevated road; the first seed
+  // from 2 up that does.)
+  let seed = 2;
+  while (!generateCity(seed).overpasses.length) seed++;
+  const s = make(seed, { map: "downtown" });
   s.start();
   const op = s.overpasses[0];
   const a = op.pts[0], b = op.pts.at(-1), L = Math.hypot(b.x - a.x, b.z - a.z), ux = (b.x - a.x) / L, uz = (b.z - a.z) / L;
@@ -218,18 +222,19 @@ test("wrecks on the right level: a wreck on an elevated deck is in the way of ro
   assert.ok(nav.clear(p0, p1));
 });
 
-test("DOWNTOWN: layouts unchanged by the expansion (identical to before it, seeds 1-8)", () => {
-  // (Hashes of buildings, obstacles, road graph, passages, frame, trees and
-  // exits taken at commit 5e75853.)
-  const BEFORE_HASH = "1:74659245e6fe 2:e7a994596509 3:09ba280b4635 4:4cbf5a5e7c8b 5:a8f525a3b3d3 6:c1a67d000630 7:05e4e69e0f4b 8:1049a15aefc0";
-  const now = [1, 2, 3, 4, 5, 6, 7, 8]
-    .map((seed) => {
-      const L = generateCity(seed);
-      const j = JSON.stringify({ b: L.buildings, o: L.obstacles, g: L.graph, p: L.miniPassages, r: L.raster?.half, t: L.trees, e: L.exits });
-      return seed + ":" + createHash("sha1").update(j).digest("hex").slice(0, 12);
-    })
-    .join(" ");
-  assert.equal(now, BEFORE_HASH);
+test("DOWNTOWN: a seed always makes the same layout (reproducible), and every seed its own (seeds 1-8)", () => {
+  // (The PORT expansion left DOWNTOWN as it was; the map diversity pass
+  // then changed DOWNTOWN on purpose: every run a new structure. So the
+  // hashes pinned at commit 5e75853 no longer hold; what must hold is that
+  // a seed reproduces its layout exactly and that seeds differ.)
+  const hash = (seed) => {
+    const L = generateCity(seed);
+    const j = JSON.stringify({ b: L.buildings, o: L.obstacles, g: L.graph, p: L.miniPassages, r: L.raster?.half, t: L.trees, e: L.exits });
+    return createHash("sha1").update(j).digest("hex").slice(0, 12);
+  };
+  const a = [1, 2, 3, 4, 5, 6, 7, 8].map(hash), b = [1, 2, 3, 4, 5, 6, 7, 8].map(hash);
+  assert.deepEqual(a, b, "the same seed, the same layout");
+  assert.equal(new Set(a).size, 8, "each seed its own layout");
   // Downtown passages: mini only, by width alone (no filler solid).
   for (const seed of [1, 2, 3]) for (const r of passageReport(generateCity(seed))) assert.ok(r.mini && r.shut && r.both, `downtown ${seed} #${r.id}`);
 });

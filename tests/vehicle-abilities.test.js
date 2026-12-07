@@ -94,12 +94,18 @@ test("the elevated road keeps every car on the deck (no jumping off)", () => {
   assert.equal(s.stats.deckLeaps || 0, 0);
 });
 
-test("hill streets: about four places on the city's own streets go flat, up, down, up, down, flat; buildings along them stand on the slope", () => {
+test("hill streets: places on the city's own streets go flat, up, down, up, down, flat (as many as the map's hill weight asks); buildings along them stand on the slope", () => {
+  const byHill = { high: [], low: [] };
   for (let seed = 1; seed <= 10; seed++) {
     const L = generateCity(seed);
     const fs = L.features.filter((q) => q.kind === "hillstreet");
-    // About four places per city.
-    assert.ok(fs.length >= 3 && fs.length <= 4, `seed ${seed}: ${fs.length}`);
+    // (Map diversity: the count follows the composition's hill weight -
+    // one or two on a flat map, five or more on a Hill Dominant one -
+    // within two of what it asked for.)
+    const want = L.structure.hills;
+    assert.ok(want >= 1 && want <= 7, `seed ${seed}: wants ${want}`);
+    assert.ok(fs.length >= Math.max(1, want - 2) && fs.length <= want, `seed ${seed}: ${fs.length} of ${want}`);
+    (L.composition.hill >= 0.75 ? byHill.high : L.composition.hill <= 0.35 ? byHill.low : []).push(fs.length);
     // Existing streets (no new ones), no hill block.
     assert.equal(L.features.some((q) => q.kind === "hillroad" || q.kind === "dunes"), false);
     // One of them a single tall hill, about two storeys high.
@@ -119,6 +125,15 @@ test("hill streets: about four places on the city's own streets go flat, up, dow
     }
     assert.ok(L.buildings.some((b) => b.baseY > 0.2), "buildings raised along the slope");
   }
+  // Hill Dominant maps get more of them than flat ones.
+  for (let seed = 11; seed <= 30; seed++) {
+    const L = generateCity(seed);
+    (L.composition.hill >= 0.75 ? byHill.high : L.composition.hill <= 0.35 ? byHill.low : []).push(L.features.filter((q) => q.kind === "hillstreet").length);
+  }
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  assert.ok(byHill.high.length >= 3 && byHill.low.length >= 3);
+  assert.ok(mean(byHill.high) >= mean(byHill.low) + 2, `hilly ${mean(byHill.high).toFixed(1)} vs flat ${mean(byHill.low).toFixed(1)}`);
+  assert.ok(Math.min(...byHill.high) >= 4, "a Hill Dominant map has four or more");
 });
 
 test("hill street: a car drives over both crests and back to level; fast over a crest it takes off", () => {
@@ -202,8 +217,18 @@ test("mini: through a real barricade's cone lane with the whole game step (not p
   }
 });
 
-test("mini passages: about five 1.9 m gaps between buildings, street to street; only the mini gets through", () => {
-  for (let seed = 1; seed <= 6; seed++) assert.equal(generateCity(seed).miniPassages.length, 5, `seed ${seed}`);
+test("mini passages: 1.9 m gaps between buildings, street to street (more in a dense city); only the mini gets through", () => {
+  // (Map diversity: three to seven by the density weight, a Dense Urban
+  // city the most.)
+  const dense = [], other = [];
+  for (let seed = 1; seed <= 24; seed++) {
+    const L = generateCity(seed), n = L.miniPassages.length;
+    assert.ok(n >= 3 && n <= 7 && n <= L.structure.minis, `seed ${seed}: ${n}`);
+    for (const q of L.miniPassages) assert.ok(Math.abs((q.x1 - q.x0) - 1.9) < 0.01 || Math.abs((q.z1 - q.z0) - 1.9) < 0.01, "1.9 m wide");
+    (L.composition.dense >= 0.75 ? dense : other).push(n);
+  }
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  assert.ok(dense.length >= 3 && mean(dense) > mean(other) + 0.8, `dense ${mean(dense).toFixed(1)} vs ${mean(other).toFixed(1)}`);
   const through = (vehicle) => {
     const s = make(vehicle);
     return s.layout.miniPassages.map((q) => {
@@ -219,6 +244,8 @@ test("mini passages: about five 1.9 m gaps between buildings, street to street; 
       return p.z > q.z1 + 1.5;
     });
   };
-  assert.deepEqual(through("mini"), [true, true, true, true, true]);
-  assert.deepEqual(through("starter"), [false, false, false, false, false]);
+  const n = make("mini").layout.miniPassages.length;
+  assert.ok(n >= 3);
+  assert.deepEqual(through("mini"), Array(n).fill(true));
+  assert.deepEqual(through("starter"), Array(n).fill(false));
 });

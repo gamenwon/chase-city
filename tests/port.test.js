@@ -210,7 +210,12 @@ test("port: a car thrown off a deck (past the bulwark) falls in, splashes and is
   s2.start();
   for (let f = 0; f < 30; f++) s2.update(1 / 60, {});
   const cop = s2.police.find((q) => q.state === "active");
-  Object.assign(cop, { x: 0, z: 90, y: 0, vx: 0, vz: 0 });
+  // (Open water off the quay: ships and the lighthouse platform move by
+  // seed, so the first spot out there that really is water.)
+  let spot = null;
+  for (let k = 0; !spot && k < 40; k++) for (const sz of [1, -1]) if (!spot && inWater(s2.layout, -100 + k * 5, sz * 90)) spot = { x: -100 + k * 5, z: sz * 90 };
+  assert.ok(spot, "open water");
+  Object.assign(cop, { ...spot, y: 0, vx: 0, vz: 0 });
   s2.update(1 / 60, {});
   assert.ok(!inWater(s2.layout, cop.x, cop.z), "police out of the water");
   assert.ok(s2.stats.splashBy?.police >= 1);

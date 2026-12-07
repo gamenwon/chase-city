@@ -136,3 +136,30 @@ export function reachGrid(L, radius, opts = {}) {
     },
   };
 }
+
+// Before play (map diversity pass): every vehicle class can do the
+// mission on this layout. The widest class (1.2 m) reaching a spot from
+// the start means every narrower one does too, so one fill covers all
+// five: every road node (ground streets, gangways, decks, the lighthouse
+// pier's loop), every exit gate; and the mini (0.69 m) gets into every
+// mini passage. (Elevated decks are extra: the ground under them is
+// checked.) Returns the problems found (empty: playable).
+export const WIDEST_CLASS = 1.2, MINI_CLASS = 0.69;
+export function playableProblems(L) {
+  const out = [];
+  // (Every map keeps at least one drive-through building that breaks open.
+  // Checked first: it needs no reach grid.)
+  if (!(L.buildings || []).some((b) => b.destructible)) return ["no drive-through building"];
+  const g = reachGrid(L, WIDEST_CLASS);
+  const nodes = (L.graph?.nodes || []).filter((n) => !n.foot);
+  let miss = 0;
+  for (const n of nodes) if (!g.reaches(n.x, n.z, 3.5)) (miss++, miss <= 3 && out.push(`node ${n.id} at ${n.x.toFixed(1)},${n.z.toFixed(1)} out of reach`));
+  for (const e of L.exits || []) if (!g.reaches(e.anchor.x + e.dx * 8, e.anchor.z + e.dz * 8, 3.5)) out.push(`exit ${e.id} out of reach`);
+  if (L.pier) for (const [x, z] of L.pier.loop) if (!g.reaches(x, z, 3.5)) out.push(`lighthouse loop ${x},${z} out of reach`);
+  for (const s of L.ships || []) if (!g.reaches(s.x, s.z, 4)) out.push(`ship ${s.id} deck out of reach`);
+  if ((L.miniPassages || []).length) {
+    const m = reachGrid(L, MINI_CLASS);
+    for (const q of L.miniPassages) if (!m.reaches((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, 1.2)) out.push(`mini passage at ${q.x.toFixed?.(1) ?? q.x0},${(q.z ?? q.z0).toFixed?.(1)} out of reach`);
+  }
+  return out;
+}

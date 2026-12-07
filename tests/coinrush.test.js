@@ -16,6 +16,7 @@ import { applyBlast } from "../src/game/blast.js";
 import { Progress } from "../src/game/progress.js";
 import { PLAYER_LINEUP } from "../src/game/vehicles.js";
 import { random } from "../scripts/autoplay.js";
+import { clearSegment } from "../src/game/navigation.js";
 
 const make = (seed = 3, extra = {}) => {
   const s = new Simulation(mapGenerator(seed, "downtown"), { mission: "coinRush", city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, ...extra });
@@ -300,6 +301,13 @@ test("all five cars can catch a van, take its coins and escape (rams at the car'
     assert.ok(top - RUSH.cruise >= 5, `${vehicle}: faster than a van by a valid hit`);
     for (const t of s.carriers) {
       for (let h = 0; h < 5; h++) {
+        // (A van shoved off the road against a building is left to drive
+        // back onto it first: a ram from behind needs room behind it.)
+        // (Rammed from open road: the van and the spot behind it both
+        // on it, not with the car dropped inside a building.)
+        const behind = () => ({ x: t.x + Math.sin(t.angle) * 3.1, z: t.z + Math.cos(t.angle) * 3.1 });
+        const open = (q) => clearSegment(q, q, s.navigation.solids, 1.3);
+        for (let k = 0; k < 240 && !(open(t) && open(behind())); k++) step(s, 1);
         // From behind, at this car's top speed, the van at cruise.
         t.speed = RUSH.cruise;
         const fx = -Math.sin(t.angle), fz = -Math.cos(t.angle);

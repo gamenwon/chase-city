@@ -21,7 +21,9 @@ const ROAD_Y = 0.1, WALK_Y = 0.4;
 const TALL_H = 6.4, TALL_F = 4;
 const ASPHALT = 0x37363b, WALK = 0xbdbab3, KERB = 0xd9d6cf, LINE = 0xf2efe6, WALL = 0x9a968e;
 
-export function hillStreets({ graph, kind, buildings, R, avoid, cellOf, N, KIND, MODULE, SIDEWALK }) {
+// (want: how many places, 4 by default; hScale: how high the ordinary
+// hills roll, 1 by default; the map's composition sets both.)
+export function hillStreets({ graph, kind, buildings, R, avoid, cellOf, N, KIND, MODULE, SIDEWALK, want = 4, hScale = 1 }) {
   const at = (x, z) => {
     const c = cellOf(x), r = cellOf(z);
     return c < 0 || r < 0 || c >= N || r >= N ? -1 : kind[r * N + c];
@@ -68,14 +70,14 @@ export function hillStreets({ graph, kind, buildings, R, avoid, cellOf, N, KIND,
   }
   void byId;
   // About four places per city, spread out (a new set each new city).
-  const WANT = 4;
+  const WANT = want;
   const plans = [];
   const apart = (m) => plans.every((p) => Math.hypot(p.mid.x - m.x, p.mid.z - m.z) > 36);
   const used = (e) => plans.some((p) => p.edges.includes(e));
   // One of them a single tall hill, as high as a two-storey building, on
   // one long street (a random one of the longest).
   const longs = cands.filter((c) => c.L >= 34).sort((p, q) => q.L - p.L).slice(0, 3);
-  if (longs.length) {
+  if (longs.length && WANT > 0) {
     const c = longs[Math.floor(R() * longs.length)];
     plans.push({ mid: c.mid, edges: [c.e], tall: true, segs: [{ a: c.a, ux: c.ux, uz: c.uz, L: c.L, c, hills: 1, tall: true }] });
   }
@@ -103,7 +105,7 @@ export function hillStreets({ graph, kind, buildings, R, avoid, cellOf, N, KIND,
       const span = L - 2 * Fp, len = span / (2 * hills);
       // The tall one: two storeys (a 3.4 m ground floor and a 3 m floor),
       // climbing almost evenly (an easy foot, a firm crest).
-      const h = sg.tall ? Math.min(TALL_H, len * 0.42) : hills === 1 ? Math.min(2.0, len * 0.13) : Math.min(1.8, len * 0.2);
+      const h = sg.tall ? Math.min(TALL_H, len * 0.42) : (hills === 1 ? Math.min(2.0, len * 0.13) : Math.min(1.8, len * 0.2)) * hScale;
       for (let k = 0; k < hills; k++)
         ms.push({ x: a.x + ux * (Fp + len * (2 * k + 1)), z: a.z + uz * (Fp + len * (2 * k + 1)), ux, uz, len, w: band, h: h * (k ? 0.85 : 1), crest: true, ...(sg.tall ? { pow: 1.15, tall: true } : {}), takeoff: 4, hill: true, edge: sg.c.e.id });
       sg.c.e.hill = true;

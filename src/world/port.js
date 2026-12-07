@@ -34,7 +34,9 @@
 // new. Water: layout.water (rects); a car that ends up in it sinks and is
 // brought back (simulation.js), loose pieces and containers that fall in
 // sink (locations runtime).
-import { KIND, CITY_HALF, latticeBlocks, rasterFrame, mulberry32, randomSeed, rasterRoads, placeStreetProps, placeFlyers, kerbParking, MODULE, makeOverpass, rampSolids, packZone, cutMiniPassages } from "./citygen.js";
+import { KIND, CITY_HALF, latticeBlocks, rasterFrame, mulberry32, randomSeed, rasterRoads, placeStreetProps, placeFlyers, kerbParking, MODULE, placeOverpasses, rampSolids, packZone, cutMiniPassages } from "./citygen.js";
+import { composition as drawComposition } from "./composition.js";
+import { playableProblems } from "./reach.js";
 import { sitePlan } from "../preview/locations/sites.js";
 import { yardPlan } from "../preview/locations/yard.js";
 import { PASSAGE, makePassage, splitForPassage } from "./passages.js";
@@ -80,8 +82,32 @@ const worldOf = (c) => -PH + c + 0.5;
 // and 62.)
 // (V2.0 expansion: the outer columns x = -130 and 130, the old ring
 // x = -90 / 90 now a town street.)
-const XS = [-RING_X, -90, -54, -14, 26, 62, 90, RING_X];
-const ZS = [-PORT.quayRoad, 0, PORT.quayRoad];
+// (Map diversity pass: the town's street lines are drawn per run - see
+// portLattice - these are the first build's, the defaults.)
+const XS0 = Object.freeze([-RING_X, -90, -54, -14, 26, 62, 90, RING_X]);
+let XS = [...XS0];
+let ZS = [-PORT.quayRoad, 0, PORT.quayRoad];
+let AV_X = 4;
+const AV_Z = 1;
+// This run's street lines (map diversity pass): 5-7 streets across the
+// town between the outer ring roads, 29-48 m apart (dense maps: more and
+// closer; open maps: fewer, longer blocks), the middle avenue a few
+// metres off the middle, one cross avenue (14 m) anywhere but the ends.
+function portLattice(R, comp) {
+  const k = comp.dense > 0.7 ? 7 : comp.open > 0.7 ? 5 : R() < 0.2 ? 5 : R() < 0.25 ? 7 : 6;
+  for (let t = 0; t < 40; t++) {
+    const x0 = -(84 + Math.round(R() * 12)), x1 = 84 + Math.round(R() * 12);
+    const p = Array.from({ length: k - 1 }, () => 0.8 + R() * 0.4), sum = p.reduce((a, v) => a + v, 0);
+    const lines = [x0];
+    for (const v of p) lines.push(lines.at(-1) + ((x1 - x0) * v) / sum);
+    const xs = lines.map((v) => Math.round(v));
+    const gaps = xs.slice(1).map((v, i) => v - xs[i]);
+    if (gaps.some((g) => g < 29 || g > 48)) continue;
+    const zm = Math.round((R() - 0.5) * 12);
+    return { xs: [-RING_X, ...xs, RING_X], zs: [-PORT.quayRoad, zm, PORT.quayRoad], avX: 2 + Math.floor(R() * (k - 2)) };
+  }
+  return { xs: [...XS0], zs: [-PORT.quayRoad, 0, PORT.quayRoad], avX: 4 };
+}
 // The lighthouse pier (off the west end of the quay, clear of ship A's
 // stern): a 9 m stone pier out to a platform with a loop road round the
 // red lighthouse. Ground level, walled both sides (a low parapet).
@@ -98,51 +124,91 @@ const PIER0 = Object.freeze({
   plat: Object.freeze({ x0: -107 + PX, x1: -45 + PX, z0: 66, z1: 104 }), // the platform
   loop: Object.freeze([[-101 + PX, 72], [-74 + PX, 72], [-74 + PX, 96], [-101 + PX, 96]]),
   light: Object.freeze({ x: -87.5 + PX, z: 84 }),
+  side: 1,
 });
-export function pierAt(mx = 1, mz = 1) {
-  const X = (x) => x * mx, Z = (z) => z * mz;
-  const P = PIER0;
+// The lighthouse district drawn per run (map diversity pass), in the
+// south-west frame with the loop east of the pier strip (side +1; side
+// -1 mirrors it round the strip): where the strip leaves the quay (past
+// the ring road's end as first built, or off the quay road between the
+// first streets), how far out the platform lies (10-22 m of strip), its
+// size (46-64 x 33-42 m), where the strip comes onto it (the entrance:
+// near one end or further along), the loop round the tower (22-28 x
+// 20-26 m) and the tower in its middle.
+function pierShape(R, xs) {
+  for (let t = 0; t < 60; t++) {
+    const x = R() < 0.3 ? -141 : -126 + Math.round(R() * 34);
+    if (xs.some((v) => Math.abs(v - x) < 11)) continue;
+    const len = 10 + Math.round(R() * 12), W = 46 + Math.round(R() * 18), D = 33 + Math.round(R() * 9);
+    const Lw = 22 + Math.round(R() * 6), Ld = Math.min(D - 14, 20 + Math.round(R() * 6));
+    // (Room past the lighthouse loop for the row of three waterfront
+    // shops and a plaza before them: the loop's kerb, a column of cafe
+    // sets and stalls, a 7.2 m shop row.)
+    const room = W - Lw - 20;
+    if (room < 6) continue;
+    const back = 6 + Math.round(R() * Math.min(room - 6, 16));
+    const side = R() < 0.5 ? 1 : -1;
+    const x0 = side > 0 ? x - back : x - (W - back), x1 = x0 + W;
+    if (x0 < -(PH - 3) || x1 > -30) continue;
+    const z0 = 52 + len, z1 = z0 + D;
+    // (Local frame: side +1; pierAt mirrors round the strip for -1.)
+    const lx0 = x - back, lx1 = lx0 + W, lz = z0 + 6;
+    return {
+      x, w: 9, z0: 52, z1: z0, side, back,
+      plat: { x0: lx0, x1: lx1, z0, z1 },
+      loop: [[x, lz], [x + Lw, lz], [x + Lw, lz + Ld], [x, lz + Ld]],
+      light: { x: x + Lw / 2, z: lz + Ld / 2 },
+    };
+  }
+  return { ...PIER0, plat: { ...PIER0.plat }, loop: PIER0.loop.map((q) => [...q]), light: { ...PIER0.light } };
+}
+export function pierAt(mx = 1, mz = 1, P = PIER0) {
+  // (Local -> south-west frame: mirrored round the strip for side -1;
+  // then mirrored to this run's corner.)
+  const side = P.side || 1;
+  const S = (x) => (side > 0 ? x : 2 * P.x - x);
+  const X = (x) => S(x) * mx, Z = (z) => z * mz;
+  const plat = [X(P.plat.x0), X(P.plat.x1)];
   return {
-    mx, mz, corner: `${mz > 0 ? "south" : "north"}-${mx > 0 ? "west" : "east"}`,
+    mx, mz, side, sx: mx * side, corner: `${mz > 0 ? "south" : "north"}-${mx > 0 ? "west" : "east"}`,
     x: X(P.x), w: P.w, z0: Math.min(Z(P.z0), Z(P.z1)), z1: Math.max(Z(P.z0), Z(P.z1)), quayZ: mz * PORT.quay,
-    plat: { x0: Math.min(X(P.plat.x0), X(P.plat.x1)), x1: Math.max(X(P.plat.x0), X(P.plat.x1)), z0: Math.min(Z(P.plat.z0), Z(P.plat.z1)), z1: Math.max(Z(P.plat.z0), Z(P.plat.z1)) },
+    plat: { x0: Math.min(...plat), x1: Math.max(...plat), z0: Math.min(Z(P.plat.z0), Z(P.plat.z1)), z1: Math.max(Z(P.plat.z0), Z(P.plat.z1)) },
     loop: P.loop.map(([x, z]) => [X(x), Z(z)]),
     light: { x: X(P.light.x), z: Z(P.light.z) },
+    shape: P,
     map: (x, z) => [X(x), Z(z)],
   };
 }
 export const PIER = pierAt(1, 1);
-// The stone viaduct's feet along the middle avenue (one by seed).
-const VIADUCTS = [[-40, 53], [-82, 6], [-6, 82]];
-function graphFor(viaduct = VIADUCTS[0]) {
+function graphFor(R, st) {
   const I = XS.length, J = ZS.length;
   const nodes = [];
   const at = (i, j) => nodes[i * J + j];
   for (let i = 0; i < I; i++) for (let j = 0; j < J; j++) nodes.push({ id: nodes.length, i, j, x: XS[i], z: ZS[j], ring: i === 0 || i === I - 1 || j === 0 || j === J - 1 });
-  const AV_X = 4, AV_Z = 1; // avenues: x = 26, z = 0
-  // (The outer ring: 14 m, room to overtake at speed.)
-  const wx = XS.map((_, i) => (i === 0 || i === I - 1 ? PORT_FRAME.ringWidth : i === AV_X ? 14 : 11));
-  // (The z = -54 avenue carries the stone viaduct: 18 m, a lane either
-  // side of its ramps and piers, as downtown's elevated road.)
-  const wz = ZS.map((_, j) => (j === 0 || j === J - 1 ? 12 : j === AV_Z ? 18 : 11));
+  // (The outer ring: 14 m, room to overtake at speed; the cross avenue
+  // 14 m; the town's streets 10-12 m by the map's composition, one or two
+  // single-lane streets on denser maps.)
+  const wx = XS.map((_, i) => (i === 0 || i === I - 1 ? PORT_FRAME.ringWidth : i === AV_X ? 14 : st.widths[Math.floor(R() * st.widths.length)]));
+  for (const i of XS.map((_, i) => i).filter((i) => i > 0 && i < I - 1 && i !== AV_X).sort(() => R() - 0.5).slice(0, st.lanes)) wx[i] = 7.5;
+  // (The middle avenue carries the stone viaduct: 14-18 m; 18 m under the
+  // viaduct, a lane either side of its ramps and piers, as downtown's
+  // elevated road.)
+  const wz = ZS.map((_, j) => (j === 0 || j === J - 1 ? 12 : j === AV_Z ? st.midW : 11));
   const edges = [];
   const add = (a, b, o) => edges.push({ id: edges.length, a: a.id, b: b.id, kind: "road", curve: 0, pts: [{ x: a.x, z: a.z }, { x: b.x, z: b.z }], ...o });
   for (let i = 0; i < I; i++)
     for (let j = 0; j < J; j++) {
       const n = at(i, j);
       if (i < I - 1) add(n, at(i + 1, j), { width: wz[j], ring: j === 0 || j === J - 1, avenue: j === AV_Z, quay: j === 0 || j === J - 1, cell: [i, j, "h"] });
-      if (j < J - 1) add(n, at(i, j + 1), { width: wx[i], ring: i === 0 || i === I - 1, avenue: i === AV_X, cell: [i, j, "v"] });
+      if (j < J - 1) add(n, at(i, j + 1), { width: wx[i], ring: i === 0 || i === I - 1, avenue: i === AV_X, cell: [i, j, "v"], ...(wx[i] < 8 ? { narrow: true } : {}) });
     }
-  // The old town's stone viaduct: an elevated road on arches along the
-  // z = -54 avenue, over the x = -14 and x = 26 crossings (the same road,
-  // ramps, piers and two-level driving as downtown's elevated road;
-  // citygen.makeOverpass). Its feet: x = -40 and x = 53.
-  const line = Array.from({ length: I }, (_, i) => at(i, AV_Z));
-  const F1 = { x: viaduct[0], z: ZS[AV_Z] }, F2 = { x: viaduct[1], z: ZS[AV_Z] };
-  const seg = (x) => { const k = XS.findIndex((v, i) => v <= x && XS[i + 1] > x); return { k, a: line[k], b: line[k + 1] }; };
-  const overpass = makeOverpass(nodes, edges, { pts: [F1, F2], feet: [[line, seg(F1.x)], [line, seg(F2.x)]], curved: false }, "stone");
+  // The old town's stone viaducts: elevated roads on arches along the
+  // middle avenue, over two or more crossings (the same road, ramps, piers
+  // and two-level driving as downtown's elevated roads; citygen), one or
+  // two by the map's composition, where and how high by the seed.
+  const overpasses = placeOverpasses(nodes, edges, R, { I, J, avX: [AV_X], avZ: [AV_Z], at, count: st.viaducts, opH: st.opH, straightOnly: true });
+  for (const op of overpasses) op.style = "stone";
   edges.forEach((e, k) => (e.id = k));
-  return { nodes, edges, xs: XS, zs: ZS, removed: [], overpass, at };
+  return { nodes, edges, xs: XS, zs: ZS, removed: [], overpasses, overpass: overpasses[0] || null, at };
 }
 
 // Mounds for a ship: the flat deck and its two gangways (eased at both
@@ -156,27 +222,50 @@ function shipMounds(s) {
   return [deck, ...ramps];
 }
 
-export function buildPort(seed) {
+export function buildPort(seed, comp = null) {
   // (The shared raster helpers work on this map's frame while it is built.)
   rasterFrame(PH);
   try {
-    return buildPortIn(seed);
+    return buildPortIn(seed, comp || drawComposition(seed, PORT_SALT));
   } finally {
     rasterFrame();
+    XS = [...XS0];
+    ZS = [-PORT.quayRoad, 0, PORT.quayRoad];
+    AV_X = 4;
   }
 }
-function buildPortIn(seed) {
+const PORT_SALT = 0x51ed270b;
+// The port's structural knobs from its composition weights.
+function portStructure(c, R) {
+  return {
+    widths: c.dense > 0.65 ? [10, 10, 11] : c.open > 0.65 ? [11, 12, 12] : [10, 11, 11, 12],
+    lanes: Math.min(2, Math.floor(R() * (1 + c.dense * 2.2))),
+    midW: c.open > 0.6 ? 18 : [14, 16, 18][Math.floor(R() * 3)],
+    viaducts: c.elevated > 0.6 ? 2 : 1,
+    opH: () => Math.round((4.9 + c.elevated * 0.7 + R() * 0.4) * 10) / 10,
+    hills: Math.max(1, Math.round(1 + c.hill * 5 + (R() - 0.5))),
+    hScale: Math.round((0.85 + c.hill * 0.35) * 100) / 100,
+  };
+}
+function buildPortIn(seed, comp) {
   const R = mulberry32(seed);
+  const st = portStructure(comp, R);
+  {
+    const lat = portLattice(R, comp);
+    XS = lat.xs;
+    ZS = lat.zs;
+    AV_X = lat.avX;
+  }
   // ---- this run's waterfront (by seed): which corner the lighthouse pier
   // stands on, where each ship lies along its quay (which pair of streets
   // its gangways come down to, which way its stern points), where the
   // viaduct crosses the middle avenue.
-  const pier = pierAt(R() < 0.5 ? 1 : -1, R() < 0.5 ? 1 : -1);
+  const pier = pierAt(R() < 0.5 ? 1 : -1, R() < 0.5 ? 1 : -1, pierShape(R, XS));
   const ships = PORT.ships.map((base) => {
     // (Gangway pairs: two neighbouring cross streets; the ship clear of
     // the map's edge and, on the pier's quay, of the pier's platform.)
     const options = [];
-    for (const [g0, g1] of [[-90, -54], [-54, -14], [-14, 26], [26, 62], [62, 90]])
+    for (const [g0, g1] of XS.slice(1, -2).map((v, i) => [v, XS[i + 2]]))
       for (const stern of ["west", "east"])
         for (let dx = -10; dx <= 10; dx += 2) {
           const x = (g0 + g1) / 2 + dx, sx = stern === "west" ? -1 : 1;
@@ -185,14 +274,14 @@ function buildPortIn(seed) {
           // (Gangways off the stern castle and quarterdeck, 14 m, and in from the bow.)
           if ([g0, g1].some((g) => (g - x) * sx > base.len - 24 || (g - x) * -sx > base.len - 6)) continue;
           if (base.side === pier.mz && ends[0] < pier.plat.x1 + 4 && ends[1] > pier.plat.x0 - 4) continue;
-          if (base.side === pier.mz && Math.abs(g0 - pier.x) < 14) continue;
+          if (base.side === pier.mz && [g0, g1].some((g) => Math.abs(g - pier.x) < 14)) continue;
           options.push({ x, gangways: [g0, g1], stern });
         }
     const o = options[Math.floor(R() * options.length)];
     return { ...base, ...o };
   });
-  const viaduct = globalThis.__portViaduct || VIADUCTS[Math.floor(R() * VIADUCTS.length)];
-  const graph = graphFor(viaduct);
+  const graph = graphFor(R, st);
+  const viaduct = graph.overpass ? [graph.overpass.a.x, graph.overpass.end.x].sort((a, b) => a - b) : null;
   const { at } = graph;
   // ---- exits: the town's two land sides (west, east), a gate on the
   // middle avenue each side and a third on a quay road's end (by seed;
@@ -211,7 +300,7 @@ function buildPortIn(seed) {
     exits.push({ id: `${s.id}-${Math.round(s.dx ? n.z : n.x)}`, name: s.name, dx: s.dx, dz: s.dz, x: s.dx ? s.dx * GATE : n.x, z: s.dz ? s.dz * GATE : n.z, anchor: { x: n.x, z: n.z }, gate: GATE });
   }
   const { kind, near } = rasterRoads(graph, exits);
-  const ramps = rampSolids(graph.overpass);
+  const ramps = graph.overpasses.flatMap((op) => rampSolids(op));
   for (const q of ramps)
     for (let r = cellOf(q.z - q.d / 2); r <= cellOf(q.z + q.d / 2 - 0.01); r++)
       for (let c = cellOf(q.x - q.w / 2); c <= cellOf(q.x + q.w / 2 - 0.01); c++) if (r >= 0 && c >= 0 && r < N && c < N) kind[r * N + c] = 11;
@@ -556,7 +645,7 @@ function buildPortIn(seed) {
   const pierSolids = [];
   {
     // (Laid out as at the south-west corner, mirrored to this run's.)
-    const B = PIER0, P = B.plat, hw = B.w / 2, wall0 = (x0, x1, z0, z1) => {
+    const B = pier.shape, P = B.plat, hw = B.w / 2, wall0 = (x0, x1, z0, z1) => {
       const along = x1 - x0 > z1 - z0, L = along ? x1 - x0 : z1 - z0;
       for (let a = 0; a < L - 0.1; a += 30) {
         const b = Math.min(L, a + 30);
@@ -638,10 +727,22 @@ function buildPortIn(seed) {
   // The pier: from the quay road's west end, out along the pier, round
   // the loop and back (deck: drawn by the port renderer, no kerbs).
   {
-    const q = nodes.find((n) => n.x === (pier.mx > 0 ? XS[0] : XS[XS.length - 1]) && n.z === pier.mz * PORT.quayRoad);
-    const a = node(pier.x, pier.mz * PORT.quayRoad);
+    const qz = pier.mz * PORT.quayRoad;
+    const a = node(pier.x, qz);
     a.deck = false;
-    link(q, a, 11, { pier: true, deck: false });
+    if (Math.abs(pier.x) > RING_X) {
+      // (Past the ring road's end: a short road on from the corner.)
+      const q = nodes.find((n) => n.x === (pier.mx > 0 ? XS[0] : XS[XS.length - 1]) && n.z === qz);
+      link(q, a, 11, { pier: true, deck: false });
+    } else {
+      // (Off the quay road between two streets: the quay road's segment
+      // there is split at the pier's mouth.)
+      const e = edges.find((q) => q.kind === "road" && q.quay && Math.abs(q.pts[0].z - qz) < 0.01 && Math.min(q.pts[0].x, q.pts[1].x) < pier.x && Math.max(q.pts[0].x, q.pts[1].x) > pier.x);
+      const [P, Q] = [nodes[e.a], nodes[e.b]];
+      edges.splice(edges.indexOf(e), 1);
+      for (const [u, v] of [[P, a], [a, Q]]) edges.push({ ...e, id: edges.length, a: u.id, b: v.id, pts: [{ x: u.x, z: u.z }, { x: v.x, z: v.z }] });
+      edges.forEach((q, k) => (q.id = k));
+    }
     const loop = pier.loop.map(([x, z]) => node(x, z));
     link(a, loop[0], pier.w, { pier: true });
     for (let k = 0; k < 4; k++) link(loop[k], loop[(k + 1) % 4], 10, { pier: true, onDeck: true });
@@ -653,13 +754,18 @@ function buildPortIn(seed) {
   const allSolids = [...obstacles, ...shipSolids, ...quaySolids];
   const inYard = () => false; // (no north strip now)
   const offPier = (x, z, pad) => {
-    const [bx, bz] = pier.map(x, z); // (in the south-west frame)
-    return !(bx > PIER0.plat.x0 - pad && bx < PIER0.x + PIER0.w / 2 + pad + 2 && bz > PORT.quayRoad - 8 - pad);
+    const P = pier.plat;
+    if (x > P.x0 - pad && x < P.x1 + pad && z > P.z0 - pad && z < P.z1 + pad) return false;
+    // (The strip and its mouth on the quay road; past the ring road's
+    // end, the whole corner out to it.)
+    const zq = z * pier.mz, past = Math.abs(pier.x) > RING_X;
+    const inX = past ? x * pier.mx < pier.x * pier.mx + pier.w / 2 + pad + 2 : Math.abs(x - pier.x) < pier.w / 2 + pad + 2;
+    return !(inX && zq > PORT.quayRoad - 8 - pad);
   };
   const clearOf = (x, z, pad) => Math.abs(z) < QUAY - 1 && offPier(x, z, pad) && !inYard(x, z) && !modules.some((m) => x > m.area[0] - pad && x < m.area[1] + pad && z > m.area[2] - pad && z < m.area[3] + pad) && !allSolids.some((q) => Math.abs(q.x - x) < q.w / 2 + pad && Math.abs(q.z - z) < q.d / 2 + pad);
   // Hill streets: some old-town streets roll up and down (dunes.js), the
   // houses along them on stone bases.
-  const hs = hillStreets({ graph, kind, buildings, R, avoid: [...ramps, ...(graph.overpass?.pillars || [])], cellOf, N, KIND, MODULE, SIDEWALK });
+  const hs = hillStreets({ graph, kind, buildings, R, avoid: [...ramps, ...graph.overpasses.flatMap((op) => op.pillars)], cellOf, N, KIND, MODULE, SIDEWALK, want: st.hills, hScale: st.hScale });
   mounds.push(...hs.mounds);
   for (const e of edges) if (e.kind === "road" && graph.edges[e.id]?.hill) e.hill = true;
   const roadGraph = { nodes: graph.nodes, edges: graph.edges };
@@ -762,29 +868,49 @@ function buildPortIn(seed) {
   const pierHz = { kind: "hazards", items: [], flyers: [], vehicles: [], solids: [], hazards: [], deck: "P" };
   {
     // (Laid out as at the south-west corner, mirrored to this run's.)
+    // (Laid out in the pier's own frame - loop east of the strip - and
+    // mirrored to this run's: sx the overall mirror in x.)
     const mry = (ry) => {
-      const r = pier.mx < 0 ? -ry : ry;
+      const r = pier.sx < 0 ? -ry : ry;
       return pier.mz < 0 ? Math.PI - r : r;
     };
     const FLm = (kind, x, z, ry = 0, extra) => FL(kind, ...pier.map(x, z), mry(ry), extra);
     const clusterM = (x, z, ry, k) => cluster(...pier.map(x, z), mry(ry), k);
-    const P = PIER0.plat, sx0 = P.x1 - 0.6 - 7.2, sx1 = P.x1 - 0.6;
-    [[64 + PZ, 72.5 + PZ], [72.5 + PZ, 80.5 + PZ], [80.5 + PZ, 89 + PZ]].forEach(([z0, z1], i) => {
-      const [x, z] = pier.map((sx0 + sx1) / 2, (z0 + z1) / 2);
-      const st = [i === 2, i === 0, false, true];
-      if (pier.mz < 0) [st[0], st[1]] = [st[1], st[0]];
-      if (pier.mx < 0) [st[2], st[3]] = [st[3], st[2]];
-      buildings.push({ x, z, w: sx1 - sx0, d: z1 - z0, h: 6 + i * 0.8, color: i, district: "residential", style: "historic", street: st, pier: true });
-    });
-    // Plaza (x -67 .. -53): cafe sets and stalls in two loose rows.
-    const px = [-63.5 + PX, -57.5 + PX];
-    [[px[0], 66, 2], [px[1], 67, 0], [px[0], 73, 1], [px[1], 75, 2], [px[0], 81, 3], [px[1], 83, 2], [px[0], 89.5, 0], [px[1], 91, 5]].forEach(([x, z0, k], i) => {
-      const z = z0 + PZ;
-      if (k === 0) FLm("stall", x, z, Math.PI / 2);
-      else clusterM(x, z, Math.PI / 2, k + i);
-    });
-    for (let x = -101; x <= -50; x += 4.5) clusterM(x + PX, P.z1 - 1.6, 0, (x * 7) & 3 ? 0 : 1);
-    for (const [x, z] of [[-94.5, 72], [-80.5, 72], [-94.5, 84], [-80.5, 84], [-54, 92], [-54, 63], [-66, 95.5]].map(([x, z]) => pier.map(x + PX, z + PZ))) pierHz.hazards.push({ id: pierHz.hazards.length, type: "keg", x, z, y: 0.05, ry: 0, ship: "P" });
+    const S = pier.shape, P = S.plat, loopX1 = S.loop[1][0] + 5;
+    const sx0 = P.x1 - 0.6 - 7.2, sx1 = P.x1 - 0.6;
+    // A terrace of small shops at the platform's far end (if the loop
+    // leaves room for it).
+    if (sx0 > loopX1 + 1) {
+      const z0 = P.z0 + 4, step = Math.min(8.5, (P.z1 - P.z0 - 10) / 3);
+      [0, 1, 2].forEach((i) => {
+        const a = z0 + step * i, b = a + step;
+        const [x, z] = pier.map((sx0 + sx1) / 2, (a + b) / 2);
+        const st = [i === 2, i === 0, false, true];
+        if (pier.mz < 0) [st[0], st[1]] = [st[1], st[0]];
+        if (pier.sx < 0) [st[2], st[3]] = [st[3], st[2]];
+        buildings.push({ x, z, w: sx1 - sx0, d: b - a, h: 6 + i * 0.8, color: i, district: "residential", style: "historic", street: st, pier: true });
+      });
+    }
+    // Plaza between the loop and the shops: cafe sets and stalls in two
+    // loose rows (where there is room).
+    const px = [sx0 - 10.5, sx0 - 4.5].filter((x) => x > loopX1 + 2.5);
+    if (!px.length) px.push((loopX1 + sx0) / 2);
+    const rows = [0, 1, 7, 9, 15, 17, 23.5, 25].map((dz) => P.z0 + dz + (P.z1 - P.z0 - 38) / 2);
+    if (px.length)
+      rows.forEach((z, i) => {
+        const x = px[i % px.length], k = [2, 0, 1, 2, 3, 2, 0, 5][i];
+        if (k === 0) FLm("stall", x, z + 6, Math.PI / 2);
+        else clusterM(x, z + 6, Math.PI / 2, k + i);
+      });
+    for (let x = P.x0 + 6; x <= P.x1 - 11; x += 4.5) clusterM(x, P.z1 - 1.6, 0, Math.round(x * 7) & 3 ? 0 : 1);
+    // (A wide strip behind the loop, off the pier's own side: cargo along
+    // its parapet, clear of the way in.)
+    if (S.back >= 11) for (let z = S.loop[0][1] + 3; z <= P.z1 - 5; z += 4.5) clusterM(P.x0 + 2.2, z, Math.PI / 2, Math.round(z * 5) & 3);
+    // Explosive kegs round the tower's lawn and by the shops.
+    const L0 = S.light, kegs = [[L0.x - 7, L0.z - 6], [L0.x + 7, L0.z - 6], [L0.x - 7, L0.z + 6], [L0.x + 7, L0.z + 6]];
+    if (P.x1 - 9 > loopX1 + 1) kegs.push([P.x1 - 9, P.z1 - 6], [P.x1 - 9, P.z0 + 3]);
+    if (P.x1 - 21 > loopX1 + 1) kegs.push([P.x1 - 21, P.z1 - 2.5]);
+    for (const [x, z] of kegs.map(([x, z]) => pier.map(x, z))) pierHz.hazards.push({ id: pierHz.hazards.length, type: "keg", x, z, y: 0.05, ry: 0, ship: "P" });
   }
   // The town's outer strips (west and east of the ring road, between the
   // gates): market, cafe and square sites, and the same small clusters
@@ -793,7 +919,7 @@ function buildPortIn(seed) {
   for (const sd of [-1, 1]) {
     const cuts = exits.filter((e) => e.dx === sd).map((e) => e.anchor.z);
     // (The pier's corner stops short of the road out to the pier.)
-    const atPier = sd === -pier.mx;
+    const atPier = sd === -pier.mx && Math.abs(pier.x) > RING_X;
     const top = atPier && pier.mz > 0 ? PORT.quayRoad - 9 : QUAY - 3;
     const spans = [];
     let lo = atPier && pier.mz < 0 ? -(PORT.quayRoad - 9) : -QUAY + 3;
@@ -819,7 +945,7 @@ function buildPortIn(seed) {
   // sites and the gates.
   for (const sd of [-1, 1])
     for (const z of [-44, -26, 26, 44]) {
-      if (sd === -pier.mx && z * pier.mz > PORT.quayRoad - 12) continue; // (the road out to the pier)
+      if (sd === -pier.mx && Math.abs(pier.x) > RING_X && z * pier.mz > PORT.quayRoad - 12) continue; // (the road out to the pier)
       if (sideSegs.some((g) => Math.sign(g.x) === sd && Math.abs(g.z - z) < 12) || exits.some((e) => e.dx === sd && Math.abs(e.anchor.z - z) < 10)) continue;
       trees.push({ x: sd * (PH - 8.5), z });
     }
@@ -846,7 +972,7 @@ function buildPortIn(seed) {
     if (b.cafe) b.brand = "cafe";
     if (b.distillery) b.brand = "rum";
   }
-  const startEdge = { x: 26, z: -16 };
+  const startEdge = { x: XS[AV_X], z: Math.round((ZS[0] + ZS[1]) / 2 + 2) };
   const start = { x: startEdge.x, z: startEdge.z, angle: 0, along: { x: 0, z: -1 } };
   return {
     id: "port",
@@ -869,7 +995,9 @@ function buildPortIn(seed) {
     alleys: [],
     miniPassages: passages,
     exits,
-    overpasses: [graph.overpass],
+    overpasses: graph.overpasses,
+    composition: comp,
+    structure: { lines: XS.length, xs: [...XS], zs: [...ZS], avenue: XS[AV_X], viaducts: graph.overpasses.length, lanes: graph.edges.filter((e) => e.narrow).length, hills: st.hills },
     graph: { nodes, edges },
     streetProps,
     parking,
@@ -890,10 +1018,11 @@ function buildPortIn(seed) {
     // deck's span in z whichever side of the town.)
     ships: ships.map((s) => ({ ...s, deckH: PORT.deckH, zN: s.z - s.side * s.beam, zS: s.z + s.side * s.beam, zMin: s.z - s.beam, zMax: s.z + s.beam, xW: s.x - s.len, xE: s.x + s.len })),
     decks,
-    pier: { ...pier, map: undefined },
+    pier: { ...pier, map: undefined, shape: undefined, len: pier.shape.plat.z0 - PORT.quay, entrance: pier.shape.back },
     viaduct,
-    lighthouse: { ...pier.light, fall: { x: 0, z: pier.mz } },
-    dry: [{ x0: pier.x - pier.w / 2 - 0.6, x1: pier.x + pier.w / 2 + 0.6, z0: pier.mz > 0 ? QUAY - 1 : -(PIER0.plat.z0 + 1), z1: pier.mz > 0 ? PIER0.plat.z0 + 1 : -(QUAY - 1) }, { ...pier.plat }],
+    // (The door faces the way in: the loop's corner at the strip.)
+    lighthouse: { ...pier.light, fall: { x: 0, z: pier.mz }, doorRy: Math.atan2(-(pier.loop[0][0] - pier.light.x), -(pier.loop[0][1] - pier.light.z)) },
+    dry: [{ x0: pier.x - pier.w / 2 - 0.6, x1: pier.x + pier.w / 2 + 0.6, z0: pier.mz > 0 ? QUAY - 1 : -(pier.shape.plat.z0 + 1), z1: pier.mz > 0 ? pier.shape.plat.z0 + 1 : -(QUAY - 1) }, { ...pier.plat }],
     quays: [-QUAY, QUAY],
     quayCranes,
     raster: { kind, near, N, CELL: 1, half: PH },
@@ -952,14 +1081,22 @@ export function generatePort(seed = randomSeed()) {
   // (The shuffled town does not always leave a street for a hill: a
   // valid town with one is preferred, within a few tries.)
   let fallback = null;
-  for (let attempt = 0; attempt < 12; attempt++) {
+  const comp = drawComposition(seed, PORT_SALT);
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  for (let attempt = 0; attempt < 16; attempt++) {
     const s = (seed + attempt * 7919) >>> 0;
-    const L = buildPort(s);
-    const v = validatePort(L);
+    const L = buildPort(s, comp);
+    let v = validatePort(L);
+    // (Before play: every vehicle class can reach the whole map.)
+    if (v.ok) {
+      const pp = playableProblems(L);
+      if (pp.length) v = { ok: false, problems: pp };
+    }
     if (v.ok) {
       L.seed = seed;
       L.mapSeed = s;
       L.attempts = attempt + 1;
+      L.genMs = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
       if (L.counts.hills > 0) return L;
       fallback ||= L;
       if (attempt >= 5) return fallback;

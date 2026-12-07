@@ -111,8 +111,25 @@ export const DEFAULT_MAP = "downtown";
 export const STAGE_MAPS = Object.freeze(Object.values(MAPS).filter((m) => m.stage).map((m) => m.id));
 
 // The layout a run on this map plays on (the simulation's cityGenerator).
+// (Bounded and reproducible: should a seed ever find no valid map in its
+// own retries, the next session seeds are tried and the layout records the
+// seed it came from - a session never fails to start.)
 export function mapGenerator(seed, mapId = DEFAULT_MAP) {
-  return getMap(mapId).generate(seed);
+  return generateWithFallback(getMap(mapId).generate, seed);
+}
+export function generateWithFallback(generate, seed, tries = 4) {
+  let last;
+  for (let k = 0; k < tries; k++) {
+    try {
+      const L = generate(seed == null ? seed : (seed + k) >>> 0);
+      if (k && L) L.fallbackFrom = seed;
+      return L;
+    } catch (e) {
+      last = e;
+      if (seed == null) break;
+    }
+  }
+  throw last;
 }
 
 // A built main-stage map.

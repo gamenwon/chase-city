@@ -229,14 +229,16 @@ function newRun(id, seed) {
   result = null;
   input.clear();
 }
-// Options popup: RESTART (after the confirmation): the same map (the same
-// city) from the very start: clock, score, durability, police, debris and
-// the three items all back to the start; not a continue. Coins picked up
-// so far are kept (as when leaving for the main screen).
+// Options popup: RESTART (after the confirmation): the mission from the
+// very start on a freshly generated map (map diversity pass: every retry
+// a new seed and a new layout, unless ?seed= fixes the map): clock, score,
+// durability, police, debris and the three items all back to the start;
+// not a continue. Coins picked up so far are kept (as when leaving for the
+// main screen).
 function restartRun() {
   if (state !== "paused" || !renderer) return;
   menus.hideOptions();
-  newRun(sim.missionId, sim.layout.seed);
+  newRun(sim.missionId);
   ui.setMissionHud(sim, missionNumber());
   startGame();
 }

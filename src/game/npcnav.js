@@ -75,7 +75,10 @@ export function avoidPoint(sim, body, t, radius, speed) {
 export function watchStuck(sim, body, { pushing, wall, radius, dt }) {
   const now = sim.elapsed;
   const N = NPCNAV;
-  if (wall) body.wallHits = (body.wallHits || []).filter((t) => now - t < N.grindWindow).concat(now);
+  // (Old contacts drop out every frame, not only when a new one comes: a
+  // car that has come free and drives off is not grinding any more.)
+  body.wallHits = (body.wallHits || []).filter((t) => now - t < N.grindWindow);
+  if (wall) body.wallHits.push(now);
   if (body.recovery && now < body.recovery.until) return false;
   if (body.recovery) {
     body.recovery = null;

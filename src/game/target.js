@@ -156,6 +156,10 @@ export function createTarget(sim, opts = {}) {
   if (!pick) return null;
   for (const s of segs) {
     const pos = lanePoint(s.from, s.to, segLength(s.from, s.to) / 2);
+    // (The spot itself within the distance band: on a bent or elevated
+    // segment the lane's middle is not the chord's.)
+    const dp = Math.hypot(pos.x - p.x, pos.z - p.z);
+    if (dp < dMin || dp > dMax) continue;
     if (sim.navigation.allowed(pos) && !sim.nearSolids(pos.x, pos.z, 2).length && (!opts.hidden || opts.hidden(pos))) {
       pick = s;
       break;
@@ -218,6 +222,9 @@ function chooseNext(sim, t, cur, prev) {
   const open = (n) => !((t.blocked.get(segKey(cur, n)) ?? -1) > sim.elapsed) && laneOpen(sim, cur, n);
   let options = neighboursOf(cur).filter((n) => (!prev || key(n) !== key(prev)) && open(n));
   if (!options.length) options = neighboursOf(cur).filter(open);
+  // (A road only marked after a stall, but physically clear, before one
+  // with a barricade or wreck actually across its lane.)
+  if (!options.length) options = neighboursOf(cur).filter((n) => laneOpen(sim, cur, n));
   if (!options.length) options = neighboursOf(cur).filter((n) => !((t.blocked.get(segKey(cur, n)) ?? -1) > sim.elapsed));
   if (!options.length) options = neighboursOf(cur);
   const toPlayer = { x: p.x - cur.x, z: p.z - cur.z };
@@ -294,7 +301,13 @@ export function updateTarget(sim, dt, t = sim.target) {
     t.next && (t.next.x - t.to.x) * (t.to.x - t.from.x) + (t.next.z - t.to.z) * (t.to.z - t.from.z) <= 0;
   let aim;
   // Back to the road along a route after backing out of a stall.
-  while (t.detour.length && Math.hypot(t.detour[0].x - t.x, t.detour[0].z - t.z) < 3) t.detour.shift();
+  // (A point close by that it is already past or alongside counts as
+  // reached too: at speed it would only circle it.)
+  const by = (q) => {
+    const dd = Math.hypot(q.x - t.x, q.z - t.z);
+    return dd < 3 || (dd < 6 && Math.abs(angleDelta(headingTo(t.x, t.z, q.x, q.z), t.angle)) > 1.2);
+  };
+  while (t.detour.length && by(t.detour[0])) t.detour.shift();
   if (t.detour.length) aim = t.detour[0];
   else if (t.next && d < 10) {
     const nl = NET ? Math.hypot(t.next.x - t.to.x, t.next.z - t.to.z) || 1 : SPACING;
@@ -393,9 +406,22 @@ export function updateTarget(sim, dt, t = sim.target) {
 // way in is clear, and get there along a real route round the obstacle.
 export function replanTarget(sim, t) {
   t.replans++;
-  t.blocked.set(segKey(t.from, t.to), sim.elapsed + 25);
-  t.blocked.set(segKey(t.to, t.from), sim.elapsed + 25);
   const here = nearestOf(t.x, t.z);
+  // (The road it is up against: from the nearest junction, the one it
+  // faces - not simply the road it last chose, which after an earlier
+  // replan is the way out, not the way that is shut.)
+  const ax = t.x - Math.sin(t.angle) * 6 - here.x, az = t.z - Math.cos(t.angle) * 6 - here.z, al = Math.hypot(ax, az);
+  let shut = [t.from, t.to];
+  if (al > 3) {
+    let best = 0.7;
+    for (const n of neighboursOf(here)) {
+      const nl = Math.hypot(n.x - here.x, n.z - here.z) || 1;
+      const dot = ((n.x - here.x) * ax + (n.z - here.z) * az) / (nl * al);
+      if (dot > best) (best = dot), (shut = [here, n]);
+    }
+  }
+  t.blocked.set(segKey(shut[0], shut[1]), sim.elapsed + 25);
+  t.blocked.set(segKey(shut[1], shut[0]), sim.elapsed + 25);
   t.from = here;
   t.to = chooseNext(sim, t, here, null);
   // (Not a road whose way in is itself blocked: a barricade, a wreck, a

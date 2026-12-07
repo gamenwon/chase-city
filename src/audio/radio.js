@@ -109,6 +109,9 @@ export class RadioDirector {
     const near = !!p && (sim.police || []).some((c) => c.state === "active" && Math.hypot(c.x - p.x, c.z - p.z) < RADIO.pursuitRange);
     // (The first one on the player's tail counts even if it started
     // close; after that, a new pursuit after a while with none close.)
+    // (The first pursuit call counts once it has been said: one pushed
+    // aside by a more urgent call comes again while they are close.)
+    if (s.pursued && this.lastSaid.pursuit == null && this.pending?.id !== "pursuit") s.pursued = false;
     if (near && now > RADIO.startDelay + 2 && (!s.pursued || (!s.near && now - s.nearAt > RADIO.pursuitGap))) {
       s.pursued = true;
       out.push("pursuit");

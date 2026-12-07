@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
-import { generateCity, overpassHeight } from "../src/world/citygen.js";
+import { generateCity, overpassHeight, rampLength } from "../src/world/citygen.js";
 import { createLayout, resolveBuilding } from "../src/world/layout.js";
 import { makePath, pointAt } from "../src/game/citygraph.js";
 import { hitPillar, breakPillar, overpassLocal, pillarSpan, overpassGapAt } from "../src/game/overpass.js";
@@ -48,16 +48,21 @@ const startAt = (s, op, back, side = 0) => {
 test("elevated roads: most cities get one, 2-3 blocks long (80 m+), some curved; the city connects without it", () => {
   let n = 0, curved = 0;
   for (let seed = 1; seed <= 24; seed++) {
-    const L = generateCity(seed), op = L.overpasses[0];
-    if (!op) continue;
+    const L = generateCity(seed);
+    if (!L.overpasses.length) continue;
     n++;
-    curved += op.curved;
-    assert.ok(op.L >= 80, `seed ${seed}: ${op.L.toFixed(0)} m`);
-    assert.equal(op.R, 28, "long, eased ramps");
-    // Gradual: the steepest part of a ramp is under 17 degrees.
-    let steep = 0;
-    for (let t = 0; t < op.R; t += 0.5) steep = Math.max(steep, (overpassHeight(op, t + 0.5) - overpassHeight(op, t)) / 0.5);
-    assert.ok(Math.atan(steep) < (17 * Math.PI) / 180, `slope ${steep.toFixed(2)}`);
+    // (Map diversity: one or more, of varied height; each ramp as long as
+    // its height needs - 28 m at the 5.2 m standard, longer for higher.)
+    for (const op of L.overpasses) {
+      curved += op.curved;
+      assert.ok(op.L >= 80, `seed ${seed}: ${op.L.toFixed(0)} m`);
+      assert.equal(op.R, rampLength(op.H), "long, eased ramps");
+      assert.ok(op.R >= 28);
+      // Gradual: the steepest part of a ramp is under 17 degrees.
+      let steep = 0;
+      for (let t = 0; t < op.R; t += 0.5) steep = Math.max(steep, (overpassHeight(op, t + 0.5) - overpassHeight(op, t)) / 0.5);
+      assert.ok(Math.atan(steep) < (17 * Math.PI) / 180, `slope ${steep.toFixed(2)}`);
+    }
   }
   assert.ok(n >= 15, `${n}/24 with an elevated road`);
   assert.ok(curved >= 3, `${curved} curved`);

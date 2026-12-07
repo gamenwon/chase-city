@@ -186,6 +186,9 @@ test("a real COIN RUSH run: the start call, then the police calls from what happ
   const c = s.police.find((c) => c.state === "active");
   d.lastStart = -99;
   d.busyUntil = -99;
+  // (A unit may already have gone down by itself in the run: its repeat
+  // gap cleared too, like the cooldowns above.)
+  delete d.lastSaid.unitDown;
   c.health = 0;
   c.lastDamageCause = "rammed";
   let down = null;

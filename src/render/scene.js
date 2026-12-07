@@ -36,6 +36,7 @@ import { CarrierRenderer } from "./carriers.js";
 import { PickupRenderer } from "./pickups.js";
 import { CheckpointRenderer } from "./checkpoints.js";
 import { PortRenderer } from "./port.js";
+import { BackgroundRenderer } from "./background.js";
 import { MAPS, DEFAULT_MAP } from "../world/maps.js";
 import { K, buildingGroup, coloredGeometry, playerCar, policeCar, parkBench, bakeStatic } from "./kit.js";
 const palette = [0xf34b32, 0xffbf22, 0x087cba, 0x13a783, 0xf38617, 0x2364ce];
@@ -149,6 +150,11 @@ export class CityRenderer {
     // (The pier and quay tops take the cobble texture like the streets.)
     this.gfx?.patch(this.port.material);
     this.port.setLayout(layout);
+    // Past the playable edge, drawn only: the distant city round DOWNTOWN,
+    // offshore vessels and a far shore round the port (no collision, no
+    // shadows; instanced, rebuilt with each new map).
+    this.backdrop = new BackgroundRenderer(this.scene);
+    this.backdrop.setLayout(layout);
     this.targetView = new TargetRenderer(this.scene);
     if (this.gfx.on) this.targetView.setGfx(this.gfx);
     // COIN RUSH: the three coin carriers.
@@ -305,6 +311,7 @@ export class CityRenderer {
     this.occlusion = new BuildingOcclusion(this.buildings);
     this.night.setLayout(layout);
     this.port.setLayout(layout);
+    this.backdrop.setLayout(layout);
     this.overpass.setLayout(layout);
     this.cells.setLayout(layout);
     this.layout = layout;
@@ -575,6 +582,7 @@ export class CityRenderer {
     this.pickups.update(sim, this.camera);
     this.checkpoints.update(sim);
     this.port.update(sim, dt);
+    this.backdrop.update(sim, dt);
     this.chaos.update(sim, this.camera);
     this.targetView.update(sim, this.camera, (k) => this.cameraRig.kick(k));
     this.carrierView.update(sim, (k) => this.cameraRig.kick(k));

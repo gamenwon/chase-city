@@ -239,15 +239,34 @@ export class PortRenderer {
       at(len * 0.5, b * kb);
       return pts;
     };
-    const L = [ring(-3, 0.72, 0.55), ring(-0.9, 0.86, 0.78), ring(0.3, 0.92, 0.86, 0.3), ring(1.5, 0.96, 0.92, 0.6), ring(2.5, 0.99, 0.97, 0.9), ring(H - 0.45, 1, 1, 1.2), ring(H - 0.03, 1, 1, 1.4)];
+    // (Map diversity pass: a stronger sheer - the bow and the stern castle
+    // rise well above the waist - for a deeper, more voluminous hull; the
+    // deck itself stays where it is.)
+    const L = [ring(-3, 0.72, 0.55), ring(-0.9, 0.86, 0.78), ring(0.3, 0.92, 0.86, 0.4), ring(1.5, 0.96, 0.92, 0.85), ring(2.5, 0.99, 0.97, 1.3), ring(H - 0.45, 1, 1, 1.9), ring(H - 0.03, 1, 1, 2.3)];
     const bands = [COPPER, 0x3a2a1e, OAK, WALE, BAND, OAK];
     const flip = dir < 0;
     for (let k = 0; k < L.length - 1; k++) loft(list, L[k], L[k + 1], bands[k], flip);
     fan(list, L[0], COPPER, !flip);
-    // Plank seams on the topsides (thin darker strakes) and a gilded rail.
-    for (const y of [0.95, 2.05, 3.05]) {
-      const r0 = ring(y - 0.04, y < 1.5 ? 0.945 : y < 2.5 ? 0.975 : 0.995, 0.95, 0.6), r1 = ring(y + 0.04, y < 1.5 ? 0.948 : y < 2.5 ? 0.978 : 0.998, 0.95, 0.6);
-      loft(list, r0.map((p) => [p[0] + (p[0] - s.x) * 0.002, p[1], p[2] + (p[2] - s.z) * 0.01]), r1.map((p) => [p[0] + (p[0] - s.x) * 0.002, p[1], p[2] + (p[2] - s.z) * 0.01]), SEAM, flip);
+    // Plank seams on the topsides (layered strakes, thin darker lines).
+    const kbAt = (y) => (y < 0.3 ? 0.86 + (y + 0.9) * 0.05 : y < 1.5 ? 0.92 + (y - 0.3) * 0.033 : y < 2.5 ? 0.96 + (y - 1.5) * 0.03 : 0.99 + (y - 2.5) * 0.0067);
+    const riseAt = (y) => (y < 0.3 ? 0.4 : y < 1.5 ? 0.4 + (y - 0.3) * 0.375 : y < 2.5 ? 0.85 + (y - 1.5) * 0.45 : 1.3 + (y - 2.5) * 0.4);
+    const out = (r, k) => r.map((p) => [s.x + (p[0] - s.x) * (1 + k * 0.2), p[1], s.z + (p[2] - s.z) * (1 + k)]);
+    for (const y of [-0.35, 0.6, 0.95, 1.25, 2.05, 2.75, 3.05, 3.4]) {
+      const r0 = ring(y - 0.035, kbAt(y), 0.95, riseAt(y)), r1 = ring(y + 0.035, kbAt(y), 0.95, riseAt(y));
+      loft(list, out(r0, 0.012), out(r1, 0.012), SEAM, flip);
+    }
+    // Two heavy wales standing proud of the planking (dark oak), the
+    // deck's edge picked out by a thick rubbing strake under the rail.
+    for (const [y, t] of [[0.3, 0.3], [2.5, 0.34], [H - 0.6, 0.26]]) {
+      const r0 = ring(y - t / 2, kbAt(y), 0.95, riseAt(y)), r1 = ring(y + t / 2, kbAt(y), 0.95, riseAt(y));
+      loft(list, out(r0, 0.028), out(r1, 0.028), 0x2a1c12, flip);
+    }
+    // Where the hull meets the sea: a dark contact shadow on the water and
+    // a thin foam line round the waterline.
+    {
+      const wl = ring(-0.88, 0.86, 0.78);
+      fan(list, out(wl, 0.1).map((p) => [p[0], -0.875, p[2]]), 0x123a55, !flip);
+      loft(list, out(wl, 0.012).map((p) => [p[0], -0.86, p[2]]), out(wl, 0.055).map((p) => [p[0], -0.86, p[2]]), 0xe8f4f6, flip);
     }
     // Deck: planks with seams (the drivable surface is the mound), the bow
     // and stern decks on the hull's own outline.
@@ -293,8 +312,19 @@ export class PortRenderer {
       if (o.kind === "bulwark") {
         const onDeck = !o.gangSide; // (deck edge, not a gangway side)
         if (onDeck) {
-          box(list, o.x, H + 0.55, o.z, o.w, 1.1, o.d, WALE);
-          box(list, o.x, H + 1.15, o.z, o.w + 0.1, 0.14, o.d + 0.25, TRIM);
+          // (Map diversity pass: the topsides carried up past the deck as
+          // a taller bulwark, painted outside like the hull's band, a cap
+          // rail and an open rail on posts above it: more hull to see,
+          // the same deck to drive.)
+          const along = o.w >= o.d, sgn = along ? Math.sign(o.z - s.z) || 1 : Math.sign(o.x - s.x) || 1;
+          box(list, o.x, H + 0.85, o.z, o.w, 1.7, o.d, WALE);
+          const ox = along ? 0 : sgn * (o.w / 2 + 0.04), oz = along ? sgn * (o.d / 2 + 0.04) : 0;
+          box(list, o.x + ox, H + 1.15, o.z + oz, along ? o.w : 0.06, 0.45, along ? 0.06 : o.d, BAND);
+          box(list, o.x + ox, H + 0.35, o.z + oz, along ? o.w : 0.06, 0.12, along ? 0.06 : o.d, TRIM);
+          box(list, o.x, H + 1.75, o.z, o.w + 0.1, 0.14, o.d + 0.25, TRIM);
+          const span = along ? o.w : o.d;
+          for (let k = -span / 2 + 0.4; k <= span / 2 - 0.3; k += 1.6) box(list, o.x + (along ? k : 0), H + 2.15, o.z + (along ? 0 : k), 0.1, 0.7, 0.1, TRIM);
+          box(list, o.x, H + 2.5, o.z, along ? o.w : 0.12, 0.1, along ? 0.12 : o.d, TRIM);
         }
       }
       if (o.kind === "quarterdeck") {

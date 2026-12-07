@@ -126,33 +126,47 @@ test("port town: hill streets roll up and down under every car (cobbled, the hou
 });
 
 test("port town: the lighthouse pier is dry ground out in the sea; a car drives out, round the lighthouse loop and back, never in the water; police reach it", () => {
-  const L = generatePort(1);
-  // (The pier stands on any corner of the waterfront by seed: positions
-  // below are given for the south-west one and mirrored to this run's.)
-  const Pr = L.pier, mx = Pr.mx, mz = Pr.mz, B = (x, z) => ({ x: x * mx, z: z * mz });
-  assert.equal(inWater(L, Pr.x, mz * (PIER.z0 + 6)), false, "the pier");
-  assert.equal(inWater(L, Pr.light.x, mz * (PIER.plat.z1 - 3)), false, "the platform");
-  assert.equal(inWater(L, mx * (PIER.x + PIER.w / 2 + 4), mz * (PIER.z0 + 6)), true, "beside the pier");
-  assert.equal(inWater(L, mx * (PIER.plat.x1 + 4), mz * (PIER.plat.z0 + 20)), true, "past the platform");
-  // Roads: the pier and its loop are on the graph (police route there).
-  const loop = Pr.loop.map(([x, z]) => L.graph.nodes.find((n) => n.x === x && n.z === z));
-  assert.ok(loop.every(Boolean));
-  for (const vehicle of ["starter", "monster", "mini"]) {
-    const s = make(1, vehicle);
-    s.start();
-    s.police.forEach((c, k) => Object.assign(c, { ...B(-40 - 6 * k, PORT.quayRoad), vx: 0, vz: 0 }));
-    Object.assign(s.player, { ...B(-80, PORT.quayRoad), angle: (mx > 0 ? 1 : -1) * Math.PI / 2, vx: 0, vz: 0, speed: 6 });
-    const [a, b, c, d] = PIER.loop;
-    const path = [[-80, PORT.quayRoad], [PIER.x, PORT.quayRoad], [PIER.x, PIER.z0 + 4], a, b, c, d, a, [PIER.x, PIER.z0 + 4], [PIER.x, PORT.quayRoad], [-70, PORT.quayRoad]].map(([x, z]) => B(x, z));
-    let policeOut = 0;
-    const f = drive(s, path, 60 * 60, 6, (sim) => {
-      sim.health = sim.hp = sim.maxHp;
-      sim.result = null;
-      for (const q of sim.police) if (q.state === "active" && q.z * mz > PIER.z0 && q.x * mx < PIER.x + 6) policeOut++; // (on the pier strip or past it)
-    });
-    assert.ok(f > 0, `${vehicle}: did not get out and back (at ${s.player.x.toFixed(1)},${s.player.z.toFixed(1)})`);
-    assert.equal(s.stats.splashes || 0, 0, `${vehicle}: never in the water`);
-    if (vehicle === "starter") assert.ok(policeOut > 0, "police followed out along the pier");
+  // (Map diversity: the pier's place, length, platform and entrance vary
+  // by seed; everything below is read from this run's own pier.)
+  for (const seed of [1, 4]) {
+    const L = generatePort(seed);
+    const Pr = L.pier, mz = Pr.mz, P = Pr.plat;
+    const near = mz > 0 ? PORT.quay : -PORT.quay; // (where the strip leaves the quay)
+    const onStrip = (k) => near + mz * k;
+    assert.equal(inWater(L, Pr.x, onStrip(4)), false, "the pier");
+    assert.equal(inWater(L, Pr.light.x, Pr.light.z), false, "the platform");
+    assert.equal(inWater(L, (P.x0 + P.x1) / 2, (P.z0 + P.z1) / 2), false, "the platform's middle");
+    assert.equal(inWater(L, Pr.x + Pr.w / 2 + 4, onStrip(4)), true, "beside the pier");
+    assert.equal(inWater(L, Pr.x - Pr.w / 2 - 4, onStrip(4)), true, "beside the pier (other side)");
+    assert.equal(inWater(L, Pr.light.x, mz > 0 ? P.z1 + 4 : P.z0 - 4), true, "past the platform");
+    // Roads: the pier and its loop are on the graph (police route there).
+    const loop = Pr.loop.map(([x, z]) => L.graph.nodes.find((n) => n.x === x && n.z === z));
+    assert.ok(loop.every(Boolean));
+    for (const vehicle of seed === 1 ? ["starter", "monster", "mini"] : ["armored", "super"]) {
+      const s = make(seed, vehicle);
+      s.start();
+      // From the quay road 34 m in toward the town, along the road graph to
+      // the pier, round the loop and back.
+      const quayZ = mz * PORT.quayRoad, inward = Pr.x < 0 ? 1 : -1;
+      const from = s.navigation.nearest({ x: Pr.x + inward * 34, z: quayZ });
+      const out = s.navigation.findPath(from, { x: loop[0].x, z: loop[0].z });
+      assert.ok(out.length >= 2, `${vehicle}: a route out to the pier`);
+      const [la, lb, lc, ld] = Pr.loop.map(([x, z]) => ({ x, z }));
+      const path = [{ x: from.x, z: from.z }, ...out.map((q) => ({ x: q.x, z: q.z })), la, lb, lc, ld, la, ...[...out].reverse().map((q) => ({ x: q.x, z: q.z })), { x: from.x, z: from.z }];
+      s.police.forEach((c, k) => Object.assign(c, { x: from.x + inward * (8 + 6 * k), z: from.z, vx: 0, vz: 0 }));
+      const h0 = Math.atan2(-(path[1].x - path[0].x), -(path[1].z - path[0].z));
+      Object.assign(s.player, { x: from.x, z: from.z, angle: h0, vx: 0, vz: 0, speed: 6 });
+      let policeOut = 0;
+      const f = drive(s, path, 60 * 75, 6, (sim) => {
+        sim.health = sim.hp = sim.maxHp;
+        sim.result = null;
+        // (On the pier strip or out on the platform.)
+        for (const q of sim.police) if (q.state === "active" && Math.abs(q.z) > PORT.quay + 2 && (Math.abs(q.x - Pr.x) < 6 || (q.x > P.x0 && q.x < P.x1))) policeOut++;
+      });
+      assert.ok(f > 0, `${vehicle}: did not get out and back (at ${s.player.x.toFixed(1)},${s.player.z.toFixed(1)})`);
+      assert.equal(s.stats.splashes || 0, 0, `${vehicle}: never in the water`);
+      if (vehicle === "starter") assert.ok(policeOut > 0, "police followed out along the pier");
+    }
   }
 });
 

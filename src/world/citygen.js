@@ -39,6 +39,8 @@ import { bigsitePlan } from "../preview/locations/bigsite.js";
 import { hillStreets } from "../preview/locations/dunes.js";
 import { yardPlan } from "../preview/locations/yard.js";
 import { funparkPlan } from "../preview/locations/funpark.js";
+import { composition as drawComposition, RANGES } from "./composition.js";
+import { playableProblems } from "./reach.js";
 
 export const CITY_HALF = 108; // city edge (|x|, |z|)
 export const RING = 90; // ring road centre line
@@ -84,26 +86,88 @@ export function polyDist(px, pz, pts) {
 // downtown block the gas station, court, fountain park and depot were
 // built and tuned for) or two continuous rows of buildings. At least one
 // inner line has 39 m+ either side (room for an elevated road's ramps).
-function moduleLines(R) {
-  // Two long steps of 39-40.5 m: side by side (a roomy line between them:
-  // room for a curved elevated road's ramps), or one block apart (room for
-  // a straight one across two junctions); the other three share the rest
-  // (33-35.5 m each).
-  const gap = R() < 0.5 ? 1 : 2;
-  const r = Math.floor(R() * (5 - gap));
-  const steps = [];
-  for (let k = 0; k < 5; k++) steps.push(k === r || k === r + gap ? 39 + R() * 1.5 : 0);
-  let rest = 2 * RING - steps.reduce((a, v) => a + v, 0);
-  const free = steps.map((v, k) => (v ? -1 : k)).filter((k) => k >= 0);
-  const p = free.map(() => 0.93 + R() * 0.14), sum = p.reduce((a, v) => a + v, 0);
-  free.forEach((k, i) => (steps[k] = (p[i] / sum) * rest));
-  const out = [-RING];
-  for (const v of steps) out.push(Math.round((out.at(-1) + v) * 2) / 2);
-  out[out.length - 1] = RING;
-  return out;
+// (Map diversity pass) The steps vary per map: `roomy` long steps of
+// 39-41 m (elevated-road room; 1-3), a `split` step of 44-49 m cut in two
+// by a narrow lane (dense maps: two small blocks), `count` 4 steps instead
+// of 5 (open maps: long blocks), the rest 31.5-46 m with a per-map spread.
+// Returns the lines and the indexes of the narrow lane lines.
+function moduleLines(R, { roomy = 2, split = false, count = 5, spread = 0.07 } = {}) {
+  const span = 2 * RING;
+  for (let tries = 0; tries < 30; tries++) {
+    const steps = Array(count).fill(0);
+    const gap = R() < 0.5 ? 1 : 2;
+    const r = Math.floor(R() * (count - gap));
+    const roomyAt = new Set([r, r + gap]);
+    const order = steps.map((_, k) => k).sort(() => R() - 0.5);
+    if (roomy >= 3) roomyAt.add(order.find((k) => !roomyAt.has(k)));
+    if (roomy <= 1) roomyAt.delete(r + gap);
+    for (const k of roomyAt) steps[k] = 39 + R() * 2;
+    let splitAt = -1;
+    if (split) {
+      const c = order.filter((k) => !roomyAt.has(k));
+      splitAt = c[Math.floor(R() * c.length)];
+      steps[splitAt] = 42 + R() * 4;
+    }
+    const free = steps.map((v, k) => (v ? -1 : k)).filter((k) => k >= 0);
+    const rest = span - steps.reduce((a, v) => a + v, 0);
+    const p = free.map(() => 1 - spread + R() * 2 * spread), sum = p.reduce((a, v) => a + v, 0);
+    free.forEach((k, i) => (steps[k] = (p[i] / sum) * rest));
+    if (free.some((k) => steps[k] < 31 || steps[k] > (count === 4 ? 56 : 46))) continue;
+    const out = [-RING], narrow = [];
+    steps.forEach((v, k) => {
+      if (k === splitAt) {
+        out.push(Math.round((out.at(-1) + v / 2) * 2) / 2);
+        narrow.push(out.length - 1);
+      }
+      out.push(Math.round((out.at(-1) + (k === splitAt ? v / 2 : v)) * 2) / 2);
+    });
+    out[out.length - 1] = RING;
+    return { lines: out, narrow };
+  }
+  return moduleLines(R, {});
 }
-export function roadGraph(R) {
-  const xs = moduleLines(R), zs = moduleLines(R);
+// The map's structural knobs from its composition weights.
+export function structureOf(comp, R) {
+  const c = comp || { elevated: 0.5, hill: 0.5, dense: 0.4, open: 0.4 };
+  const axes = [{}, {}];
+  const both = R() < 0.5;
+  // Elevated: room for more ramps (a third long step on one axis).
+  if (c.elevated > 0.7) axes[both ? 0 : 1].roomy = 3;
+  // Dense: a narrow lane splits a block row (one axis, sometimes both;
+  // that axis keeps one long step).
+  const splitP = c.dense > 0.75 ? 1 : c.dense > 0.5 ? 0.65 : 0.15;
+  const splitOn = (k) => Object.assign(axes[k], { split: true, roomy: 1 });
+  if (R() < splitP) splitOn(both ? 1 : 0);
+  if (c.dense > 0.75 && R() < 0.5) splitOn(both ? 0 : 1);
+  // Open: one axis of four long steps (no split there).
+  if (c.open > 0.72 && R() < 0.7) {
+    const k = axes[0].split ? 1 : axes[1].split ? 0 : Math.floor(R() * 2);
+    if (!axes[k].split) Object.assign(axes[k], { count: 4, roomy: Math.min(axes[k].roomy || 2, 2) });
+  }
+  for (const a of axes) a.spread = 0.04 + R() * 0.12 + c.open * 0.06;
+  const opsTarget = c.elevated < 0.3 ? (R() < 0.5 ? 0 : 1) : c.elevated < 0.55 ? 1 : c.elevated < 0.75 ? 1 + (R() < 0.55 ? 1 : 0) : 2 + (R() < 0.4 ? 1 : 0);
+  return {
+    axes,
+    avenues: [1 + (c.elevated > 0.6 || (c.open > 0.7 && R() < 0.5) ? 1 : 0), 1 + (c.elevated > 0.8 && R() < 0.6 ? 1 : 0)],
+    widths: c.dense > 0.65 ? [9.5, 10, 10, 11] : c.open > 0.65 ? [11, 12, 12, 13] : [10, 11, 11, 12],
+    avenueW: c.open > 0.7 ? pick(R, [14, 15, 16]) : 14,
+    lanes: Math.min(2, Math.floor(R() * (1 + c.dense * 2.2))), // single-lane streets (7.5 m)
+    // (c.relaxed: the generator's last retries - a merged block and a
+    // plaza fewer, so every facility finds a block.)
+    merges: Math.max(0, Math.min(5, Math.round(0.4 + R() * 2 + c.open * 2.6 - c.dense * 0.8)) - (c.relaxed ? 2 : 0)),
+    overpasses: opsTarget,
+    opH: () => Math.round((4.8 + c.elevated * 0.8 + R() * 0.5) * 10) / 10,
+    greens: c.open > 0.7 && !c.relaxed ? 3 : c.dense > 0.75 ? 1 : 2,
+    plazas: Math.max(0, Math.min(3, Math.floor((c.open - 0.35) * 6 * (0.6 + R() * 0.4))) - (c.relaxed ? 1 : 0)),
+    hMul: Math.round((0.9 + c.dense * 0.35 - c.open * 0.15) * 100) / 100,
+    minis: 4 + Math.round(c.dense * 3),
+    hills: Math.max(1, Math.round(1 + c.hill * 5.5 + (R() - 0.5))),
+    hScale: Math.round((0.85 + c.hill * 0.35) * 100) / 100,
+  };
+}
+export function roadGraph(R, st = structureOf(null, R)) {
+  const mx = moduleLines(R, st.axes[0]), mz = moduleLines(R, st.axes[1]);
+  const xs = mx.lines, zs = mz.lines;
   const I = xs.length, J = zs.length;
   const roomy = (l) => {
     for (let i = 1; i < l.length - 1; i++) if (l[i] - l[i - 1] >= 39 && l[i + 1] - l[i] >= 39) return i;
@@ -119,10 +183,29 @@ export function roadGraph(R) {
     }
     return 1 + Math.floor(R() * (n - 2));
   };
-  const ia = pickLine(I, rx), ja = pickLine(J, rz);
-  // One width per line (a block side is one straight kerb).
-  const lineW = (n, av) => Array.from({ length: n }, (_, i) => (i === 0 || i === n - 1 ? 11 : i === av ? 14 : pick(R, [10, 11, 11, 12])));
-  const wx = lineW(I, ia), wz = lineW(J, ja);
+  // One or two avenues per axis (never a narrow lane line, not side by
+  // side).
+  const avenuesOn = (n, avoid, narrow, want) => {
+    const out = [];
+    for (let k = 0; k < 40 && out.length < want; k++) {
+      const i = out.length ? 1 + Math.floor(R() * (n - 2)) : pickLine(n, avoid);
+      if (narrow.includes(i) || out.some((q) => Math.abs(q - i) < 2)) continue;
+      out.push(i);
+    }
+    if (!out.length) for (let i = 1; i < n - 1; i++) if (!narrow.includes(i)) { out.push(i); break; }
+    return out;
+  };
+  const avX = avenuesOn(I, rx, mx.narrow, st.avenues[0]), avZ = avenuesOn(J, rz, mz.narrow, st.avenues[1]);
+  const ia = avX[0], ja = avZ[0];
+  // One width per line (a block side is one straight kerb): wide avenues,
+  // standard streets, single-lane streets (7.5 m) and the narrow lanes of
+  // a split block row (7 m).
+  const lineW = (n, avs, narrow) => Array.from({ length: n }, (_, i) => (i === 0 || i === n - 1 ? 11 : avs.includes(i) ? st.avenueW : narrow.includes(i) ? 7 : pick(R, st.widths)));
+  const wx = lineW(I, avX, mx.narrow), wz = lineW(J, avZ, mz.narrow);
+  {
+    const inner = [...wx.map((w, i) => ["x", i, w]), ...wz.map((w, j) => ["z", j, w])].filter(([ax, i, w]) => i > 0 && i < (ax === "x" ? I : J) - 1 && w < 14 && w > 7).sort(() => R() - 0.5);
+    for (const [ax, i] of inner.slice(0, st.lanes)) (ax === "x" ? wx : wz)[i] = 7.5;
+  }
   const nodes = [];
   const at = (i, j) => nodes[i * J + j];
   for (let i = 0; i < I; i++)
@@ -132,17 +215,18 @@ export function roadGraph(R) {
   for (let i = 0; i < I; i++)
     for (let j = 0; j < J; j++) {
       const n = at(i, j);
-      if (i < I - 1) addEdge(n, at(i + 1, j), { width: wz[j], ring: j === 0 || j === J - 1, avenue: j === ja, cell: [i, j, "h"] });
-      if (j < J - 1) addEdge(n, at(i, j + 1), { width: wx[i], ring: i === 0 || i === I - 1, avenue: i === ia, cell: [i, j, "v"] });
+      if (i < I - 1) addEdge(n, at(i + 1, j), { width: wz[j], ring: j === 0 || j === J - 1, avenue: avZ.includes(j), cell: [i, j, "h"], ...(wz[j] < 8 ? { narrow: true } : {}) });
+      if (j < J - 1) addEdge(n, at(i, j + 1), { width: wx[i], ring: i === 0 || i === I - 1, avenue: avX.includes(i), cell: [i, j, "v"], ...(wx[i] < 8 ? { narrow: true } : {}) });
     }
   // Merge a few pairs of blocks (one inner street segment removed: two
   // T-junctions and a long block, which gets a straight alley where the
   // street was). A block merges once at most; the network stays one.
   const alive = new Set(edges.map((e) => e.id));
   const keep = new Set();
-  for (const [i, j] of [[ia, rz], [rx, ja]]) if (i > 0 && j > 0 && i < I - 1 && j < J - 1) for (const e of edges) if (e.a === at(i, j).id || e.b === at(i, j).id) keep.add(e.id);
+  const keepAt = [...avX.map((i) => [i, rz]), ...avZ.map((j) => [rx, j]), ...avX.flatMap((i) => avZ.map((j) => [i, j]))];
+  for (const [i, j] of keepAt) if (i > 0 && j > 0 && i < I - 1 && j < J - 1) for (const e of edges) if (e.a === at(i, j).id || e.b === at(i, j).id) keep.add(e.id);
   const merged = new Set(), removed = [];
-  const target = 1 + Math.floor(R() * 3);
+  const target = st.merges;
   for (const e of edges.filter((e) => !e.ring && !e.avenue && !keep.has(e.id)).sort(() => R() - 0.5)) {
     if (removed.length >= target) break;
     const [i, j, dir] = e.cell;
@@ -160,9 +244,9 @@ export function roadGraph(R) {
   const list = edges.filter((e) => alive.has(e.id));
   list.forEach((e, k) => (e.id = k));
   for (const e of list) e.pts = polyline(nodes[e.a], nodes[e.b], 0);
-  const overpass = placeOverpass(nodes, list, R, { I, J, ia, ja, at });
+  const overpasses = placeOverpasses(nodes, list, R, { I, J, avX, avZ, at, count: st.overpasses, opH: st.opH });
   list.forEach((e, k) => (e.id = k));
-  return { nodes, edges: list, xs, zs, removed, overpass };
+  return { nodes, edges: list, xs, zs, removed, overpasses, overpass: overpasses[0] || null, avenues: { x: avX, z: avZ }, narrow: { x: mx.narrow, z: mz.narrow } };
 }
 
 // The blocks of the lattice: rectangles (two cells for a merged pair),
@@ -216,21 +300,54 @@ export function latticeBlocks(graph) {
 export const OVERPASS = Object.freeze({ H: 5.2, R: 28, W: 8.6, solidFrom: 0.7, clear: 3.6, rc: 16, pillarStep: 12 });
 const ease = (t) => t * t * (3 - 2 * t);
 // s at which an eased ramp reaches height h.
-function rampAt(h) {
+function rampAt(h, H = OVERPASS.H, Rr = OVERPASS.R) {
   let lo = 0, hi = 1;
   for (let k = 0; k < 30; k++) {
     const m = (lo + hi) / 2;
-    if (ease(m) * OVERPASS.H < h) lo = m;
+    if (ease(m) * H < h) lo = m;
     else hi = m;
   }
-  return lo * OVERPASS.R;
+  return lo * Rr;
 }
-function placeOverpass(nodes, edges, R, { I, J, ia, ja, at }) {
+// Ramp length for a deck height (the same steepness as the 5.2 m deck,
+// give or take).
+export const rampLength = (H) => Math.round(OVERPASS.R + (H - OVERPASS.H) * 4);
+// Elevated roads (map diversity pass): `count` of them (0-3), each its own
+// deck height, on any avenue or round any avenue crossing, never touching
+// another (decks and ramps apart).
+export function placeOverpasses(nodes, edges, R, { I, J, avX, avZ, at, count, opH, straightOnly = false }) {
+  const made = [];
+  const dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
+  const apart = (c) => made.every((op) => c.pts.every((p) => polyDist(p.x, p.z, op.pts) > op.W + 8) && op.pts.every((p) => polyDist(p.x, p.z, c.pts) > op.W + 8));
+  const hasSeg = (seg) => edges.some((q) => q.kind === "road" && ((q.a === seg.a.id && q.b === seg.b.id) || (q.a === seg.b.id && q.b === seg.a.id)));
+  for (let k = 0; k < count; k++) {
+    const H = opH ? opH() : OVERPASS.H;
+    let cands = [];
+    for (const ia of avX) for (const ja of avZ) cands.push(...overpassCands(nodes, edges, { I, J, ia, ja, at, H }));
+    // (Straight ones along each avenue are listed once per crossing.)
+    const seen = new Set();
+    cands = cands.filter((c) => {
+      const key = c.pts.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`).join("|");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return apart(c) && c.feet.every(([, seg]) => hasSeg(seg)) && dist(c.pts[0], c.pts.at(-1)) > 8;
+    });
+    if (!cands.length) break;
+    const curved = straightOnly ? [] : cands.filter((c) => c.curved), straight = cands.filter((c) => !c.curved);
+    const pool = curved.length && (R() < 0.5 || !straight.length) ? curved : straight;
+    if (!pool.length) break;
+    const c = pool[Math.floor(R() * pool.length)];
+    made.push(makeOverpass(nodes, edges, c, null, H));
+  }
+  return made;
+}
+function overpassCands(nodes, edges, { I, J, ia, ja, at, H }) {
+  const RL = rampLength(H);
   const inc = (n) => edges.filter((e) => e.a === n.id || e.b === n.id);
   const crossW = (n) => Math.max(8, ...inc(n).filter((e) => !e.avenue).map((e) => e.width), ...(inc(n).filter((e) => e.avenue).length > 2 ? [18] : []));
   const lineV = Array.from({ length: J }, (_, j) => at(ia, j)), lineH = Array.from({ length: I }, (_, i) => at(i, ja));
-  const clearH = rampAt(OVERPASS.clear);
-  const need = (n) => clearH + crossW(n) / 2 + 2.5; // foot -> first junction centre
+  const clearH = rampAt(OVERPASS.clear, H, RL);
+  const need = (n) => clearH + crossW(n) / 2 + 1.2; // foot -> first junction centre (3.6 m up at the crossing street's kerb, and a little)
   const dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
   const dir = (p, q) => ({ x: (q.x - p.x) / dist(p, q), z: (q.z - p.z) / dist(p, q) });
   // The segment of an avenue line a point lies in, if it keeps clear of
@@ -240,7 +357,7 @@ function placeOverpass(nodes, edges, R, { I, J, ia, ja, at }) {
       const a = line[k], b = line[k + 1], L = dist(a, b), u = dir(a, b);
       const t = (p.x - a.x) * u.x + (p.z - a.z) * u.z;
       const off = Math.abs((p.x - a.x) * u.z - (p.z - a.z) * u.x);
-      if (off < 0.5 && t >= 0 && t <= L) return dist(p, a) >= 12 && dist(p, b) >= 12 ? { k, a, b } : null;
+      if (off < 0.5 && t >= 0 && t <= L) return dist(p, a) >= 9.5 && dist(p, b) >= 9.5 ? { k, a, b } : null;
     }
     return null;
   };
@@ -248,7 +365,7 @@ function placeOverpass(nodes, edges, R, { I, J, ia, ja, at }) {
   // Straight, across 2-3 junctions.
   for (const line of [lineV, lineH])
     for (let t1 = 0; t1 < line.length - 1; t1++)
-      for (let t2 = t1 + 2; t2 < Math.min(line.length - 1, t1 + 4); t2++) {
+      for (let t2 = t1 + 2; t2 < Math.min(line.length - 1, t1 + 5); t2++) {
         const J1 = line[t1 + 1], J2 = line[t2], u = dir(line[t1], line[t1 + 1]);
         const F1 = { x: J1.x - u.x * need(J1), z: J1.z - u.z * need(J1) }, F2 = { x: J2.x + u.x * need(J2), z: J2.z + u.z * need(J2) };
         const s1 = segOf(line, F1), s2 = segOf(line, F2);
@@ -263,7 +380,7 @@ function placeOverpass(nodes, edges, R, { I, J, ia, ja, at }) {
       if (!aPrev || !bNext) continue;
       const uA = dir(aPrev, C), uB = dir(C, bNext);
       let F1 = null, F2 = null, s1 = null, s2 = null;
-      for (let d = OVERPASS.R + OVERPASS.rc + 4; d < OVERPASS.R + OVERPASS.rc + 40 && !s1; d += 2) {
+      for (let d = RL + OVERPASS.rc + 4; d < RL + OVERPASS.rc + 40 && !s1; d += 2) {
         const p = { x: C.x - uA.x * d, z: C.z - uA.z * d };
         const seg = segOf(A, p);
         // Junctions between the foot and the crossing are passed high.
@@ -273,7 +390,7 @@ function placeOverpass(nodes, edges, R, { I, J, ia, ja, at }) {
         });
         if (ok) (F1 = p), (s1 = seg);
       }
-      for (let d = OVERPASS.R + OVERPASS.rc + 4; d < OVERPASS.R + OVERPASS.rc + 40 && !s2; d += 2) {
+      for (let d = RL + OVERPASS.rc + 4; d < RL + OVERPASS.rc + 40 && !s2; d += 2) {
         const p = { x: C.x + uB.x * d, z: C.z + uB.z * d };
         const seg = segOf(B, p);
         const ok = seg && B.every((n) => {
@@ -292,20 +409,22 @@ function placeOverpass(nodes, edges, R, { I, J, ia, ja, at }) {
       }
       cands.push({ pts: [F1, ...arc, F2], feet: [[A, s1], [B, s2]], curved: true });
     }
-  if (!cands.length) return null;
-  const curved = cands.filter((c) => c.curved), straight = cands.filter((c) => !c.curved);
-  const pool = curved.length && (R() < 0.5 || !straight.length) ? curved : straight;
-  const c = pool[Math.floor(R() * pool.length)];
-  return makeOverpass(nodes, edges, c);
+  // (A ramp's length plus a flat top: the deck needs both ramps.)
+  return cands.filter((c) => {
+    let L = 0;
+    for (let k = 1; k < c.pts.length; k++) L += Math.hypot(c.pts[k].x - c.pts[k - 1].x, c.pts[k].z - c.pts[k - 1].z);
+    return L >= 2 * RL + 6;
+  });
 }
 // Build the elevated road along candidate c ({ pts, feet: [[line, seg],
 // [line, seg]], curved }) into the graph: its feet split the avenue
 // segments they stand in, avenues under it widen to 18 m, pillars go in
 // the median. (Exported: PORT CITY lays its stone viaduct with it.)
-export function makeOverpass(nodes, edges, c, style = null) {
+export function makeOverpass(nodes, edges, c, style = null, H = OVERPASS.H) {
+  const RL = H === OVERPASS.H ? OVERPASS.R : rampLength(H);
   const inc = (n) => edges.filter((e) => e.a === n.id || e.b === n.id);
   const crossW = (n) => Math.max(8, ...inc(n).filter((e) => !e.avenue).map((e) => e.width), ...(inc(n).filter((e) => e.avenue).length > 2 ? [18] : []));
-  const clearH = rampAt(OVERPASS.clear);
+  const clearH = rampAt(OVERPASS.clear, H, RL);
   const dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
   const dir = (p, q) => ({ x: (q.x - p.x) / dist(p, q), z: (q.z - p.z) / dist(p, q) });
   // Ramp feet become junctions on the avenue (the ground street carries
@@ -333,7 +452,7 @@ export function makeOverpass(nodes, edges, c, style = null) {
   let L = 0;
   for (let k = 1; k < c.pts.length; k++) L += dist(c.pts[k - 1], c.pts[k]);
   const u = dir(c.pts[0], c.pts[1]), uEnd = dir(c.pts.at(-2), c.pts.at(-1));
-  const op = { pts: c.pts, L, W: OVERPASS.W, H: OVERPASS.H, R: OVERPASS.R, a: { ...c.pts[0] }, u, n: { x: -u.z, z: u.x }, end: { ...c.pts.at(-1) }, uEnd, groundWidth: 18, curved: c.curved, destructible: false, ...(style ? { style } : {}) };
+  const op = { pts: c.pts, L, W: OVERPASS.W, H, R: RL, a: { ...c.pts[0] }, u, n: { x: -u.z, z: u.x }, end: { ...c.pts.at(-1) }, uEnd, groundWidth: 18, curved: c.curved, destructible: false, ...(style ? { style } : {}) };
   {
     // Middle point (where a collapse would centre; collapse is off).
     let acc = 0;
@@ -389,7 +508,7 @@ export function overpassHeight(op, s) {
 // 3.6 m), as axis-aligned boxes (ramps rise along an avenue). Only the
 // ramp's own width: the avenue's lanes either side stay open.
 export function rampSolids(op) {
-  const s0 = rampAt(OVERPASS.solidFrom), s1 = rampAt(OVERPASS.clear);
+  const s0 = rampAt(OVERPASS.solidFrom, op.H, op.R), s1 = rampAt(OVERPASS.clear, op.H, op.R);
   const out = [];
   for (const [p, u] of [[op.a, op.u], [op.end, { x: -op.uEnd.x, z: -op.uEnd.z }]]) {
     const cx = p.x + u.x * (s0 + s1) / 2, cz = p.z + u.z * (s0 + s1) / 2;
@@ -532,9 +651,10 @@ const YARD_BASE = ["parking", "carwash", "construction", "market", "cafe", "depo
 // sites, depots: more to wreck and blow up).
 const YARD_MORE = ["parking", "parking", "construction", "depot", "parking", "market", "construction", "cafe", "depot", "parking", "carwash", "construction", "market", "depot", "cafe", "carwash", "plaza"];
 const EDGE_MID = 101.75; // middle of the 95.5..108 strip
-export function buildCity(seed) {
+export function buildCity(seed, comp = null) {
   const R = mulberry32(seed);
-  const graph = roadGraph(R);
+  const st = structureOf(comp, R);
+  const graph = roadGraph(R, st);
   // Exits: one gate per side, on a ring junction where a street meets the
   // ring, away from the corners.
   const exits = [];
@@ -551,7 +671,7 @@ export function buildCity(seed) {
     exits.push({ id: `${s.id}-${Math.round(s.dx ? n.z : n.x)}`, name: s.name, dx: s.dx, dz: s.dz, x: s.dx ? s.dx * 140 : n.x, z: s.dz ? s.dz * 140 : n.z, anchor: { x: n.x, z: n.z } });
   }
   const { kind, near } = rasterRoads(graph, exits);
-  const ramps = graph.overpass ? rampSolids(graph.overpass) : [];
+  const ramps = graph.overpasses.flatMap((op) => rampSolids(op));
   for (const q of ramps)
     for (let r = cellOf(q.z - q.d / 2); r <= cellOf(q.z + q.d / 2 - 0.01); r++)
       for (let c = cellOf(q.x - q.w / 2); c <= cellOf(q.x + q.w / 2 - 0.01); c++) if (r >= 0 && c >= 0 && r < N && c < N) kind[r * N + c] = 11;
@@ -620,10 +740,17 @@ export function buildCity(seed) {
     specials.push(b);
   }
   const parks = [], trees = [];
-  for (let k = 0; k < 2; k++) {
+  for (let k = 0; k < st.greens; k++) {
     const b = spreadPick((x) => fits(x, 20.5, 40));
     if (!b) break;
     b.type = "green";
+  }
+  // Open maps: a few blocks left as open paved squares (trees, no
+  // buildings): wide sight lines, room to swerve.
+  for (let k = 0; k < st.plazas; k++) {
+    const b = spreadPick((x) => !x.alley && x.w >= 18 && x.d >= 18);
+    if (!b) break;
+    b.type = "square";
   }
   for (const b of free) b.type = "built";
   // ---- raster and contents per block.
@@ -666,6 +793,12 @@ export function buildCity(seed) {
       });
       continue;
     }
+    if (b.type === "square") {
+      counts.square = (counts.square || 0) + 1;
+      cellsIn(b.kx0 + S, b.kx1 - S, b.kz0 + S, b.kz1 - S, (i) => kind[i] === LAND && (kind[i] = KIND.PLAZA));
+      for (let x = b.kx0 + S + 4; x <= b.kx1 - S - 4; x += 9) for (let z = b.kz0 + S + 4; z <= b.kz1 - S - 4; z += 9) if (Math.abs(x - b.cx) > 3 || Math.abs(z - b.cz) > 3) trees.push({ x, z });
+      continue;
+    }
     if (b.type === "green") {
       counts.park++;
       cellsIn(b.kx0 + S, b.kx1 - S, b.kz0 + S, b.kz1 - S, (i) => kind[i] === LAND && (kind[i] = KIND.PARK));
@@ -692,13 +825,13 @@ export function buildCity(seed) {
     const shortcut = !b.alley && R() < 0.85;
     for (const z of zones) {
       const from = buildings.length;
-      if (packZone(z, R, buildings, { district, shortcut })) counts.shortcut++;
+      if (packZone(z, R, buildings, { district, shortcut, hMul: st.hMul })) counts.shortcut++;
       // (Two rows back to back, street to street: a mini passage could go
       // between two of its columns.)
       else if (z.z1 - z.z0 < 23) narrowSpots.push({ z, made: buildings.slice(from) });
     }
   }
-  const passages = cutMiniPassages(narrowSpots, seed);
+  const passages = cutMiniPassages(narrowSpots, seed, st.minis);
   for (const b of buildings) cellsIn(b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2, (i) => kind[i] !== ROAD && kind[i] !== ALLEY && (kind[i] = BUILT));
   // Street faces of each building (next to pavement, road, alley or lot).
   const open = (x, z) => {
@@ -792,7 +925,7 @@ export function buildCity(seed) {
   const clearOf = (x, z, pad) => !inSpecial(x, z) && !modules.some((m) => Math.abs(m.x - x) < 10 + pad && Math.abs(m.z - z) < 10 + pad) && !obstacles.some((q) => Math.abs(q.x - x) < q.w / 2 + pad && Math.abs(q.z - z) < q.d / 2 + pad);
   // Hill streets: a few ordinary streets roll up and down (dunes.js).
   {
-    const hs = hillStreets({ graph, kind, buildings, R, avoid: [...ramps, ...(graph.overpass?.pillars || [])], cellOf, N, KIND, MODULE, SIDEWALK });
+    const hs = hillStreets({ graph, kind, buildings, R, avoid: [...ramps, ...graph.overpasses.flatMap((op) => op.pillars)], cellOf, N, KIND, MODULE, SIDEWALK, want: st.hills, hScale: st.hScale });
     mounds.push(...hs.mounds);
     features.push(...hs.features);
     for (const e of allEdges) if (e.kind === "road" && graph.edges[e.id]?.hill) e.hill = true;
@@ -822,7 +955,17 @@ export function buildCity(seed) {
     alleys,
     miniPassages: passages,
     exits,
-    overpasses: graph.overpass ? [graph.overpass] : [],
+    overpasses: graph.overpasses,
+    structure: {
+      lines: { x: graph.xs.length, z: graph.zs.length },
+      avenues: graph.avenues,
+      narrowLanes: graph.narrow.x.length + graph.narrow.z.length,
+      merges: graph.removed.length,
+      squares: counts.square || 0,
+      hMul: st.hMul,
+      hills: st.hills,
+      minis: st.minis,
+    },
     graph: { nodes: graph.nodes.map(({ id, x, z, ring, foot }) => ({ id, x, z, ring, foot })), edges: allEdges },
     streetProps,
     parking,
@@ -859,10 +1002,33 @@ function bands(len, R) {
   const a = 7.5 + R() * 2, b = 7.5 + R() * 2;
   return { a, b, mid: len - a - b };
 }
-export function packZone(z, R, out, { district, shortcut }) {
+export function packZone(z, R, out, { district, shortcut, hMul = 1 }) {
   const W = z.x1 - z.x0, D = z.z1 - z.z0;
   if (W < 5 || D < 5) return false;
   const com = district === "commercial";
+  // (A thin zone - a block row split by a narrow lane - holds one row of
+  // buildings, each from street to lane.)
+  if (Math.min(W, D) < 11) {
+    const alongX = W >= D, len = alongX ? W : D;
+    let a = alongX ? z.x0 : z.z0;
+    const ws = splitLen(len, R);
+    ws.forEach((w, k) => {
+      const b0 = a, b1 = k === ws.length - 1 ? (alongX ? z.x1 : z.z1) : a + w;
+      const corner = k === 0 || k === ws.length - 1;
+      const h = (com ? 6.5 + R() * 6 + (corner ? 1.5 : 0) : 5 + R() * 4 + (corner ? 1 : 0)) * hMul;
+      out.push(alongX ? { x: (b0 + b1) / 2, z: (z.z0 + z.z1) / 2, w: b1 - b0, d: D, h: Math.round(h * 2) / 2, color: Math.floor(R() * 6), district } : { x: (z.x0 + z.x1) / 2, z: (b0 + b1) / 2, w: W, d: b1 - b0, h: Math.round(h * 2) / 2, color: Math.floor(R() * 6), district });
+      a = b1;
+    });
+    return false;
+  }
+  // (A block deep along z and short along x takes its drive-through hall
+  // across the other way: packed turned a quarter, then turned back.)
+  if (shortcut && !(D <= 18 && W >= 23) && W <= 18 && D >= 23 && !z.turned) {
+    const tmp = [];
+    const cut = packZone({ x0: z.z0, x1: z.z1, z0: z.x0, z1: z.x1, turned: true }, R, tmp, { district, shortcut, hMul });
+    for (const b of tmp) out.push({ ...b, x: b.z, z: b.x, w: b.d, d: b.w });
+    return cut;
+  }
   const row = bands(D, R);
   // A block that gets a drive-through hall keeps one wide middle bay for
   // it (narrow corners); otherwise corners and middle bays as usual.
@@ -872,7 +1038,7 @@ export function packZone(z, R, out, { district, shortcut }) {
   const add = (x0, x1, z0, z1, corner) => {
     // Heights as downtown (5-17 m): taller in the commercial middle and on
     // corners, low-rise further out.
-    const h = com ? 7 + R() * 8 + (corner ? 2 : 0) : 5 + R() * 5 + (corner ? 1.5 : 0);
+    const h = (com ? 7 + R() * 8 + (corner ? 2 : 0) : 5 + R() * 5 + (corner ? 1.5 : 0)) * hMul;
     const b = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h: Math.round(h * 2) / 2, color: Math.floor(R() * 6), district };
     made.push(b);
     return b;
@@ -921,12 +1087,12 @@ export function packZone(z, R, out, { district, shortcut }) {
 // too wide. Drawn as alley paving; no street furniture in them. (A random
 // stream of its own, so the rest of the city is as it was.)
 export const MINI_PASSAGE = 1.9;
-export function cutMiniPassages(spots, seed) {
+export function cutMiniPassages(spots, seed, max = 5) {
   const R = mulberry32((seed ^ 0x5bd1e995) >>> 0);
   const order = spots.map((s) => ({ s, k: R() })).sort((a, b) => a.k - b.k).map((o) => o.s);
   const out = [];
   for (const { z, made } of order) {
-    if (out.length >= 5) break;
+    if (out.length >= max) break;
     const row0 = made.filter((b) => !b.back && !b.destructible && Math.abs(b.z - b.d / 2 - z.z0) < 0.01);
     const row1 = made.filter((b) => !b.back && !b.destructible && Math.abs(b.z + b.d / 2 - z.z1) < 0.01);
     // Column edges shared by both rows, not the corners.
@@ -937,9 +1103,12 @@ export function cutMiniPassages(spots, seed) {
     const X = edges[Math.floor(R() * edges.length)];
     const cx = (z.z0 + z.z1) / 2;
     if (out.some((q) => Math.hypot(q.x - X, q.z - cx) < 30)) continue;
-    const left = [...row0, ...row1].filter((b) => Math.abs(b.x + b.w / 2 - X) < 0.01);
-    const right = [...row0, ...row1].filter((b) => Math.abs(b.x - b.w / 2 - X) < 0.01);
-    if (left.length !== 2 || right.length !== 2 || [...left, ...right].some((b) => b.w < MINI_PASSAGE / 2 + 4.6)) continue;
+    // (A thin zone's single row: one building spans both rows - once each
+    // side, not twice.)
+    const left = [...new Set([...row0, ...row1])].filter((b) => Math.abs(b.x + b.w / 2 - X) < 0.01);
+    const right = [...new Set([...row0, ...row1])].filter((b) => Math.abs(b.x - b.w / 2 - X) < 0.01);
+    const sides = (q) => q.length === 2 || (q.length === 1 && q[0].d >= z.z1 - z.z0 - 0.01);
+    if (!sides(left) || !sides(right) || [...left, ...right].some((b) => b.w < MINI_PASSAGE / 2 + 4.6)) continue;
     const g = MINI_PASSAGE / 2;
     for (const b of left) (b.w -= g), (b.x -= g / 2);
     for (const b of right) (b.w -= g), (b.x += g / 2);
@@ -1260,15 +1429,43 @@ export function validateCity(L) {
 // same city, retries included).
 export function generateCity(seed = randomSeed()) {
   const tried = [];
-  for (let attempt = 0; attempt < 24; attempt++) {
+  // The session's composition comes from the session seed (a retry keeps
+  // the tendency; only the derived layout seed changes).
+  const drawn = drawComposition(seed);
+  // (Rarely a tendency drawn at the very top of its range leaves no block
+  // for every facility (an Open Road at 0.95: long merged blocks, wide
+  // streets). After 24 tries the same tendency is eased to the bottom of
+  // its validated lead range - still that map, still deterministic; the
+  // last 12 also with a merged block and a plaza fewer.)
+  const eased = { ...drawn };
+  for (const k of ["elevated", "hill", "dense", "open"]) if (eased[k] > RANGES.lead[0]) eased[k] = RANGES.lead[0];
+  let comp = drawn;
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  for (let attempt = 0; attempt < 48; attempt++) {
+    if (attempt === 24) comp = eased;
+    if (attempt === 36) comp = { ...eased, relaxed: true };
     const s = (seed + attempt * 7919) >>> 0;
-    const L = buildCity(s);
-    const v = L.failed ? { ok: false, problems: [L.failed] } : validateCity(L);
+    const L = buildCity(s, comp);
+    let v = L.failed ? { ok: false, problems: [L.failed] } : validateCity(L);
+    // (Before play: every vehicle class can reach the whole map.)
+    // (And it is the map its composition asked for: the tall hill, and
+    // about as many hill streets as the hill weight wants.)
+    if (v.ok) {
+      const hs = L.features.filter((q) => q.kind === "hillstreet");
+      const want = L.structure?.hills ?? 0;
+      if (want > 0 && (hs.filter((q) => q.tall).length !== 1 || hs.length < want - 2)) v = { ok: false, problems: [`hill streets ${hs.length}/${want}`] };
+    }
+    if (v.ok) {
+      const pp = playableProblems(L);
+      if (pp.length) v = { ok: false, problems: pp };
+    }
     if (v.ok) {
       L.seed = seed;
       L.mapSeed = s;
       L.attempts = attempt + 1;
       L.rejected = tried;
+      L.composition = comp;
+      L.genMs = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
       return L;
     }
     tried.push({ seed: s, problems: v.problems.slice(0, 4) });

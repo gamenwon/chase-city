@@ -117,7 +117,7 @@ test("harbour kit and dressing: barrels, crates, wooden railings, a capstan; mar
   assert.ok(L.features.find((f) => f.deck === "P").hazards.length >= 5, "explosive kegs on the platform");
   // (V2.0 expansion: the pier and its platform moved out 40 m with the
   // wider mainland, x -50 -> -90 on the south-west corner.)
-  assert.equal(inWater(L, -90 * L.pier.mx, 70 * L.pier.mz), false, "the shops stand on dry ground");
+  assert.equal(inWater(L, (P.x0 + P.x1) / 2, (P.z0 + P.z1) / 2), false, "the platform is dry ground");
   for (const b of L.buildings.filter((q) => q.pier)) assert.equal(inWater(L, b.x, b.z), false, `shop at ${b.x},${b.z} on dry ground`);
 });
 

@@ -110,5 +110,14 @@ export function assignBrands(buildings, seed = 1, avoid = []) {
     if (b.billboard === "digital") digital++;
     boards++;
   }
+  // (A low-rise city - open maps - still gets a few: on the tallest
+  // commercial roofs left, 8 m and up.)
+  if (boards < 3)
+    for (const b of shops.filter((q) => !q.sculpture && !q.billboard && q.district === "commercial" && q.h >= 8).sort((p, q) => q.h - p.h)) {
+      if (boards >= 3) break;
+      b.billboard = digital < 1 ? "digital" : "painted";
+      if (b.billboard === "digital") digital++;
+      boards++;
+    }
   return { shops: shops.length, sculptures: placed.length, boards, digital };
 }
