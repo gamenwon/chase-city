@@ -233,15 +233,19 @@ test("mini passages: 1.9 m gaps between buildings, street to street (more in a d
     const s = make(vehicle);
     return s.layout.miniPassages.map((q) => {
       const p = s.player;
-      Object.assign(p, { x: q.x, z: q.z0 - 3.5, angle: Math.PI, vx: 0, vz: 10, speed: 10, level: 0, y: 0, recover: null, postEscape: null });
+      // (Along the passage: north-south ones (axis z) or east-west ones
+      // (axis x).)
+      const ew = q.axis === "x";
+      const drive = ew ? { angle: -Math.PI / 2, vx: 10, vz: 0, speed: 10 } : { angle: Math.PI, vx: 0, vz: 10, speed: 10 };
+      Object.assign(p, ew ? { x: q.x0 - 3.5, z: (q.z0 + q.z1) / 2 } : { x: q.x, z: q.z0 - 3.5 }, drive, { level: 0, y: 0, recover: null, postEscape: null });
       s.previousPlayer = { x: p.x, z: p.z };
       p.lastLegal = { x: p.x, z: p.z };
       for (let i = 0; i < 260; i++) {
         s.arrest = 0;
-        Object.assign(p, { angle: Math.PI, vx: 0, vz: 10, speed: 10 });
+        Object.assign(p, drive);
         s.update(1 / 60, {});
       }
-      return p.z > q.z1 + 1.5;
+      return ew ? p.x > q.x1 + 1.5 : p.z > q.z1 + 1.5;
     });
   };
   const n = make("mini").layout.miniPassages.length;

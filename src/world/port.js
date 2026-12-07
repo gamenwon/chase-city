@@ -45,6 +45,19 @@ import { setLocations } from "../preview/locations/layout-consts.js";
 import { portModule, waterfrontZones, MODULE_TYPES } from "./port-districts.js";
 import { assignBrands } from "./brands.js";
 
+// (A seeded Fisher-Yates shuffle, in place: the same order on every JS
+// engine - a sort with a random comparator is engine-dependent, so the
+// same seed gave a different map in the browser and in Node.)
+function shuffle(a, R) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(R() * (i + 1));
+    const t = a[i];
+    a[i] = a[j];
+    a[j] = t;
+  }
+  return a;
+}
+
 export const PORT = Object.freeze({
   // (Refinement: the land ends at z = -2, half the map is harbour; the
   // ships are the big playground: decks 80 x 32 m, twice the first ones,
@@ -188,7 +201,7 @@ function graphFor(R, st) {
   // 14 m; the town's streets 10-12 m by the map's composition, one or two
   // single-lane streets on denser maps.)
   const wx = XS.map((_, i) => (i === 0 || i === I - 1 ? PORT_FRAME.ringWidth : i === AV_X ? 14 : st.widths[Math.floor(R() * st.widths.length)]));
-  for (const i of XS.map((_, i) => i).filter((i) => i > 0 && i < I - 1 && i !== AV_X).sort(() => R() - 0.5).slice(0, st.lanes)) wx[i] = 7.5;
+  for (const i of shuffle(XS.map((_, i) => i).filter((i) => i > 0 && i < I - 1 && i !== AV_X), R).slice(0, st.lanes)) wx[i] = 7.5;
   // (The middle avenue carries the stone viaduct: 14-18 m; 18 m under the
   // viaduct, a lane either side of its ramps and piers, as downtown's
   // elevated road.)
@@ -205,7 +218,7 @@ function graphFor(R, st) {
   // middle avenue, over two or more crossings (the same road, ramps, piers
   // and two-level driving as downtown's elevated roads; citygen), one or
   // two by the map's composition, where and how high by the seed.
-  const overpasses = placeOverpasses(nodes, edges, R, { I, J, avX: [AV_X], avZ: [AV_Z], at, count: st.viaducts, opH: st.opH, straightOnly: true });
+  const overpasses = placeOverpasses(nodes, edges, R, { I, J, avX: [AV_X], avZ: [AV_Z], at, count: st.viaducts, opH: st.opH, straightOnly: true, minLen: 0 });
   for (const op of overpasses) op.style = "stone";
   edges.forEach((e, k) => (e.id = k));
   return { nodes, edges, xs: XS, zs: ZS, removed: [], overpasses, overpass: overpasses[0] || null, at };
@@ -563,7 +576,9 @@ function buildPortIn(seed, comp) {
     const boats = [[row(-7), s.z + sd * 13.9], [row(7.6), s.z + sd * 13.9]];
     s.hatches = [{ x: row(0.3), z: s.z, w: 2.4, d: 3.0 }, { x: row(5.5), z: s.z, w: 2.4, d: 3.0 }];
     let n = 0;
-    const step = s.rig === "merchant" ? 3.4 : 4.6;
+    // (A privateer's gun deck closes up when its gangways stand close
+    // together: four guns at least.)
+    const step = s.rig === "merchant" ? 3.4 : Math.abs(g1 - g0) < 40 ? 3.6 : 4.6;
     for (const side of [-1, 1])
       for (let x = Math.min(g0, g1) - 2; x <= Math.max(g0, g1) + 2; x += step) {
         const z = s.z + side * 13.6;

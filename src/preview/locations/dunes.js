@@ -17,6 +17,19 @@
 import * as THREE from "three";
 import { groundHeight } from "../../game/jumps.js";
 
+// (A seeded Fisher-Yates shuffle, in place: the same order on every JS
+// engine - a sort with a random comparator is engine-dependent, so the
+// same seed gave a different map in the browser and in Node.)
+function shuffle(a, R) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(R() * (i + 1));
+    const t = a[i];
+    a[i] = a[j];
+    a[j] = t;
+  }
+  return a;
+}
+
 const ROAD_Y = 0.1, WALK_Y = 0.4;
 const TALL_H = 6.4, TALL_F = 4;
 const ASPHALT = 0x37363b, WALK = 0xbdbab3, KERB = 0xd9d6cf, LINE = 0xf2efe6, WALL = 0x9a968e;
@@ -76,12 +89,14 @@ export function hillStreets({ graph, kind, buildings, R, avoid, cellOf, N, KIND,
   const used = (e) => plans.some((p) => p.edges.includes(e));
   // One of them a single tall hill, as high as a two-storey building, on
   // one long street (a random one of the longest).
-  const longs = cands.filter((c) => c.L >= 34).sort((p, q) => q.L - p.L).slice(0, 3);
+  // (Long enough for two storeys, 5.5 m at least: 0.42 of the half-length
+  // past the feet.)
+  const longs = cands.filter((c) => c.L >= Math.max(34, 2 * TALL_F + (2 * 5.5) / 0.42)).sort((p, q) => q.L - p.L).slice(0, 3);
   if (longs.length && WANT > 0) {
     const c = longs[Math.floor(R() * longs.length)];
     plans.push({ mid: c.mid, edges: [c.e], tall: true, segs: [{ a: c.a, ux: c.ux, uz: c.uz, L: c.L, c, hills: 1, tall: true }] });
   }
-  for (const ch of chains.sort(() => R() - 0.5)) {
+  for (const ch of shuffle(chains, R)) {
     if (plans.length >= WANT - 1) break;
     if (!apart(ch.mid) || plans.some((p) => p.edges.some((e) => ch.segs.some((c) => c.e === e)))) continue;
     // Oriented through the junction: first segment toward it, second away.
@@ -90,7 +105,7 @@ export function hillStreets({ graph, kind, buildings, R, avoid, cellOf, N, KIND,
     const away2 = c2.e.a === ch.n.id ? { a: c2.a, ux: c2.ux, uz: c2.uz } : { a: c2.b, ux: -c2.ux, uz: -c2.uz };
     plans.push({ mid: ch.mid, edges: [c1.e, c2.e], segs: [{ ...toward, L: c1.L, c: c1, hills: 1 }, { ...away2, L: c2.L, c: c2, hills: 1 }] });
   }
-  for (const c of cands.sort(() => R() - 0.5)) {
+  for (const c of shuffle(cands, R)) {
     if (plans.length >= WANT) break;
     if (used(c.e) || !apart(c.mid)) continue;
     plans.push({ mid: c.mid, edges: [c.e], segs: [{ a: c.a, ux: c.ux, uz: c.uz, L: c.L, c, hills: 2 }] });

@@ -6,6 +6,19 @@
 //
 // type: plain | goods | electric | diner | bottles | cafe | fruit | flower
 //       | market | fireworks (see storefronts.js)
+
+// (A seeded Fisher-Yates shuffle, in place: the same order on every JS
+// engine - a sort with a random comparator is engine-dependent, so the
+// same seed gave a different map in the browser and in Node.)
+function shuffle(a, R) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(R() * (i + 1));
+    const t = a[i];
+    a[i] = a[j];
+    a[j] = t;
+  }
+  return a;
+}
 export const BRANDS = {
   burger: { name: "BURGER", bg: "#d62f2a", fg: "#ffd23a", neon: 0xff5a3a, type: "diner", sculpture: "burger", food: true },
   pizza: { name: "PIZZA", bg: "#1f7a3a", fg: "#fff4d6", neon: 0xff8a2a, type: "diner", sculpture: "pizza", food: true },
@@ -82,8 +95,8 @@ export function assignBrands(buildings, seed = 1, avoid = []) {
   const placed = shops.filter((b) => b.sculpture);
   // (Commercial roofs first; low local shops too where the city has few.)
   const order = [
-    ...shops.filter((b) => !b.sculpture && b.h <= 15 && (b.district === "commercial" || b.diner)).sort(() => R() - 0.5),
-    ...shops.filter((b) => !b.sculpture && b.h <= 12 && b.district !== "commercial" && !b.diner).sort(() => R() - 0.5),
+    ...shuffle(shops.filter((b) => !b.sculpture && b.h <= 15 && (b.district === "commercial" || b.diner)), R),
+    ...shuffle(shops.filter((b) => !b.sculpture && b.h <= 12 && b.district !== "commercial" && !b.diner), R),
   ];
   const want = Math.min(16, Math.round(shops.length / 3.5));
   for (const pass of [0, 1])

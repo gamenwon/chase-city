@@ -120,9 +120,11 @@ test("heavy police: heavier, sturdier, slower, not indestructible; shove heavy p
     const c = s.police[0];
     if (heavy) Object.assign(c, { heavy, mass: HEAVY_POLICE[heavy].mass });
     const p = s.player;
-    // Head-on at speed.
+    // Head-on at speed. (Just overlapping: 3.6 m is exactly touching, two
+    // 1.8 m half-lengths, and whether that counts was down to rounding of
+    // the start position.)
     Object.assign(p, { vx: 0, vz: -15, speed: 15, angle: 0 });
-    Object.assign(c, { x: p.x, z: p.z - 3.6, vx: 0, vz: 10, angle: Math.PI });
+    Object.assign(c, { x: p.x, z: p.z - 3.5, vx: 0, vz: 10, angle: Math.PI });
     s.resolvePlayerPolice();
     return { pv: p.vz, hp: s.hp };
   };

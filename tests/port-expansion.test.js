@@ -187,13 +187,14 @@ test("police unstick: a car with no headway for 2.5 s backs off (its own driving
 });
 
 test("wrecks on the right level: a wreck on an elevated deck is in the way of routes up there (not below); one on one side leaves a way past; CLEAR re-opens it", () => {
-  // (Map diversity: not every city has an elevated road; the first seed
-  // from 2 up that does.)
+  // (Map diversity: not every city has an elevated road, and some are
+  // curved; the first seed from 2 up with a straight one - the points
+  // below are measured along a straight deck.)
   let seed = 2;
-  while (!generateCity(seed).overpasses.length) seed++;
+  while (!generateCity(seed).overpasses.some((o) => !o.curved)) seed++;
   const s = make(seed, { map: "downtown" });
   s.start();
-  const op = s.overpasses[0];
+  const op = s.overpasses.find((o) => !o.curved);
   const a = op.pts[0], b = op.pts.at(-1), L = Math.hypot(b.x - a.x, b.z - a.z), ux = (b.x - a.x) / L, uz = (b.z - a.z) / L;
   const at = (t, lat = 0) => ({ x: a.x + ux * t - uz * lat, z: a.z + uz * t + ux * lat, level: 1, op: op.id });
   const p0 = at(L / 2 - 14), p1 = at(L / 2 + 14);

@@ -206,7 +206,7 @@ test("background: drawn only past the playable edge (no solids, no roads in the 
 
 test("downtown: a tendency drawn at the top of its range still gives a valid map (eased within its lead range, same tendency)", () => {
   // (Seeds that once found no valid city in 24 tries: Open Road at 0.84-0.97.)
-  for (const seed of [105, 252, 302, 457, 604]) {
+  for (const seed of [105, 252, 302, 457, 604, 1103]) {
     const drawn = composition(seed);
     const L = generateCity(seed);
     assert.equal(L.composition.label, drawn.label, `seed ${seed}: same tendency`);
@@ -231,4 +231,14 @@ test("map generator: a seed whose map cannot be built falls back to the next see
   assert.throws(() => generateWithFallback((s) => { calls.push(s); throw new Error("no"); }, 9), /no/);
   assert.deepEqual(calls, [9, 10, 11, 12]);
   assert.ok(mapGenerator(3, "port").ships.length >= 1);
+});
+
+test("generators: no random-comparator sorts (engine-dependent order; the same seed must give the same map in the browser and in Node)", async () => {
+  const fs = await import("node:fs");
+  const files = ["citygen.js", "port.js", "brands.js", "background.js", "composition.js", "reach.js", "passages.js"].map((f) => `src/world/${f}`).concat(["src/preview/locations/dunes.js"]);
+  for (const f of files) {
+    if (!fs.existsSync(f)) continue;
+    const src = fs.readFileSync(f, "utf8");
+    assert.ok(!/\.sort\(\s*\(\)\s*=>/.test(src), `${f}: a sort with a random comparator`);
+  }
 });

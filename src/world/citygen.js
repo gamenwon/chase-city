@@ -42,6 +42,19 @@ import { funparkPlan } from "../preview/locations/funpark.js";
 import { composition as drawComposition, RANGES } from "./composition.js";
 import { playableProblems } from "./reach.js";
 
+// (A seeded Fisher-Yates shuffle, in place: the same order on every JS
+// engine - a sort with a random comparator is engine-dependent, so the
+// same seed gave a different map in the browser and in Node.)
+function shuffle(a, R) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(R() * (i + 1));
+    const t = a[i];
+    a[i] = a[j];
+    a[j] = t;
+  }
+  return a;
+}
+
 export const CITY_HALF = 108; // city edge (|x|, |z|)
 export const RING = 90; // ring road centre line
 const CELL = 1; // raster cell, m
@@ -98,7 +111,7 @@ function moduleLines(R, { roomy = 2, split = false, count = 5, spread = 0.07 } =
     const gap = R() < 0.5 ? 1 : 2;
     const r = Math.floor(R() * (count - gap));
     const roomyAt = new Set([r, r + gap]);
-    const order = steps.map((_, k) => k).sort(() => R() - 0.5);
+    const order = shuffle(steps.map((_, k) => k), R);
     if (roomy >= 3) roomyAt.add(order.find((k) => !roomyAt.has(k)));
     if (roomy <= 1) roomyAt.delete(r + gap);
     for (const k of roomyAt) steps[k] = 39 + R() * 2;
@@ -203,7 +216,7 @@ export function roadGraph(R, st = structureOf(null, R)) {
   const lineW = (n, avs, narrow) => Array.from({ length: n }, (_, i) => (i === 0 || i === n - 1 ? 11 : avs.includes(i) ? st.avenueW : narrow.includes(i) ? 7 : pick(R, st.widths)));
   const wx = lineW(I, avX, mx.narrow), wz = lineW(J, avZ, mz.narrow);
   {
-    const inner = [...wx.map((w, i) => ["x", i, w]), ...wz.map((w, j) => ["z", j, w])].filter(([ax, i, w]) => i > 0 && i < (ax === "x" ? I : J) - 1 && w < 14 && w > 7).sort(() => R() - 0.5);
+    const inner = shuffle([...wx.map((w, i) => ["x", i, w]), ...wz.map((w, j) => ["z", j, w])].filter(([ax, i, w]) => i > 0 && i < (ax === "x" ? I : J) - 1 && w < 14 && w > 7), R);
     for (const [ax, i] of inner.slice(0, st.lanes)) (ax === "x" ? wx : wz)[i] = 7.5;
   }
   const nodes = [];
@@ -227,18 +240,29 @@ export function roadGraph(R, st = structureOf(null, R)) {
   for (const [i, j] of keepAt) if (i > 0 && j > 0 && i < I - 1 && j < J - 1) for (const e of edges) if (e.a === at(i, j).id || e.b === at(i, j).id) keep.add(e.id);
   const merged = new Set(), removed = [];
   const target = st.merges;
-  for (const e of edges.filter((e) => !e.ring && !e.avenue && !keep.has(e.id)).sort(() => R() - 0.5)) {
+  // (Every map needs eight facility blocks, 20.5-31 m kerb to kerb: a
+  // merge never takes the count of such blocks below twelve.)
+  const cellFits = (i, j) => {
+    const w = xs[i + 1] - xs[i] - (wx[i] + wx[i + 1]) / 2, d = zs[j + 1] - zs[j] - (wz[j] + wz[j + 1]) / 2;
+    return w >= 20.5 && d >= 20.5 && w <= 31 && d <= 31;
+  };
+  let fitting = 0;
+  for (let i = 0; i < I - 1; i++) for (let j = 0; j < J - 1; j++) if (cellFits(i, j)) fitting++;
+  for (const e of shuffle(edges.filter((e) => !e.ring && !e.avenue && !keep.has(e.id)), R)) {
     if (removed.length >= target) break;
     const [i, j, dir] = e.cell;
     // The two blocks either side of the segment.
     const cells = dir === "h" ? [[i, j - 1], [i, j]] : [[i - 1, j], [i, j]];
     if (cells.some(([p, q]) => merged.has(`${p},${q}`))) continue;
+    const lose = cells.filter(([p, q]) => cellFits(p, q)).length;
+    if (fitting - lose < 12) continue;
     alive.delete(e.id);
     if (!connected(nodes, edges.filter((x) => alive.has(x.id)))) {
       alive.add(e.id);
       continue;
     }
     for (const [p, q] of cells) merged.add(`${p},${q}`);
+    fitting -= lose;
     removed.push({ cells, dir, line: dir === "h" ? zs[j] : xs[i], width: dir === "h" ? wz[j] : wx[i] });
   }
   const list = edges.filter((e) => alive.has(e.id));
@@ -315,7 +339,7 @@ export const rampLength = (H) => Math.round(OVERPASS.R + (H - OVERPASS.H) * 4);
 // Elevated roads (map diversity pass): `count` of them (0-3), each its own
 // deck height, on any avenue or round any avenue crossing, never touching
 // another (decks and ramps apart).
-export function placeOverpasses(nodes, edges, R, { I, J, avX, avZ, at, count, opH, straightOnly = false }) {
+export function placeOverpasses(nodes, edges, R, { I, J, avX, avZ, at, count, opH, straightOnly = false, minLen = 80 }) {
   const made = [];
   const dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
   const apart = (c) => made.every((op) => c.pts.every((p) => polyDist(p.x, p.z, op.pts) > op.W + 8) && op.pts.every((p) => polyDist(p.x, p.z, c.pts) > op.W + 8));
@@ -330,7 +354,9 @@ export function placeOverpasses(nodes, edges, R, { I, J, avX, avZ, at, count, op
       const key = c.pts.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`).join("|");
       if (seen.has(key)) return false;
       seen.add(key);
-      return apart(c) && c.feet.every(([, seg]) => hasSeg(seg)) && dist(c.pts[0], c.pts.at(-1)) > 8;
+      // (80 m at least, deck and both ramps.)
+      const len = c.pts.reduce((a, p, k) => (k ? a + dist(c.pts[k - 1], p) : 0), 0);
+      return apart(c) && c.feet.every(([, seg]) => hasSeg(seg)) && dist(c.pts[0], c.pts.at(-1)) > 8 && len >= minLen;
     });
     if (!cands.length) break;
     const curved = straightOnly ? [] : cands.filter((c) => c.curved), straight = cands.filter((c) => !c.curved);
@@ -692,7 +718,7 @@ export function buildCity(seed, comp = null) {
   };
   // ---- block types: four landmark modules, spread out; themed parks.
   const fits = (b, lo = 20.5, hi = 31) => !b.alley && b.w >= lo && b.d >= lo && b.w <= hi && b.d <= hi;
-  const free = blocks.slice().sort(() => R() - 0.5);
+  const free = shuffle(blocks.slice(), R);
   const taken = [];
   const spreadPick = (ok) => {
     const c = free.filter(ok);
@@ -829,6 +855,9 @@ export function buildCity(seed, comp = null) {
       // (Two rows back to back, street to street: a mini passage could go
       // between two of its columns.)
       else if (z.z1 - z.z0 < 23) narrowSpots.push({ z, made: buildings.slice(from) });
+      // (The same across a thin zone the other way: a passage running
+      // east-west. Open maps have few thin zones either way.)
+      else if (z.x1 - z.x0 < 23) narrowSpots.push({ z, made: buildings.slice(from), t: true });
     }
   }
   const passages = cutMiniPassages(narrowSpots, seed, st.minis);
@@ -888,9 +917,9 @@ export function buildCity(seed, comp = null) {
         }
     }
   }
-  const more = YARD_MORE.slice().sort(() => R() - 0.5);
+  const more = shuffle(YARD_MORE.slice(), R);
   const kinds = [...YARD_BASE, ...more, ...more].slice(0, segs.length);
-  kinds.sort(() => R() - 0.5);
+  shuffle(kinds, R);
   segs.forEach((g, i) => (g.kind = kinds[i]));
   const yards = sitePlan(segs, kinds, true);
   // Buildings just past the edge behind some of the sites (scenery: the
@@ -1091,8 +1120,15 @@ export function cutMiniPassages(spots, seed, max = 5) {
   const R = mulberry32((seed ^ 0x5bd1e995) >>> 0);
   const order = spots.map((s) => ({ s, k: R() })).sort((a, b) => a.k - b.k).map((o) => o.s);
   const out = [];
-  for (const { z, made } of order) {
+  // (A spot across a zone thin in x (t) is worked in swapped axes: x and
+  // z, w and d trade places, so the same rows-and-columns test holds.)
+  const SW = { x: "z", z: "x", w: "d", d: "w" };
+  const swapped = (b) => new Proxy(b, { get: (o, k) => o[SW[k] ?? k], set: (o, k, v) => ((o[SW[k] ?? k] = v), true) });
+  for (const spot of order) {
     if (out.length >= max) break;
+    const t = !!spot.t;
+    const z = t ? { x0: spot.z.z0, x1: spot.z.z1, z0: spot.z.x0, z1: spot.z.x1 } : spot.z;
+    const made = t ? spot.made.map(swapped) : spot.made;
     const row0 = made.filter((b) => !b.back && !b.destructible && Math.abs(b.z - b.d / 2 - z.z0) < 0.01);
     const row1 = made.filter((b) => !b.back && !b.destructible && Math.abs(b.z + b.d / 2 - z.z1) < 0.01);
     // Column edges shared by both rows, not the corners.
@@ -1102,7 +1138,8 @@ export function cutMiniPassages(spots, seed, max = 5) {
     if (!edges.length) continue;
     const X = edges[Math.floor(R() * edges.length)];
     const cx = (z.z0 + z.z1) / 2;
-    if (out.some((q) => Math.hypot(q.x - X, q.z - cx) < 30)) continue;
+    const wx = t ? cx : X, wz = t ? X : cx;
+    if (out.some((q) => Math.hypot(q.x - wx, q.z - wz) < 30)) continue;
     // (A thin zone's single row: one building spans both rows - once each
     // side, not twice.)
     const left = [...new Set([...row0, ...row1])].filter((b) => Math.abs(b.x + b.w / 2 - X) < 0.01);
@@ -1112,7 +1149,7 @@ export function cutMiniPassages(spots, seed, max = 5) {
     const g = MINI_PASSAGE / 2;
     for (const b of left) (b.w -= g), (b.x -= g / 2);
     for (const b of right) (b.w -= g), (b.x += g / 2);
-    out.push({ x: X, z: cx, x0: X - g, x1: X + g, z0: z.z0, z1: z.z1 });
+    out.push(t ? { x: wx, z: wz, x0: z.z0, x1: z.z1, z0: X - g, z1: X + g, axis: "x" } : { x: wx, z: wz, x0: X - g, x1: X + g, z0: z.z0, z1: z.z1, axis: "z" });
   }
   return out;
 }
@@ -1408,6 +1445,11 @@ export function validateCity(L) {
     for (const k of ["parking", "carwash", "construction", "market", "cafe", "depot", "plaza", "corner"]) if (!kinds.has(k)) problems.push(`missing yard ${k}`);
     const content = L.streetProps.length + [...L.features, ...L.yards].reduce((a, f) => a + f.items.length + f.flyers.length + (f.vehicles?.length || 0), 0);
     if (content < 1000) problems.push(`too little to break (${content})`);
+    // (An open map is still a city: plenty of shops along its streets.)
+    const shops = L.buildings.filter((b) => !b.destructible && b.street?.some(Boolean)).length;
+    if (shops < 42) problems.push(`too few shops (${shops})`);
+    // (Every map gives the MINI its short cuts: three passages at least.)
+    if ((L.miniPassages || []).length < 3) problems.push(`mini passages ${(L.miniPassages || []).length}`);
     const B = L.buildings, filled = (x, z) => B.some((q) => Math.abs(q.x - x) < q.w / 2 && Math.abs(q.z - z) < q.d / 2);
     for (let i = 0; i < B.length; i++)
       for (let j = i + 1; j < B.length; j++) {
@@ -1453,7 +1495,12 @@ export function generateCity(seed = randomSeed()) {
     if (v.ok) {
       const hs = L.features.filter((q) => q.kind === "hillstreet");
       const want = L.structure?.hills ?? 0;
-      if (want > 0 && (hs.filter((q) => q.tall).length !== 1 || hs.length < want - 2)) v = { ok: false, problems: [`hill streets ${hs.length}/${want}`] };
+      // (In the last, relaxed retries the tall hill may be missing.)
+      const talls = hs.filter((q) => q.tall).length;
+      if (want > 0 && ((comp.relaxed ? talls > 1 : talls !== 1) || hs.length < want - 2)) v = { ok: false, problems: [`hill streets ${hs.length}/${want}`] };
+      // (And an Elevated-Road Dominant map has its elevated roads: two at
+      // least - but for the last, relaxed retries.)
+      else if (comp.elevated >= RANGES.lead[0] && !comp.relaxed && (L.overpasses || []).length < 2) v = { ok: false, problems: [`elevated roads ${(L.overpasses || []).length}`] };
     }
     if (v.ok) {
       const pp = playableProblems(L);
