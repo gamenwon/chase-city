@@ -15,6 +15,7 @@ import { angleDelta } from "../src/game/config.js";
 import { PLAYER_LINEUP } from "../src/game/vehicles.js";
 import { resolveBuilding } from "../src/world/layout.js";
 import { random } from "../scripts/autoplay.js";
+import { BRANDS, SEA_BRANDS } from "../src/world/brands.js";
 
 const make = (seed = 3, vehicle = "starter", mission = "cityChaos") =>
   new Simulation(mapGenerator(seed, "port"), { mission, vehicle, city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, stageMap: "port", destroyer: false, helicopter: false });
@@ -57,7 +58,11 @@ test("port: MAP 02 on its own wider frame (V2.0: mainland 65-70% of DOWNTOWN's f
     // The old town: historic houses, timber warehouses, the harbour cranes.
     assert.ok(L.buildings.filter((b) => b.warehouse && b.style === "historic").length >= 4);
     assert.ok(L.buildings.filter((b) => b.style === "historic" && !b.warehouse).length >= 15, "rows of historic houses");
-    assert.ok(L.buildings.every((b) => !b.sculpture && !b.billboard), "no giant roof sculptures or billboards in the old town");
+    // (No downtown billboards or downtown giant sculptures; since the
+    // environment pass, maritime rooftop landmarks only - a sea brand's own
+    // fish, crab, lobster, octopus, shell, barrel or anchor.)
+    assert.ok(L.buildings.every((b) => !b.billboard), "no billboards in the old town");
+    assert.ok(L.buildings.every((b) => !b.sculpture || (b.landmark && SEA_BRANDS.includes(b.brand) && BRANDS[b.brand].sea.includes(b.sculpture))), "only maritime rooftop landmarks");
     // Decks twice the first ones (64 x 20 m): 80 x 32 m.
     for (const sh of L.ships) assert.ok(4 * sh.len * sh.beam >= 2 * 64 * 20, 'deck area doubled');
     // Every sailing ship: powder magazines, powder crates, oak kegs (all
@@ -69,8 +74,10 @@ test("port: MAP 02 on its own wider frame (V2.0: mainland 65-70% of DOWNTOWN's f
     }
     // The stone viaduct, the north strip's market / café / square sites,
     // mini passages, a hill street, the lighthouse pier; no court.
-    assert.equal(L.overpasses.length, 1);
-    assert.equal(L.overpasses[0].style, "stone");
+    // (Environment pass: now and then a second stone section - never more
+    // than the composition asks for plus one.)
+    assert.ok(L.overpasses.length >= 1 && L.overpasses.length <= Math.min(2, L.structure.wantViaducts + 1), `${L.overpasses.length} viaducts`);
+    for (const op of L.overpasses) assert.equal(op.style, "stone");
     assert.ok(L.yards.some((y) => y.kind === "market") && L.yards.some((y) => y.kind === "cafe"));
     assert.ok(L.miniPassages.length >= 2, `mini passages ${L.miniPassages.length}`);
     assert.ok(L.mounds.some((m) => !m.ship), "a hill street");

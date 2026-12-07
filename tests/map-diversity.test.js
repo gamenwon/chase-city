@@ -16,7 +16,7 @@ import { generateCity, rampLength, overpassHeight } from "../src/world/citygen.j
 import { generatePort } from "../src/world/port.js";
 import { playableProblems } from "../src/world/reach.js";
 import { passageReport } from "../src/world/passages.js";
-import { backgroundPlan, backdropKind, vesselAt, LANE } from "../src/world/background.js";
+import { backgroundPlan, backdropKind, vesselAt, LANE, NEAR_SIZE } from "../src/world/background.js";
 import { mapGenerator } from "../src/world/maps.js";
 import { inWater } from "../src/game/water.js";
 
@@ -142,7 +142,9 @@ test("PORT: twelve seeds, different town lattices, viaducts and lighthouse distr
     vias.add(L.overpasses.length);
     for (const op of L.overpasses) assert.equal(op.style, "stone", "viaducts are stone");
     assert.ok(L.overpasses.length >= 1 && L.overpasses.length <= 2);
-    assert.equal(L.buildings.filter((b) => b.pier).length, 3, `${s}: three waterfront shops`);
+    // (Three waterfront shops on each lighthouse pier: a second pier, when
+    // the environment pass gives one, has its own three.)
+    assert.equal(L.buildings.filter((b) => b.pier).length, 3 * (1 + (L.piers?.length || 0)), `${s}: three waterfront shops a pier`);
     for (const [x, z] of pr.loop) assert.ok(L.graph.nodes.some((n) => n.x === x && n.z === z), "the loop on the road graph");
     assert.equal(inWater(L, pr.light.x, pr.light.z), false, "the lighthouse on dry ground");
     prints.add(JSON.stringify([L.structure, pr.x, pr.plat, L.ships.map((q) => Math.round(q.x))]));
@@ -155,7 +157,7 @@ test("PORT: twelve seeds, different town lattices, viaducts and lighthouse distr
   assert.equal(vias.size, 2, "one or two viaducts");
 });
 
-test("background: drawn only past the playable edge (no solids, no roads in the map, the gates' roads carried on), a new one each map; offshore vessels in open water, clear of ships, pier and quays", () => {
+test("background: drawn only past the playable edge (no solids, no roads in the map, the gates' roads carried on), a new one each map; PORT: nearby moored vessels (no far shore), clear of ships, piers and quays", () => {
   for (const s of SEEDS.slice(0, 6)) {
     const L = C(s), b = backgroundPlan(L);
     const H = L.raster.half;
@@ -179,26 +181,36 @@ test("background: drawn only past the playable edge (no solids, no roads in the 
   for (const s of SEEDS.slice(0, 8)) {
     const L = P(s), h = backgroundPlan(L);
     assert.equal(h.kind, "harbour");
-    assert.ok(h.vessels.length >= 9 && h.vessels.length <= 15);
-    assert.ok(h.shore.length >= 10 && h.cranes.length >= 4, "a far shore with cranes");
+    // (Environment pass: no far shore or mainland any more - period vessels
+    // close by the two playable ships, where the chase camera sees them.)
+    assert.ok(h.near && h.shore === undefined && h.cranes === undefined, "no far shore");
+    assert.ok(h.vessels.length >= 4 && h.vessels.length <= 8, `${s}: ${h.vessels.length} vessels`);
+    for (const q of L.ships) assert.ok(h.vessels.some((v) => v.ship === q.id), `${s}: vessels by ship ${q.id}`);
+    const piers = L.piers || [L.pier];
     for (const v of h.vessels) {
       kinds.add(v.type);
       if (v.speed) moving++;
-      for (let t = 0; t <= (2 * LANE) / Math.max(0.1, v.speed || 1); t += 5) {
+      const [len, beam] = NEAR_SIZE[v.type];
+      for (let t = 0; t <= (2 * (v.span || LANE)) / Math.max(0.1, v.speed || 1); t += 5) {
         const p = vesselAt(v, t);
-        // (On the drawn sea: past the quays, short of the far shore, within
-        // its width - the playable water and the open sea beyond it.)
-        assert.ok(Math.abs(p.z) > L.quays[1] + 30 && Math.abs(p.z) < h.shoreZ, `${s}: vessel ${v.type} at sea (${p.x.toFixed(0)},${p.z.toFixed(0)})`);
-        assert.ok(Math.abs(p.x) <= h.shoreX, "within the sea's width");
+        // Close by: in the harbour water past the quays, within ~one map
+        // half of the ship it keeps company with.
+        assert.ok(Math.abs(p.z) > L.quays[1] + 4, `${s}: vessel ${v.type} past the quay (${p.x.toFixed(0)},${p.z.toFixed(0)})`);
+        const own = L.ships.find((q) => q.id === v.ship);
+        assert.ok(Math.hypot(p.x - own.x, p.z - own.z) < own.len + 90, `${s}: near its ship`);
         if (Math.abs(p.z) < (L.ground?.z1 ?? 52) + 120 && Math.abs(p.x) < (L.ground?.x1 ?? 150)) assert.ok(inWater(L, p.x, p.z), `${s}: in the harbour water`);
-        for (const q of L.ships) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > q.len, `${s}: clear of ship ${q.id}`);
-        const pp = L.pier.plat;
-        assert.ok(!(p.x > pp.x0 - 10 && p.x < pp.x1 + 10 && p.z > pp.z0 - 10 && p.z < pp.z1 + 10), "clear of the lighthouse platform");
+        // Never on a playable hull (nor its bowsprit) or a lighthouse pier.
+        for (const q of L.ships) assert.ok(!(p.x > Math.min(q.xW, q.xE) - 4 && p.x < Math.max(q.xW, q.xE) + 4 && Math.abs(p.z - q.z) < q.beam + (beam * v.scale) / 2), `${s}: clear of ship ${q.id}`);
+        for (const P2 of piers) {
+          const pp = P2.plat;
+          assert.ok(!(p.x > pp.x0 - 4 && p.x < pp.x1 + 4 && p.z > pp.z0 - 4 && p.z < pp.z1 + 4), "clear of the lighthouse platform");
+        }
+        assert.ok(len * v.scale < 40);
       }
     }
   }
   assert.equal(kinds.size, 4, `vessel kinds ${[...kinds]}`);
-  assert.ok(moving >= 8, `${moving} vessels under way`);
+  assert.ok(moving >= 3, `${moving} vessels under way`);
   // Not on maps without a backdrop of their own yet.
   assert.equal(backdropKind(mapGenerator(3, "training")), null);
   assert.equal(backdropKind(mapGenerator(3, "mine")), null);

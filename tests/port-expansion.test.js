@@ -109,7 +109,10 @@ test("chokepoints: gangways, the pier and the viaduct ramps are found; police gi
   s.start();
   const kinds = s.chokes.map((c) => c.kind);
   assert.equal(kinds.filter((k) => k === "gangway").length, 4);
-  assert.equal(kinds.filter((k) => k === "pier").length, 1);
+  // (One mouth per lighthouse pier: seed 1 has a second pier since the
+  // environment pass.)
+  assert.equal(kinds.filter((k) => k === "pier").length, 1 + (s.layout.piers?.length || 0));
+  assert.equal(s.layout.lighthouses.length, 1 + (s.layout.piers?.length || 0));
   assert.equal(kinds.filter((k) => k === "ramp").length, 2);
   for (const c of s.chokes) assert.ok(c.lanes >= 1 && c.capacity >= c.lanes);
   // A synthetic gangway along +z, mouths at z = -10.6 and +10.6.

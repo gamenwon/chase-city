@@ -145,6 +145,10 @@ export class Interface {
       document.querySelector("#escape-distance").textContent =
         `${Math.ceil(escapeView.distance)} m`;
       document.querySelector("#escape-name").textContent = escapeView.name;
+      // (CARGO RUN: the arrow in its target's colour.)
+      const col = escapeView.color != null ? "#" + escapeView.color.toString(16).padStart(6, "0") : "";
+      const arrow = document.querySelector("#escape-arrow");
+      if (arrow.style.color !== col) arrow.style.color = col;
     }
   }
   // COIN RUSH: 10, 9, ... 1 over the middle of the screen in the last ten
@@ -191,6 +195,9 @@ export class Interface {
     }
     e["obj-note"].hidden = !v.note;
     if (v.note) set(e["obj-note"], v.note);
+    // (CARGO RUN: the note in the carried package's ship colour.)
+    const nc = v.noteColor != null ? "#" + v.noteColor.toString(16).padStart(6, "0") : "";
+    if (e["obj-note"].style.color !== nc) e["obj-note"].style.color = nc;
   }
   // Bottom centre: the three item slots (count, active time, disabled).
   items(sim) {

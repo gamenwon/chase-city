@@ -155,7 +155,7 @@ export function playableProblems(L) {
   let miss = 0;
   for (const n of nodes) if (!g.reaches(n.x, n.z, 3.5)) (miss++, miss <= 3 && out.push(`node ${n.id} at ${n.x.toFixed(1)},${n.z.toFixed(1)} out of reach`));
   for (const e of L.exits || []) if (!g.reaches(e.anchor.x + e.dx * 8, e.anchor.z + e.dz * 8, 3.5)) out.push(`exit ${e.id} out of reach`);
-  if (L.pier) for (const [x, z] of L.pier.loop) if (!g.reaches(x, z, 3.5)) out.push(`lighthouse loop ${x},${z} out of reach`);
+  for (const P of [L.pier, ...(L.piers || [])].filter(Boolean)) for (const [x, z] of P.loop) if (!g.reaches(x, z, 3.5)) out.push(`lighthouse loop ${x},${z} out of reach`);
   for (const s of L.ships || []) if (!g.reaches(s.x, s.z, 4)) out.push(`ship ${s.id} deck out of reach`);
   if ((L.miniPassages || []).length) {
     const m = reachGrid(L, MINI_CLASS);

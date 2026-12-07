@@ -1,6 +1,7 @@
 // V2.0 collect-mission items: a parcel with a soft light column so it reads
 // from the chase camera, and the on-screen arrow to the nearest one.
 import * as THREE from "three";
+import { crateMesh, badgeTexture } from "./cargo-fx.js";
 
 const MAX = 16; // (CARGO RUN: 6 crates, the drop zone, 6 delivered)
 
@@ -69,16 +70,42 @@ export class PickupRenderer {
       const tint = item.tint ?? (item.ship ? (item.ship === sim.cargo?.shipIds?.[1] ? 0x4f9be8 : 0xf08a3c) : null);
       u.parcel.material = tint == null ? this.boxMat : this.tinted(tint).box;
       u.ring.material = tint == null || !item.drop ? this.ringMat : this.tinted(tint).ring;
-      u.parcel.visible = !item.drop;
+      // (CARGO RUN, environment pass: a package is a shipping crate in its
+      // ship's colour with the ship's letter on every side and a letter
+      // badge floating over it - nothing like the town's own crates.)
+      const letter = item.cargo || item.delivered ? (item.ship === sim.cargo?.shipIds?.[1] ? "B" : "A") : null;
+      if (u.crate && u.crateKey !== `${letter}|${tint}`) {
+        g.remove(u.crate, u.badge);
+        u.crate = u.badge = null;
+      }
+      if (letter && !u.crate) {
+        u.crate = crateMesh(tint, letter);
+        u.badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTexture(letter, tint), depthTest: false, transparent: true }));
+        u.badge.scale.set(2.2, 2.2, 1);
+        u.badge.renderOrder = 4;
+        u.crateKey = `${letter}|${tint}`;
+        g.add(u.crate, u.badge);
+      }
+      if (u.crate) {
+        u.crate.visible = !item.drop;
+        u.badge.visible = !item.drop && !item.delivered;
+      }
+      u.parcel.visible = !item.drop && !u.crate;
       u.beam.visible = !item.delivered;
       u.ring.visible = !item.delivered;
       if (item.delivered) {
         u.parcel.rotation.y = 0;
         u.parcel.position.y = 0.6;
+        if (u.crate) u.crate.position.set(0, 0.56, 0), u.crate.rotation.set(0, 0, 0);
         return;
       }
       u.parcel.rotation.y = sim.elapsed * 1.6 + i;
       u.parcel.position.y = 1.2 + 0.25 * Math.sin(sim.elapsed * 3 + i);
+      if (u.crate) {
+        u.crate.rotation.y = sim.elapsed * 1.2 + i;
+        u.crate.position.y = 1.0 + 0.2 * Math.sin(sim.elapsed * 3 + i);
+        u.badge.position.y = 4.6 + 0.25 * Math.sin(sim.elapsed * 2.4 + i);
+      }
       u.ring.scale.setScalar((item.drop ? 2 : 1) * (1 + 0.08 * Math.sin(sim.elapsed * 4 + i)));
     });
     // Arrow to the nearest parcel still out there (or where the mission
@@ -113,6 +140,9 @@ export class PickupRenderer {
       angle: (Math.atan2(dx, dy) * 180) / Math.PI,
       distance: Math.hypot(best.x - p.x, best.z - p.z),
       name: best.name || "택배",
+      // (CARGO RUN: the arrow in the colour of where it points - a
+      // package's ship, the ship's zone, green for the way out.)
+      color: best.tint ?? best.color ?? null,
     };
   }
   tinted(color) {

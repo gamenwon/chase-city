@@ -319,6 +319,9 @@ export class LocationsRuntime {
     if ((layout.features || []).some((f) => f.kind === "hazards")) this.hazards = new DeckHazards(scene, layout, this);
     // PORT CITY: the red lighthouse on its pier (lighthouse.js).
     if (layout.lighthouse) this.lighthouse = new Lighthouse(scene, layout, this);
+    // (Environment pass: a second lighthouse, where the harbour has one -
+    // the same tower, the same stages.)
+    this.lighthouses = [this.lighthouse, ...(layout.lighthouses || []).slice(1).map((spec) => new Lighthouse(scene, { ...layout, lighthouse: spec }, this))].filter(Boolean);
     // The shared explosion system (game/blast.js) reaches the locations too.
     sim.blastListeners = [(s, e, R, k, later, depth) => this.blast(s, e, R, k, later, depth)];
     this.stats = { islands: 0, fountain: 0, policeWrecked: 0, knocked: 0, broken: 0, pushed: 0, wrecked: 0 };
@@ -381,7 +384,7 @@ export class LocationsRuntime {
     this.buildingCollapse.reset();
     this.depot?.reset();
     this.hazards?.reset();
-    this.lighthouse?.reset();
+    for (const lh of this.lighthouses || []) lh.reset();
     const f = this.park.fountain;
     f.state = "intact";
     f.intact.visible = f.water.visible = true;
@@ -425,7 +428,7 @@ export class LocationsRuntime {
       this.buildingCollapse.touch(sim, car, radius, car === sim.player ? sim.vehicle?.stats.mass || 1 : 1.2, env);
       this.depot?.touch(sim, car, radius, speed);
       this.hazards?.touch(sim, car, radius, speed * env);
-      this.lighthouse?.touch(sim, car, radius, speed * env);
+      for (const lh of this.lighthouses || []) lh.touch(sim, car, radius, speed * env);
       this.flyers.touch(sim, hit, radius, speed * env);
       if (near(GAS, 13)) this.touchGas(sim, car, radius, speed);
       if (near(PARK, 13)) this.touchFountain(sim, car, radius, speed);
@@ -450,7 +453,7 @@ export class LocationsRuntime {
     this.ads.step(sim, dt);
     this.big.step(sim, dt);
     this.hazards?.step(sim);
-    this.lighthouse?.step(sim);
+    for (const lh of this.lighthouses || []) lh.step(sim);
     for (const p of [...this.pending])
       if (sim.elapsed >= p.at) {
         this.pending.splice(this.pending.indexOf(p), 1);

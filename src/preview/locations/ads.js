@@ -73,14 +73,21 @@ function drawText(g, text, x, y, w, h, fg, bg, neon, { vertical = false, size = 
 }
 function buildAtlas() {
   const c = document.createElement("canvas");
-  c.width = c.height = ATLAS;
+  // (Two pages side by side, 24 brands a page: PORT CITY's maritime
+  // shops filled the first. The small signs sit at the far right of the
+  // second, clear of every blade.)
+  c.width = ATLAS * 2;
+  c.height = ATLAS;
   const g = c.getContext("2d");
   g.fillStyle = "#000";
-  g.fillRect(0, 0, ATLAS, ATLAS);
+  g.fillRect(0, 0, ATLAS * 2, ATLAS);
   const uv = {};
-  const rect = (x, y, w, h) => ({ u0: x / ATLAS, u1: (x + w) / ATLAS, v0: 1 - (y + h) / ATLAS, v1: 1 - y / ATLAS });
-  BRAND_KEYS.forEach((k, i) => {
+  const rect = (x, y, w, h) => ({ u0: x / (ATLAS * 2), u1: (x + w) / (ATLAS * 2), v0: 1 - (y + h) / ATLAS, v1: 1 - y / ATLAS });
+  BRAND_KEYS.forEach((k, n) => {
     const b = BRANDS[k];
+    const i = n % 24;
+    g.save();
+    g.translate(Math.floor(n / 24) * ATLAS, 0);
     // Fascia: 4 per row.
     const fx = (i % 4) * T.fw, fy = ROW.fascia + Math.floor(i / 4) * T.fh;
     drawText(g, b.name, fx, fy, T.fw, T.fh, b.fg, b.bg, b.neon, { size: 0.68 });
@@ -104,10 +111,13 @@ function buildAtlas() {
     // Crown: the big name standing on the roof edge.
     const cx = (i % 8) * T.cw, cy = ROW.crown + Math.floor(i / 8) * T.ch;
     drawText(g, b.name, cx, cy, T.cw, T.ch, b.fg, b.bg, b.neon, { size: 0.74 });
-    uv[k] = { fascia: rect(fx, fy, T.fw, T.fh), blade: rect(vx, vy, T.vw, T.vh), board: rect(bx, by, T.bw, T.bh), crown: rect(cx, cy, T.cw, T.ch) };
+    g.restore();
+    const ox = Math.floor(n / 24) * ATLAS;
+    uv[k] = { fascia: rect(ox + fx, fy, T.fw, T.fh), blade: rect(ox + vx, vy, T.vw, T.vh), board: rect(ox + bx, by, T.bw, T.bh), crown: rect(ox + cx, cy, T.cw, T.ch) };
   });
+  if (BRAND_KEYS.length > 48) throw new Error("sign atlas: too many brands");
   const small = SMALL_SIGNS.map((w, i) => {
-    const x = 920 + (i % 2) * T.sw, y = ROW.small + Math.floor(i / 2) * T.sh;
+    const x = ATLAS + 920 + (i % 2) * T.sw, y = ROW.small + Math.floor(i / 2) * T.sh;
     drawText(g, w, x, y, T.sw, T.sh, ["#ff4a8a", "#4ae8ff", "#ffd23a", "#7aff6a"][i % 4], "#16131a", [0xff4a8a, 0x4ae8ff, 0xffd23a, 0x7aff6a][i % 4], { size: 0.62, outline: false });
     return rect(x, y, T.sw, T.sh);
   });

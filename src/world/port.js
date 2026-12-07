@@ -44,6 +44,7 @@ import { hillStreets } from "../preview/locations/dunes.js";
 import { setLocations } from "../preview/locations/layout-consts.js";
 import { portModule, waterfrontZones, MODULE_TYPES } from "./port-districts.js";
 import { assignBrands } from "./brands.js";
+import { styleTown, varyStoreys, placeLandmarks, placeSpecials } from "./port-style.js";
 
 // (A seeded Fisher-Yates shuffle, in place: the same order on every JS
 // engine - a sort with a random comparator is engine-dependent, so the
@@ -192,7 +193,12 @@ export function pierAt(mx = 1, mz = 1, P = PIER0) {
   };
 }
 export const PIER = pierAt(1, 1);
-function graphFor(R, st) {
+const segDist = (x, z, a, b) => {
+  const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
+  return Math.hypot(x - a.x - t * dx, z - a.z - t * dz);
+};
+function graphFor(R, st, merge = null) {
   const I = XS.length, J = ZS.length;
   const nodes = [];
   const at = (i, j) => nodes[i * J + j];
@@ -218,10 +224,49 @@ function graphFor(R, st) {
   // middle avenue, over two or more crossings (the same road, ramps, piers
   // and two-level driving as downtown's elevated roads; citygen), one or
   // two by the map's composition, where and how high by the seed.
-  const overpasses = placeOverpasses(nodes, edges, R, { I, J, avX: [AV_X], avZ: [AV_Z], at, count: st.viaducts, opH: st.opH, straightOnly: true, minLen: 0 });
+  // (Environment pass: a second section in about a third of the towns
+  // whose composition asks for one - short, long end to end or two apart
+  // along the avenue, as the seed falls.)
+  const count = Math.min(2, st.viaducts + (merge && merge.vR() < 0.35 ? 1 : 0));
+  const overpasses = placeOverpasses(nodes, edges, R, { I, J, avX: [AV_X], avZ: [AV_Z], at, count, opH: st.opH, straightOnly: true, minLen: 0 });
   for (const op of overpasses) op.style = "stone";
+  // (Environment pass: block merges. Now and then a cross street between
+  // two blocks of a row is not built: the two make one big block - a
+  // harbour park, a long market, a shipyard, a square, or a long terrace
+  // with mini passages through it. Never the avenue, the ring, a street
+  // a gangway or a pier comes down to, a viaduct's street or a narrow
+  // lane; drawn from a stream of their own.)
+  const removed = [];
+  if (merge) {
+    const RM = merge.R, want = RM() < 0.3 ? 0 : RM() < 0.7 ? 1 : 2;
+    const cand = [];
+    for (let i = 1; i < I - 1; i++)
+      for (let j = 0; j < J - 1; j++) {
+        // (A gangway's or a pier's street only on its own quay's row.)
+        const row = j === 0 ? -1 : 1;
+        if (i === AV_X || merge.keep.some((k) => k.side === row && Math.abs(k.x - XS[i]) < 1)) continue;
+        const e = edges.find((q) => q.cell?.[0] === i && q.cell[1] === j && q.cell[2] === "v");
+        const near = (op) => [0.25, 0.5, 0.75].some((t) => {
+          const z = ZS[j] + (ZS[j + 1] - ZS[j]) * t;
+          return (op.pts || []).some((p, k, a) => k > 0 && segDist(XS[i], z, a[k - 1], p) < (op.W || 10) / 2 + 6);
+        });
+        if (!e || e.narrow || overpasses.some(near)) continue;
+        cand.push({ i, j, e });
+      }
+    for (let k = cand.length - 1; k > 0; k--) {
+      const m = Math.floor(RM() * (k + 1));
+      [cand[k], cand[m]] = [cand[m], cand[k]];
+    }
+    for (const c of cand) {
+      if (removed.length >= want) break;
+      // (Not two merges sharing a block.)
+      if (removed.some((r) => r.cells.some(([p, q]) => q === c.j && (p === c.i - 1 || p === c.i)))) continue;
+      edges.splice(edges.indexOf(c.e), 1);
+      removed.push({ cells: [[c.i - 1, c.j], [c.i, c.j]], merged: true, x: XS[c.i] });
+    }
+  }
   edges.forEach((e, k) => (e.id = k));
-  return { nodes, edges, xs: XS, zs: ZS, removed: [], overpasses, overpass: overpasses[0] || null, at };
+  return { nodes, edges, xs: XS, zs: ZS, removed, overpasses, overpass: overpasses[0] || null, at };
 }
 
 // Mounds for a ship: the flat deck and its two gangways (eased at both
@@ -235,11 +280,11 @@ function shipMounds(s) {
   return [deck, ...ramps];
 }
 
-export function buildPort(seed, comp = null) {
+export function buildPort(seed, comp = null, plain = false) {
   // (The shared raster helpers work on this map's frame while it is built.)
   rasterFrame(PH);
   try {
-    return buildPortIn(seed, comp || drawComposition(seed, PORT_SALT));
+    return buildPortIn(seed, comp || drawComposition(seed, PORT_SALT), plain);
   } finally {
     rasterFrame();
     XS = [...XS0];
@@ -260,7 +305,9 @@ function portStructure(c, R) {
     hScale: Math.round((0.85 + c.hill * 0.35) * 100) / 100,
   };
 }
-function buildPortIn(seed, comp) {
+const pierOut = (pier) => ({ ...pier, map: undefined, shape: undefined, len: pier.shape.plat.z0 - PORT.quay, entrance: pier.shape.back });
+const lightOf = (pier, i) => ({ ...pier.light, idx: i, fall: { x: 0, z: pier.mz }, doorRy: Math.atan2(-(pier.loop[0][0] - pier.light.x), -(pier.loop[0][1] - pier.light.z)) });
+function buildPortIn(seed, comp, plain = false) {
   const R = mulberry32(seed);
   const st = portStructure(comp, R);
   {
@@ -274,7 +321,20 @@ function buildPortIn(seed, comp) {
   // its gangways come down to, which way its stern points), where the
   // viaduct crosses the middle avenue.
   const pier = pierAt(R() < 0.5 ? 1 : -1, R() < 0.5 ? 1 : -1, pierShape(R, XS));
-  const ships = PORT.ships.map((base) => {
+  // (Environment pass: some harbours have a second lighthouse on a pier
+  // of its own at another corner of the waterfront - drawn from a stream
+  // of its own, so the rest of the seed's layout is as before. It adds
+  // no cargo: the run's cargo stays where it was.)
+  const piers = [pier];
+  {
+    const R2 = mulberry32((seed ^ 0x2b1d7) >>> 0);
+    if (R2() < 0.45) {
+      const corners = [[-pier.mx, pier.mz], [pier.mx, -pier.mz], [-pier.mx, -pier.mz]];
+      const c = corners[Math.floor(R2() * 3)];
+      piers.push(pierAt(c[0], c[1], pierShape(R2, XS)));
+    }
+  }
+  const shipFor = (base, R0) => {
     // (Gangway pairs: two neighbouring cross streets; the ship clear of
     // the map's edge and, on the pier's quay, of the pier's platform.)
     const options = [];
@@ -286,14 +346,24 @@ function buildPortIn(seed, comp) {
           if (ends[0] < -(PH - 4) || ends[1] > PH - 4) continue;
           // (Gangways off the stern castle and quarterdeck, 14 m, and in from the bow.)
           if ([g0, g1].some((g) => (g - x) * sx > base.len - 24 || (g - x) * -sx > base.len - 6)) continue;
-          if (base.side === pier.mz && ends[0] < pier.plat.x1 + 4 && ends[1] > pier.plat.x0 - 4) continue;
-          if (base.side === pier.mz && [g0, g1].some((g) => Math.abs(g - pier.x) < 14)) continue;
+          if (piers.some((pier) => base.side === pier.mz && ends[0] < pier.plat.x1 + 4 && ends[1] > pier.plat.x0 - 4)) continue;
+          if (piers.some((pier) => base.side === pier.mz && [g0, g1].some((g) => Math.abs(g - pier.x) < 14))) continue;
           options.push({ x, gangways: [g0, g1], stern });
         }
-    const o = options[Math.floor(R() * options.length)];
+    if (!options.length) return null;
+    const o = options[Math.floor(R0() * options.length)];
     return { ...base, ...o };
+  };
+  // (A second pier that leaves a ship no berth is not built.)
+  if (piers.length > 1 && PORT.ships.some((base) => !shipFor(base, () => 0))) piers.length = 1;
+  const ships = PORT.ships.map((base) => shipFor(base, R));
+  // (plain: no merged blocks and no extra viaduct section - see
+  // generatePort.)
+  const graph = graphFor(R, st, plain ? null : {
+    R: mulberry32((seed ^ 0x3e7c1) >>> 0),
+    vR: mulberry32((seed ^ 0x0ad1) >>> 0),
+    keep: [...ships.flatMap((s) => s.gangways.map((x) => ({ x, side: s.side }))), ...piers.map((p) => ({ x: p.x, side: p.mz }))],
   });
-  const graph = graphFor(R, st);
   const viaduct = graph.overpass ? [graph.overpass.a.x, graph.overpass.end.x].sort((a, b) => a - b) : null;
   const { at } = graph;
   // ---- exits: the town's two land sides (west, east), a gate on the
@@ -302,7 +372,7 @@ function buildPortIn(seed, comp) {
   const exits = [];
   const I = XS.length - 1;
   // (Never the quay road's end at the lighthouse pier: the road out to it.)
-  const ends = [[0, 0, -1], [0, 2, -1], [I, 0, 1], [I, 2, 1]].filter(([i, j]) => !((i === 0) === (pier.mx > 0) && (j === 2) === (pier.mz > 0)));
+  const ends = [[0, 0, -1], [0, 2, -1], [I, 0, 1], [I, 2, 1]].filter(([i, j]) => !piers.some((pier) => (i === 0) === (pier.mx > 0) && (j === 2) === (pier.mz > 0)));
   const third = ends[Math.floor(R() * ends.length)];
   for (const s of [
     { name: "WEST GATE", id: "west", dx: -1, dz: 0, n: at(0, 1) },
@@ -344,18 +414,30 @@ function buildPortIn(seed, comp) {
     return a;
   };
   for (const b of blocks) b.type = "houses";
-  const wide = shuffle([...blocks]);
+  // (Merged blocks first: what they are, from their own stream.)
+  const RMB = mulberry32((seed ^ 0x51ce) >>> 0);
+  const MERGED = ["park", "park", "market", "shipyard", "plaza", "houses"];
+  const mergedTypes = [];
+  for (const b of blocks.filter((q) => q.alley?.merged)) {
+    let t = MERGED[Math.floor(RMB() * MERGED.length)];
+    if (mergedTypes.includes(t)) t = MERGED.find((q) => !mergedTypes.includes(q));
+    b.type = t;
+    b.merged = true;
+    mergedTypes.push(t);
+  }
+  const wide = shuffle(blocks.filter((q) => !q.merged));
   // (Not two modules side by side in one row: a town, not an estate.)
   const picks = [];
-  for (const b of wide) if (picks.length < 3 && !picks.some((q) => q.j0 === b.j0 && Math.abs(q.i0 - b.i0) === 1)) picks.push(b);
-  MODULE_TYPES.forEach((t, k) => (picks[k].type = t));
+  const modTypes = MODULE_TYPES.filter((t) => !mergedTypes.includes(t));
+  for (const b of wide) if (picks.length < modTypes.length && !picks.some((q) => q.j0 === b.j0 && Math.abs(q.i0 - b.i0) === 1)) picks.push(b);
+  modTypes.forEach((t, k) => (picks[k].type = t));
   // (V2.0 expansion: a container cargo yard on one of the new outer
   // blocks: lanes through it both ways, the stacks pushable.)
-  const outer = shuffle(blocks.filter((q) => q.type === "houses" && (q.i0 === 0 || q.i0 === XS.length - 2)));
+  const outer = shuffle(blocks.filter((q) => q.type === "houses" && !q.merged && (q.i0 === 0 || q.i0 === XS.length - 2)));
   if (outer.length) outer[0].type = "containers";
-  for (const b of shuffle(blocks.filter((q) => q.type === "houses")).slice(0, 3)) b.type = "warehouse";
+  for (const b of shuffle(blocks.filter((q) => q.type === "houses" && !q.merged)).slice(0, 3)) b.type = "warehouse";
   // (A covered market: two arcades of stalls either side of a market lane.)
-  for (const b of shuffle(blocks.filter((q) => q.type === "houses")).slice(0, 1)) b.type = "market";
+  for (const b of shuffle(blocks.filter((q) => q.type === "houses" && !q.merged)).slice(0, mergedTypes.includes("market") ? 0 : 1)) b.type = "market";
   // (The downtown fuel station, gas depot and park are not in the harbour
   // town: their shared modules are parked far off the map, flagged off.)
   const loc = { gas: { x: 1e4, z: 1e4, off: true }, park: { x: -1e4, z: 1e4, off: true }, gasDepot: { x: 1e4, z: -1e4, off: true } };
@@ -376,6 +458,7 @@ function buildPortIn(seed, comp) {
     if (fp) f.solids.push({ x, z, w: fp[0], d: fp[1], kind: "hazard", hazard: type });
   };
   const modules = [];
+  const RM2 = mulberry32((seed ^ 0x7a11) >>> 0);
   for (const b of blocks) {
     if (b.type === "containers") {
       cellsIn(b.kx0, b.kx1, b.kz0, b.kz1, (i) => kind[i] === KIND.LAND && (kind[i] = MODULE));
@@ -413,6 +496,30 @@ function buildPortIn(seed, comp) {
       continue;
     }
     const x0 = b.kx0 + SIDEWALK, x1 = b.kx1 - SIDEWALK, z0 = b.kz0 + SIDEWALK, z1 = b.kz1 - SIDEWALK;
+    if (b.type === "park") {
+      // A harbour park where two blocks were merged: a lawn (drivable, as
+      // downtown's), a gravel walk across with a fountain in the middle,
+      // trees, benches, lamps and flower tubs - all breakable - and a
+      // bandstand-like kiosk at one end.
+      cellsIn(b.kx0, b.kx1, b.kz0, b.kz1, (i) => kind[i] === KIND.LAND && (kind[i] = KIND.PLAZA));
+      cellsIn(x0 + 1, x1 - 1, z0 + 1, z1 - 1, (i) => kind[i] === KIND.PLAZA && (kind[i] = KIND.PARK));
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      cellsIn(x0, x1, cz - 2.2, cz + 2.2, (i) => kind[i] === KIND.PARK && (kind[i] = KIND.PLAZA));
+      cellsIn(cx - 6, cx + 6, z0, z1, (i) => kind[i] === KIND.PARK && (kind[i] = KIND.PLAZA));
+      hzOut(modHz)("fountain", cx, cz, 0);
+      for (let x = x0 + 4; x <= x1 - 4; x += 7.5)
+        for (const z of [z0 + 3.5, z1 - 3.5]) if (Math.abs(x - cx) > 8) trees.push({ x: x + (RM2() - 0.5) * 2, z: z + (RM2() - 0.5) * 1.5 });
+      for (const sd of [-1, 1]) {
+        for (const dx of [-14, 14]) modFeature.items.push({ kind: "bench", x: cx + dx, z: cz + sd * 3.2, y: 0.05, ry: sd > 0 ? Math.PI : 0 });
+        for (const dx of [-20, -9, 9, 20]) modFeature.items.push({ kind: "lamp", x: cx + dx, z: cz + sd * 2.9, y: 0.05, ry: 0 });
+        modFeature.items.push({ kind: "planter", x: cx + sd * 7.5, z: cz + 5, y: 0.05, ry: 0 });
+        modFeature.items.push({ kind: "planter", x: cx + sd * 7.5, z: cz - 5, y: 0.05, ry: 0 });
+      }
+      const kx = RM2() < 0.5 ? x0 + 6 : x1 - 6;
+      modFeature.flyers.push({ kind: "stall", x: kx, z: cz + 6, y: 0.05, ry: 0 }, { kind: "table", x: kx, z: cz - 6, y: 0.05, ry: 0 }, { kind: "parasol", x: kx, z: cz - 6, y: 0.05, ry: 0, color: 0x2f6b4f });
+      modules.push({ kind: "harbourPark", x: cx, z: cz, area: [cx - 3.5, cx + 3.5, cz - 3.5, cz + 3.5] });
+      continue;
+    }
     if (b.type === "market") {
       // The covered market: two low arcades of stalls along the two
       // streets, a market lane through the middle of the block (open to
@@ -452,7 +559,7 @@ function buildPortIn(seed, comp) {
         q.style = "historic";
         if (!q.back && !q.destructible) q.h = Math.round((6.5 + R() * 5.5) * 2) / 2;
       }
-      if (!hall && z1 - z0 < 23) narrowSpots.push({ z: zone, made });
+      if (!hall && (z1 - z0 < 23 || b.merged)) narrowSpots.push({ z: zone, made });
       continue;
     }
     // Timber warehouses: two long sheds either side of a low drive-through
@@ -655,10 +762,10 @@ function buildPortIn(seed, comp) {
   // The quay kerbs (north and south): low and solid, open at the
   // gangways (and the south one at the pier).
   const quaySolids = [];
-  const mouthsOf = (sd) => [...ships.filter((s) => s.side === sd).flatMap((s) => s.gangways).map((g) => [g - PORT.gangwayW - 0.4, g + PORT.gangwayW + 0.4]), ...(sd === pier.mz ? [[pier.x - pier.w / 2 - 0.2, pier.x + pier.w / 2 + 0.2]] : [])].sort((a, b) => a[0] - b[0]);
+  const mouthsOf = (sd) => [...ships.filter((s) => s.side === sd).flatMap((s) => s.gangways).map((g) => [g - PORT.gangwayW - 0.4, g + PORT.gangwayW + 0.4]), ...piers.filter((pier) => sd === pier.mz).map((pier) => [pier.x - pier.w / 2 - 0.2, pier.x + pier.w / 2 + 0.2])].sort((a, b) => a[0] - b[0]);
   // The pier's parapets (low stone walls, solid) and the lighthouse.
   const pierSolids = [];
-  {
+  for (const pier of piers) {
     // (Laid out as at the south-west corner, mirrored to this run's.)
     const B = pier.shape, P = B.plat, hw = B.w / 2, wall0 = (x0, x1, z0, z1) => {
       const along = x1 - x0 > z1 - z0, L = along ? x1 - x0 : z1 - z0;
@@ -741,7 +848,7 @@ function buildPortIn(seed, comp) {
   }
   // The pier: from the quay road's west end, out along the pier, round
   // the loop and back (deck: drawn by the port renderer, no kerbs).
-  {
+  for (const pier of piers) {
     const qz = pier.mz * PORT.quayRoad;
     const a = node(pier.x, qz);
     a.deck = false;
@@ -768,7 +875,8 @@ function buildPortIn(seed, comp) {
   for (const y of yards) obstacles.push(...y.solids);
   const allSolids = [...obstacles, ...shipSolids, ...quaySolids];
   const inYard = () => false; // (no north strip now)
-  const offPier = (x, z, pad) => {
+  const offPier = (x, z, pad) => piers.every((pier) => offPier1(pier, x, z, pad));
+  const offPier1 = (pier, x, z, pad) => {
     const P = pier.plat;
     if (x > P.x0 - pad && x < P.x1 + pad && z > P.z0 - pad && z < P.z1 + pad) return false;
     // (The strip and its mouth on the quay road; past the ring road's
@@ -881,7 +989,7 @@ function buildPortIn(seed, comp) {
   // stalls and cargo on the plaza before them, explosive kegs by the
   // lighthouse's lawn and the shops; the loop round the tower stays open.
   const pierHz = { kind: "hazards", items: [], flyers: [], vehicles: [], solids: [], hazards: [], deck: "P" };
-  {
+  for (const pier of piers) {
     // (Laid out as at the south-west corner, mirrored to this run's.)
     // (Laid out in the pier's own frame - loop east of the strip - and
     // mirrored to this run's: sx the overall mirror in x.)
@@ -934,10 +1042,10 @@ function buildPortIn(seed, comp) {
   for (const sd of [-1, 1]) {
     const cuts = exits.filter((e) => e.dx === sd).map((e) => e.anchor.z);
     // (The pier's corner stops short of the road out to the pier.)
-    const atPier = sd === -pier.mx && Math.abs(pier.x) > RING_X;
-    const top = atPier && pier.mz > 0 ? PORT.quayRoad - 9 : QUAY - 3;
+    const atPier = (mz) => piers.some((pier) => sd === -pier.mx && Math.abs(pier.x) > RING_X && pier.mz === mz);
+    const top = atPier(1) ? PORT.quayRoad - 9 : QUAY - 3;
     const spans = [];
-    let lo = atPier && pier.mz < 0 ? -(PORT.quayRoad - 9) : -QUAY + 3;
+    let lo = atPier(-1) ? -(PORT.quayRoad - 9) : -QUAY + 3;
     for (const c of [...cuts].sort((a, b) => a - b)) {
       if (c - 8.5 > lo) spans.push([lo, c - 8.5]);
       lo = Math.max(lo, c + 8.5);
@@ -960,7 +1068,7 @@ function buildPortIn(seed, comp) {
   // sites and the gates.
   for (const sd of [-1, 1])
     for (const z of [-44, -26, 26, 44]) {
-      if (sd === -pier.mx && Math.abs(pier.x) > RING_X && z * pier.mz > PORT.quayRoad - 12) continue; // (the road out to the pier)
+      if (piers.some((pier) => sd === -pier.mx && Math.abs(pier.x) > RING_X && z * pier.mz > PORT.quayRoad - 12)) continue; // (the road out to the pier)
       if (sideSegs.some((g) => Math.sign(g.x) === sd && Math.abs(g.z - z) < 12) || exits.some((e) => e.dx === sd && Math.abs(e.anchor.z - z) < 10)) continue;
       trees.push({ x: sd * (PH - 8.5), z });
     }
@@ -987,12 +1095,24 @@ function buildPortIn(seed, comp) {
     if (b.cafe) b.brand = "cafe";
     if (b.distillery) b.brand = "rum";
   }
+  // Environment pass: the town's own landmark shops (maritime rooftop
+  // sculptures), a little more spread in storeys, and the palette - all
+  // from a stream of their own, so the layout of a seed is unchanged.
+  const RS = mulberry32((seed ^ 0x5eaf00d) >>> 0);
+  const specials = placeSpecials(buildings, RS);
+  varyStoreys(buildings, RS);
+  const landmarks = placeLandmarks(buildings, RS, { avoid: [{ x: loc.gas?.x ?? 1e9, z: loc.gas?.z ?? 1e9, r: 22 }] });
+  const roofCount = styleTown(buildings, RS);
   const startEdge = { x: XS[AV_X], z: Math.round((ZS[0] + ZS[1]) / 2 + 2) };
   const start = { x: startEdge.x, z: startEdge.z, angle: 0, along: { x: 0, z: -1 } };
   return {
     id: "port",
     seed,
     brandStats,
+    landmarks,
+    specials,
+    merges: blocks.filter((q) => q.merged).map(({ type, cx, cz, w, d }) => ({ type, cx, cz, w, d })),
+    roofCount,
     procedural: true,
     modular: true,
     port: true,
@@ -1012,7 +1132,7 @@ function buildPortIn(seed, comp) {
     exits,
     overpasses: graph.overpasses,
     composition: comp,
-    structure: { lines: XS.length, xs: [...XS], zs: [...ZS], avenue: XS[AV_X], viaducts: graph.overpasses.length, lanes: graph.edges.filter((e) => e.narrow).length, hills: st.hills },
+    structure: { lines: XS.length, xs: [...XS], zs: [...ZS], avenue: XS[AV_X], viaducts: graph.overpasses.length, wantViaducts: st.viaducts, lanes: graph.edges.filter((e) => e.narrow).length, hills: st.hills },
     graph: { nodes, edges },
     streetProps,
     parking,
@@ -1033,11 +1153,14 @@ function buildPortIn(seed, comp) {
     // deck's span in z whichever side of the town.)
     ships: ships.map((s) => ({ ...s, deckH: PORT.deckH, zN: s.z - s.side * s.beam, zS: s.z + s.side * s.beam, zMin: s.z - s.beam, zMax: s.z + s.beam, xW: s.x - s.len, xE: s.x + s.len })),
     decks,
-    pier: { ...pier, map: undefined, shape: undefined, len: pier.shape.plat.z0 - PORT.quay, entrance: pier.shape.back },
+    pier: pierOut(pier),
+    // (The second lighthouse's pier, where this harbour has one.)
+    piers: piers.slice(1).map(pierOut),
     viaduct,
     // (The door faces the way in: the loop's corner at the strip.)
-    lighthouse: { ...pier.light, fall: { x: 0, z: pier.mz }, doorRy: Math.atan2(-(pier.loop[0][0] - pier.light.x), -(pier.loop[0][1] - pier.light.z)) },
-    dry: [{ x0: pier.x - pier.w / 2 - 0.6, x1: pier.x + pier.w / 2 + 0.6, z0: pier.mz > 0 ? QUAY - 1 : -(pier.shape.plat.z0 + 1), z1: pier.mz > 0 ? pier.shape.plat.z0 + 1 : -(QUAY - 1) }, { ...pier.plat }],
+    lighthouse: lightOf(pier, 0),
+    lighthouses: piers.map(lightOf),
+    dry: piers.flatMap((pier) => [{ x0: pier.x - pier.w / 2 - 0.6, x1: pier.x + pier.w / 2 + 0.6, z0: pier.mz > 0 ? QUAY - 1 : -(pier.shape.plat.z0 + 1), z1: pier.mz > 0 ? pier.shape.plat.z0 + 1 : -(QUAY - 1) }, { ...pier.plat }]),
     quays: [-QUAY, QUAY],
     quayCranes,
     raster: { kind, near, N, CELL: 1, half: PH },
@@ -1100,12 +1223,23 @@ export function generatePort(seed = randomSeed()) {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   for (let attempt = 0; attempt < 16; attempt++) {
     const s = (seed + attempt * 7919) >>> 0;
-    const L = buildPort(s, comp);
-    let v = validatePort(L);
-    // (Before play: every vehicle class can reach the whole map.)
-    if (v.ok) {
-      const pp = playableProblems(L);
-      if (pp.length) v = { ok: false, problems: pp };
+    const check = (L) => {
+      let v = validatePort(L);
+      // (Before play: every vehicle class can reach the whole map.)
+      if (v.ok) {
+        const pp = playableProblems(L);
+        if (pp.length) v = { ok: false, problems: pp };
+      }
+      return v;
+    };
+    let L = buildPort(s, comp);
+    let v = check(L);
+    // (Environment pass: merged blocks and an extra viaduct section can
+    // take the street a hill would climb. Then the same town without
+    // them, before another try: the hill street matters more.)
+    if (v.ok && !L.counts.hills && (L.merges.length || L.overpasses.length > L.structure.wantViaducts)) {
+      const P = buildPort(s, comp, true), pv = check(P);
+      if (pv.ok && P.counts.hills) (L = P), (v = pv);
     }
     if (v.ok) {
       L.seed = seed;

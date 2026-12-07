@@ -48,7 +48,10 @@ export function objectiveView(sim) {
     }
     case "cargoRun": {
       const c = sim.cargo;
-      return count("화물 운송", c?.delivered || 0, CARGO.count, { note: cargoNote(sim) });
+      // (Environment pass: the note says what is on board and where it
+      // goes - "📦 A 배로 운송 중" in that ship's colour.)
+      const item = c?.carried?.[0];
+      return count("화물 운송", c?.delivered || 0, CARGO.count, { note: (item ? "📦 " : "") + cargoNote(sim), noteColor: item ? item.tint : null });
     }
     case "mineEscape": {
       const open = sim.escape.phase === "open" || sim.escape.phase === "escaped";

@@ -22,7 +22,11 @@ test("port upgrade: distillery, shipyard and fountain plaza on every seed, on bl
   const where = new Set(), lights = new Set();
   for (const seed of SEEDS) {
     const L = generatePort(seed);
-    const kinds = L.modules.map((m) => m.kind).sort();
+    // (Environment pass: a merged double block may hold a harbour park -
+    // one per merged park block, on top of the usual set.)
+    const parks = L.modules.filter((m) => m.kind === "harbourPark").length;
+    assert.equal(parks, L.merges.filter((m) => m.type === "park").length, `seed ${seed}: a harbour park per merged park block`);
+    const kinds = L.modules.map((m) => m.kind).filter((k) => k !== "harbourPark").sort();
     // (V2.0 expansion: plus the cargo yard on an outer block.)
     assert.deepEqual(kinds, [...MODULE_TYPES, "cargoYard"].sort(), `seed ${seed}`);
     where.add(L.modules.map((m) => `${m.kind}@${Math.round(m.x)},${Math.round(m.z)}`).sort().join("|"));

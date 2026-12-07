@@ -193,7 +193,8 @@ export class PortRenderer {
     for (const m of layout.mounds.filter((q2) => q2.ramp)) this.buildGangway(parts, m, layout.mounds);
     // Ship-to-shore cranes (decor; their legs on the apron are solid).
     // (The harbour cranes are breakable now: locations runtime, cranes.js.)
-    if (layout.pier) this.buildPier(parts, layout);
+    // (Environment pass: one or two lighthouse piers.)
+    if (layout.pier) [layout.pier, ...(layout.piers || [])].forEach((P, i) => this.buildPier(parts, layout, P, (layout.lighthouses || [layout.lighthouse])[i] || layout.lighthouse, i === 0));
     const g = mergeGeometries(parts);
     parts.forEach((p) => p.dispose());
     const mesh = new THREE.Mesh(g, this.material);
@@ -280,17 +281,63 @@ export class PortRenderer {
         box(list, p[0], p[1], p[2], 0.8, 0.55, 0.06, 0x1f1712);
         box(list, p[0], p[1] + 0.33, p[2] + sd * 0.02, 1.0, 0.1, 0.06, TRIM);
       }
+    // (Environment pass: a lower tier of gun ports, lids hinged open and
+    // red inside, on an ochre gun-deck band: two rows of ports read as a
+    // two-decker, a taller hull, from the chase camera. All on the hull's
+    // outside: the deck is untouched.)
+    {
+      const y0 = 1.45, y1 = 2.15;
+      const r0 = ring(y0, kbAt(y0), 0.95, riseAt(y0)), r1 = ring(y1, kbAt(y1), 0.95, riseAt(y1));
+      loft(list, out(r0, 0.016), out(r1, 0.016), 0xd8a848, flip);
+    }
+    for (let u = -len + 11; u <= len - 7; u += 6)
+      for (const sd of [-1, 1]) {
+        const p = P(u, 1.55, sd * (b * kbAt(1.8) + 0.06));
+        box(list, p[0], p[1], p[2], 0.75, 0.5, 0.06, 0x1f1712);
+        box(list, p[0], p[1] + 0.02, p[2] + sd * 0.03, 0.5, 0.36, 0.05, 0xa8241c); // (red inside)
+        box(list, p[0], p[1] + 0.62, p[2] + sd * 0.22, 0.8, 0.06, 0.45, WALE); // lid, open
+      }
     // The bow rail following the curve (decorative: the deck's own edge is
     // the solid bulwark), the figurehead, the bowsprit, an anchor.
+    // (Environment pass: the forecastle carried up as a solid planked
+    // bulwark round the bow, painted and capped: the bow stands higher
+    // than the waist.)
     const top = L[L.length - 1];
     for (let i = 10; i < top.length - 1; i++) {
       const [x0, y0, z0] = top[i], [x1, y1, z1] = top[i + 1];
       if ((x0 - s.x) * dir < len - 0.5 && (x1 - s.x) * dir < len - 0.5) continue;
       const l = Math.hypot(x1 - x0, z1 - z0), g = new THREE.BoxGeometry(l + 0.1, 0.16, 0.22);
       g.rotateY(-Math.atan2(z1 - z0, x1 - x0));
-      g.translate((x0 + x1) / 2, (y0 + y1) / 2 + 1.05, (z0 + z1) / 2);
+      g.translate((x0 + x1) / 2, (y0 + y1) / 2 + 2.05, (z0 + z1) / 2);
       list.push(paint(g, TRIM));
-      box(list, x0, y0 + 0.5, z0, 0.18, 1.0, 0.18, WALE);
+      const wall = new THREE.BoxGeometry(l + 0.12, 2.0, 0.26);
+      wall.rotateY(-Math.atan2(z1 - z0, x1 - x0));
+      wall.translate((x0 + x1) / 2, (y0 + y1) / 2 + 0.98, (z0 + z1) / 2);
+      list.push(paint(wall, i % 2 ? WALE : OAK));
+      const band = new THREE.BoxGeometry(l + 0.14, 0.42, 0.3);
+      band.rotateY(-Math.atan2(z1 - z0, x1 - x0));
+      band.translate((x0 + x1) / 2, (y0 + y1) / 2 + 1.35, (z0 + z1) / 2);
+      list.push(paint(band, BAND));
+      box(list, x0, y0 + 1.0, z0, 0.22, 2.0, 0.22, 0x2a1c12);
+    }
+    // Catheads: the anchor beams jutting from each bow.
+    for (const sd of [-1, 1]) {
+      const c = P(len + 0.6, H + 1.2, sd * (b * 0.86 + 0.6));
+      box(list, c[0], c[1], c[2], 0.5, 0.45, 2.0, OAK);
+      box(list, c[0], c[1] + 0.25, c[2] + sd * 0.9, 0.6, 0.12, 0.25, TRIM);
+    }
+    // Bow wave and a wake at the stern: white water round the hull.
+    {
+      const wl = ring(-0.88, 0.86, 0.78);
+      const bowPts = wl.filter((p) => (p[0] - s.x) * dir > len - 2);
+      for (let i = 0; i < bowPts.length - 1; i++) {
+        const [x0, , z0] = bowPts[i], [x1, , z1] = bowPts[i + 1];
+        const l = Math.hypot(x1 - x0, z1 - z0) + 0.2, g = new THREE.BoxGeometry(l, 0.05, 1.1);
+        g.rotateY(-Math.atan2(z1 - z0, x1 - x0));
+        const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, nz = Math.sign(cz - s.z) || 1;
+        g.translate(cx, -0.83, cz + nz * 0.45);
+        list.push(paint(g, 0xf2fafc));
+      }
     }
     const tip = P(len + E, H + 1.4, 0);
     box(list, tip[0] + dir * 0.4, H - 0.6, tip[2], 1.0, 1.8, 0.8, TRIM);
@@ -438,8 +485,8 @@ export class PortRenderer {
   }
   // The lighthouse pier: a stone body from the sea bed up, a cobbled top
   // level with the quay, the parapets (the layout's solids), lamps.
-  buildPier(list, L) {
-    const P = L.pier, hw = P.w / 2, STONE = 0xa89a84, TOP = 0x6f6459, CAP = 0xd9c6a0;
+  buildPier(list, L, P = L.pier, light = L.lighthouse, walls = true) {
+    const hw = P.w / 2, STONE = 0xa89a84, TOP = 0x6f6459, CAP = 0xd9c6a0;
     const slab = (x0, x1, z0, z1) => {
       box(list, (x0 + x1) / 2, -1.6, (z0 + z1) / 2, x1 - x0, 3.3, z1 - z0, STONE);
       box(list, (x0 + x1) / 2, 0.08, (z0 + z1) / 2, x1 - x0 - 0.2, 0.06, z1 - z0 - 0.2, TOP);
@@ -448,7 +495,7 @@ export class PortRenderer {
     const qz = P.quayZ ?? L.ground.z1, sz = Math.sign(qz) || 1;
     slab(P.x - hw - 0.6, P.x + hw + 0.6, Math.min(qz - sz * 0.5, sz > 0 ? P.plat.z0 + 0.5 : P.plat.z1 - 0.5), Math.max(qz - sz * 0.5, sz > 0 ? P.plat.z0 + 0.5 : P.plat.z1 - 0.5));
     slab(P.plat.x0, P.plat.x1, P.plat.z0, P.plat.z1);
-    for (const o of L.obstacles) if (o.kind === "pierWall") {
+    if (walls) for (const o of L.obstacles) if (o.kind === "pierWall") {
       box(list, o.x, 0.45, o.z, o.w, 0.9, o.d, STONE);
       box(list, o.x, 0.95, o.z, o.w + 0.1, 0.12, o.d + 0.1, CAP);
     }
@@ -458,7 +505,7 @@ export class PortRenderer {
       box(list, P.x + sd * (hw + 0.3), 2.4, z, 0.18, 3.0, 0.18, 0x2a2624);
       box(list, P.x + sd * (hw + 0.3), 4.0, z, 0.5, 0.5, 0.5, 0xffe6a0);
     }
-    const lx = L.lighthouse.x, lz = L.lighthouse.z;
+    const lx = light.x, lz = light.z;
     box(list, lx, 0.06, lz, 12, 0.08, 12, 0x5f8a4a);
     for (let k = 0; k < 12; k++) {
       const a = (k / 12) * Math.PI * 2;

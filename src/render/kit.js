@@ -535,7 +535,7 @@ export function parkBench(p, x, z, ry, len = 2.6) {
 const PLASTER = [0xf2e6cf, 0xe9c98f, 0xe7b3a0, 0xb9d3de, 0xf6f1e6, 0xc9d6b4, 0xe2a46f, 0xd7c2e0];
 const ROOFS = [0xb5482e, 0x9e2f25, 0x4b5563, 0x3f6b4a, 0x2f4f7a, 0xc8642e];
 const TIMBER = 0x4a3426, STONE = 0x9c8f7e, SHUTTERS = [0x2f6b4f, 0x2f4f7a, 0x8a2f2a, 0x5a6b3a];
-const AWNINGS = [[0xd62f2a, 0xf6f1e6], [0x2f6b4f, 0xf6f1e6], [0x2f4f7a, 0xf2e6cf], [0xe0a020, 0xf6f1e6]];
+const AWNINGS = [[0xd62f2a, 0xf6f1e6], [0x2f6b4f, 0xf6f1e6], [0x2f4f7a, 0xf2e6cf], [0xe0a020, 0xf6f1e6], [0x1f8fb0, 0xffffff], [0xe0567a, 0xfff4ec], [0x7a3fa0, 0xf6f1e6], [0xf07a2a, 0xfff7e0]];
 // A triangular prism (gable fill) w across, h high, len along x, at y.
 function gablePrism(p, w, h, len, c, y, alongX) {
   const hw = w / 2, hl = len / 2;
@@ -605,6 +605,76 @@ function tiledRoof(p, w, d, top, rh, base, gableColor, seed, o = {}) {
       m.rotation.x = s * ang;
     }
   ridgeTube(p, len + 0.1, 0.2, shade(base, 0.8), top + rh + 0.02);
+}
+// A hipped roof (environment pass): four slopes to a short ridge, the
+// eaves out past the walls, tile courses on the long slopes, a ridge cap.
+function hipRoof(p, w, d, top, rh, base, o = {}) {
+  if (w < d) return hipRoof(G(p, 0, 0, 0, Math.PI / 2), d, w, top, rh, base, o);
+  const A = w / 2 + 0.45, Bz = d / 2 + 0.45, rl = Math.max(0.2, A - Bz), y0 = top - 0.25, y1 = top + rh;
+  const v = [];
+  const tri = (a, b, c) => v.push(...a, ...b, ...c);
+  const q = (a, b, c, e) => (tri(a, b, c), tri(a, c, e));
+  q([-A, y0, Bz], [A, y0, Bz], [rl, y1, 0], [-rl, y1, 0]);
+  q([A, y0, -Bz], [-A, y0, -Bz], [-rl, y1, 0], [rl, y1, 0]);
+  tri([A, y0, Bz], [A, y0, -Bz], [rl, y1, 0]);
+  tri([-A, y0, -Bz], [-A, y0, Bz], [-rl, y1, 0]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  add(p, g, base, 0, 0, 0);
+  B(p, 2 * A, 0.12, 2 * Bz, o.fascia ?? 0xe9e1cf, 0, y0 - 0.14, 0); // soffit and fascia
+  // Tile courses: lips along the long slopes.
+  const ang = Math.atan2(y1 - y0, Bz), K = Math.max(3, Math.round(Math.hypot(Bz, y1 - y0) / 0.85));
+  for (let k = 1; k < K; k++) {
+    const t = k / K, half = A - (A - rl) * t, y = y0 + (y1 - y0) * t, z = Bz * (1 - t);
+    for (const s of [-1, 1]) {
+      const m = B(p, 2 * half - 0.1, 0.06, 0.12, shade(base, 0.82), 0, y - 0.02, s * z);
+      m.rotation.x = s * ang;
+    }
+  }
+  ridgeTube(p, 2 * rl + 0.4, 0.2, shade(base, 0.78), y1 + 0.02);
+}
+// A flat roof (environment pass): a parapet with a coping in the trim
+// colour, a terrace, a stair hut with its own little pitched roof in the
+// roof colour, a water tank, pots. `clear`: keep the middle free (a
+// rooftop landmark stands there).
+function flatRoof(p, w, d, top, roofCol, trim, seed, clear) {
+  B(p, w - 0.1, 0.12, d - 0.1, 0xb9ae9a, 0, top, 0); // terrace
+  for (const s of [-1, 1]) {
+    B(p, w + 0.1, 0.75, 0.3, shade(trim, 0.92), 0, top, s * (d / 2 - 0.1));
+    B(p, 0.3, 0.75, d + 0.1, shade(trim, 0.92), s * (w / 2 - 0.1), top, 0);
+    B(p, w + 0.3, 0.14, 0.45, roofCol, 0, top + 0.75, s * (d / 2 - 0.1)); // coping, painted
+    B(p, 0.45, 0.14, d + 0.3, roofCol, s * (w / 2 - 0.1), top + 0.75, 0);
+  }
+  const cx = (w / 2 - 1.6) * (seed % 2 ? 1 : -1), cz = (d / 2 - 1.5) * (seed % 3 ? -1 : 1);
+  if (Math.min(w, d) >= 5 && !clear) {
+    B(p, 2.0, 1.9, 1.8, shade(trim, 0.85), cx, top, cz); // stair hut
+    const r = G(p, cx, 0, cz);
+    tiledRoof(r, 2.3, 2.1, top + 1.9, 0.7, roofCol, shade(trim, 0.85), seed, { flat: true });
+  }
+  if (!clear) {
+    cyl(p, 0.55, 0.55, 1.1, 0x8a8f96, -cx * 0.5, top + 0.12, -cz * 0.6, 10); // water tank
+    for (const k of [0, 1, 2]) {
+      cyl(p, 0.22, 0.17, 0.35, 0xa8543a, -cx + (k - 1) * 0.6, top + 0.12, -cz, 7);
+      add(p, new THREE.IcosahedronGeometry(0.3, 0), [0x3da04a, 0x2e8b3e, 0xe0367a][(seed + k) % 3], -cx + (k - 1) * 0.6, top + 0.62, -cz);
+    }
+  }
+}
+// Dormers on a gabled roof (ridge along the longer side, as tiledRoof):
+// a small boxed window on each slope with its own gable.
+function dormers(p, w, d, top, rh, roofCol, wall, trim, n) {
+  if (w < d) return dormers(G(p, 0, 0, 0, Math.PI / 2), d, w, top, rh, roofCol, wall, trim, n);
+  const half = d / 2 + 0.5;
+  for (const s of [-1, 1])
+    for (let i = 0; i < n; i++) {
+      const x = -w / 2 + (w / n) * (i + 0.5), z = s * half * 0.42, y = top - 0.25 + (rh + 0.25) * 0.58 - 0.55;
+      const dg = G(p, x, 0, z, s > 0 ? 0 : Math.PI);
+      B(dg, 1.3, 1.15, 1.2, wall, 0, y, 0);
+      B(dg, 0.8, 0.7, 0.04, K.glass, 0, y + 0.22, 0.61);
+      B(dg, 0.95, 0.08, 0.06, trim, 0, y + 0.16, 0.62);
+      const rg = G(dg, 0, 0, 0, Math.PI / 2);
+      tiledRoof(rg, 1.4, 1.55, y + 1.15, 0.55, roofCol, wall, 3, { flat: true, fascia: trim });
+    }
 }
 function chimney(p, x, z, y, h, c) {
   B(p, 0.8, h, 0.7, c, x, y, z);
@@ -689,7 +759,206 @@ function quoins(p, x, y0, y1, zf, c) {
 // store, the boat workshop and the café.
 const BRICK = [0xa9553c, 0x9a4a34, 0xb4603f];
 const STONES = [0xcdbb98, 0xd8c8a6, 0xc2ae8a];
+
+// PORT CITY's special buildings (environment pass).
+// A restaurant built as a ship run aground on the street: a two-tone
+// hull on a stone cradle (pointed bow, a square stern with windows), a
+// dining saloon on deck, a raised stern castle, a mast with a furled
+// sail and pennants, a bowsprit, portholes, a gangway down to the
+// pavement. Solid to the game (its footprint), collapses as any house.
+const SHIP_HULLS = [[0x2a4f7a, 0xf2e8d2, 0x8a2f2a], [0x6a3a22, 0xe8c070, 0x2f6b4f], [0x1f2a33, 0xd8402a, 0xf2e8d2]];
+function shipBuilding(b, seed) {
+  const g = new THREE.Group();
+  const alongX = b.w >= b.d;
+  const f = alongX ? g : G(g, 0, 0, 0, Math.PI / 2);
+  const L = (alongX ? b.w : b.d) - 2.4, BW = (alongX ? b.d : b.w) - 0.6, hb = BW / 2;
+  const dir = seed % 2 ? 1 : -1; // bow end
+  const fr = G(f, 0, 0, 0, dir > 0 ? 0 : Math.PI);
+  const [hull, band, trim] = SHIP_HULLS[(b.hull ?? seed) % SHIP_HULLS.length];
+  const base = 0.4, keel = base + 0.9, deck = base + 4.4;
+  // Cradle: stone blocks and timber chocks.
+  for (const x of [-L * 0.32, 0, L * 0.32]) {
+    B(fr, 1.3, 0.9, BW * 0.7, STONE, x, base, 0);
+    for (const s of [-1, 1]) {
+      const c = B(fr, 0.35, 1.8, 0.35, 0x5a3a22, x, base + 0.2, s * hb * 0.75);
+      c.rotation.x = -s * 0.45;
+    }
+  }
+  // Hull: a lofted outline (pointed bow, full stern), in three strakes.
+  const outline = (k, sx) => {
+    const sh = new THREE.Shape();
+    const a = -L / 2, bw = hb * k;
+    sh.moveTo(a, -bw * 0.86);
+    sh.lineTo(L * 0.12, -bw);
+    sh.quadraticCurveTo(L * 0.4, -bw * 0.95, L / 2 * sx, 0);
+    sh.quadraticCurveTo(L * 0.4, bw * 0.95, L * 0.12, bw);
+    sh.lineTo(a, bw * 0.86);
+    sh.lineTo(a, -bw * 0.86);
+    return sh;
+  };
+  const strake = (k, sx, y0, h, c) => {
+    const geo = new THREE.ExtrudeGeometry(outline(k, sx), { depth: h, bevelEnabled: false, curveSegments: 6 });
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, y0, 0);
+    add(fr, geo, c, 0, 0, 0);
+  };
+  strake(0.72, 0.9, keel - 0.5, 1.0, shade(hull, 0.7)); // bilge
+  strake(0.9, 0.96, keel + 0.5, 1.2, hull);
+  strake(1.0, 1.0, keel + 1.7, 0.45, band); // wale
+  strake(1.0, 1.0, keel + 2.15, 1.35, hull);
+  strake(1.03, 1.02, deck - 0.05, 0.22, trim); // cap rail line
+  // Portholes along both sides.
+  const nP = Math.max(3, Math.floor(L / 2.6));
+  for (let i = 0; i < nP; i++) {
+    const x = -L / 2 + 1.6 + (i * (L * 0.62 - 1.6)) / Math.max(1, nP - 1);
+    for (const s of [-1, 1]) {
+      const p = cyl(fr, 0.34, 0.34, 0.16, 0xd8b060, x, 0, s * (hb + 0.0), 10);
+      p.rotation.x = Math.PI / 2;
+      p.position.set(x, keel + 2.85, s * (hb * 0.995 + 0.04));
+      const gl = cyl(fr, 0.24, 0.24, 0.18, 0x9fd8ff, x, 0, 0, 10);
+      gl.rotation.x = Math.PI / 2;
+      gl.position.set(x, keel + 2.85, s * (hb * 0.995 + 0.06));
+    }
+  }
+  // Deck, bulwark rails with posts.
+  const dk = new THREE.ExtrudeGeometry(outline(0.97, 0.98), { depth: 0.12, bevelEnabled: false, curveSegments: 6 });
+  dk.rotateX(-Math.PI / 2);
+  dk.translate(0, deck + 0.12, 0);
+  add(fr, dk, 0xb8875a, 0, 0, 0);
+  for (const s of [-1, 1]) {
+    B(fr, L * 0.6, 0.12, 0.14, trim, -L * 0.2, deck + 1.05, s * (hb - 0.1));
+    for (let i = 0; i <= 8; i++) B(fr, 0.1, 0.9, 0.1, trim, -L / 2 + 0.3 + i * (L * 0.6 - 0.3) / 8, deck + 0.17, s * (hb - 0.1));
+    const fwd = B(fr, L * 0.42, 0.12, 0.14, trim, 0, deck + 1.05, 0);
+    fwd.rotation.y = s * 0.34;
+    fwd.position.set(L * 0.28, deck + 1.05, s * hb * 0.5);
+  }
+  // Stern: square transom with windows and a lantern.
+  B(fr, 0.2, 2.2, BW * 0.86, shade(hull, 0.85), -L / 2 - 0.1, keel + 2.0, 0);
+  for (let i = -1; i <= 1; i++) {
+    B(fr, 0.06, 0.8, 0.9, 0xffe7a8, -L / 2 - 0.22, keel + 2.6, i * BW * 0.25);
+    B(fr, 0.08, 1.0, 1.1, trim, -L / 2 - 0.2, keel + 2.5, i * BW * 0.25);
+  }
+  // Stern castle (raised), dining saloon amidships with big windows.
+  const sc = L * 0.24;
+  B(fr, sc, 2.0, BW * 0.86, band, -L / 2 + sc / 2 + 0.1, deck + 0.24, 0);
+  B(fr, sc + 0.3, 0.18, BW * 0.9, trim, -L / 2 + sc / 2 + 0.1, deck + 2.24, 0);
+  for (const s of [-1, 1]) for (let i = 0; i < 6; i++) B(fr, 0.08, 0.55, 0.08, trim, -L / 2 + 0.3 + i * (sc - 0.2) / 5, deck + 2.42, s * BW * 0.43);
+  const sl = L * 0.36, sx = -L / 2 + sc + 0.3 + sl / 2;
+  B(fr, sl, 2.5, BW * 0.7, 0xf2e8d2, sx, deck + 0.24, 0);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      B(fr, sl / 3 - 0.6, 1.3, 0.06, K.glass, sx - sl / 3 + i * (sl / 3), deck + 1.0, s * BW * 0.35 + s * 0.02);
+      B(fr, sl / 3 - 0.4, 0.12, 0.1, trim, sx - sl / 3 + i * (sl / 3), deck + 0.92, s * BW * 0.35 + s * 0.04);
+    }
+  }
+  B(fr, sl + 0.6, 0.2, BW * 0.78, band, sx, deck + 2.74, 0); // saloon roof
+  // Striped awning over the saloon roof terrace.
+  const aw = AWNINGS[seed % AWNINGS.length];
+  for (let i = 0; i < 6; i++) B(fr, sl / 6, 0.08, BW * 0.66, aw[i % 2], sx - sl / 2 + (i + 0.5) * (sl / 6), deck + 3.9, 0);
+  for (const s of [-1, 1]) for (const e of [-1, 1]) B(fr, 0.1, 1.0, 0.1, 0x3e2a1c, sx + e * (sl / 2 - 0.2), deck + 2.94, s * BW * 0.3);
+  // Mast, yard with a furled sail, pennants; bowsprit with a jib stay.
+  const mx = L * 0.16;
+  cyl(fr, 0.2, 0.26, 9.5, 0x6a4424, mx, deck + 0.24, 0, 8);
+  const yard = cyl(fr, 0.1, 0.1, BW * 1.1, 0x5a3a22, 0, 0, 0, 6);
+  yard.rotation.x = Math.PI / 2;
+  yard.position.set(mx, deck + 7.6, 0);
+  const furl = cyl(fr, 0.3, 0.3, BW * 0.95, 0xf2ead8, 0, 0, 0, 8);
+  furl.rotation.x = Math.PI / 2;
+  furl.position.set(mx + 0.15, deck + 7.35, 0);
+  B(fr, 0.7, 0.5, 0.3, 0x5a3a22, mx, deck + 8.3, 0); // crow's nest
+  const pen = [0xd62f2a, 0xf5c01a, 0x2457c5, 0x2f8f4e, 0xffffff];
+  for (let i = 0; i < 7; i++) {
+    const t = i / 6;
+    const p = B(fr, 0.05, 0.42, 0.34, pen[i % pen.length], mx + (L / 2 - mx) * t, deck + 9.4 - t * 7.2 - 0.4, 0);
+    p.rotation.z = 0.3;
+  }
+  const spr = cyl(fr, 0.1, 0.16, 4.0, 0x6a4424, 0, 0, 0, 6);
+  spr.rotation.z = -Math.PI / 2 + 0.28;
+  spr.position.set(L / 2 + 0.9, deck + 0.9, 0);
+  const stay = cyl(fr, 0.03, 0.03, Math.hypot(L / 2 - mx + 2.2, 7.5), 0x2a2420, 0, 0, 0, 4);
+  stay.rotation.z = Math.atan2(L / 2 - mx + 2.2, 7.5);
+  stay.position.set((mx + L / 2 + 2.2) / 2, deck + 1.4 + 3.75, 0);
+  // Figurehead and name board.
+  sphere0(fr, 0.32, 0xd8b060, L / 2 - 0.05, deck - 0.2, 0);
+  for (const s of [-1, 1]) B(fr, 2.6, 0.55, 0.06, 0x1a2a44, L * 0.25, deck - 0.75, s * (hb * 0.93 + 0.08));
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) B(fr, 0.32, 0.2, 0.07, 0xf2d27a, L * 0.25 - 0.9 + i * 0.6, deck - 0.6, s * (hb * 0.93 + 0.1));
+  // Gangway from the pavement up to the deck (+z side of the frame).
+  const gw = G(fr, -L * 0.05, 0, hb + 0.2);
+  const ramp = B(gw, 1.2, 0.12, Math.hypot(deck - base, 2.0) + 0.3, 0x8a5a35, 0, 0, 0);
+  ramp.rotation.x = Math.atan2(deck - base, 2.0);
+  ramp.position.set(0, base + (deck - base) / 2, -0.05);
+  for (const s of [-1, 1]) {
+    const r = B(gw, 0.06, 0.06, Math.hypot(deck - base, 2.0), trim, s * 0.6, 0, 0);
+    r.rotation.x = Math.atan2(deck - base, 2.0);
+    r.position.set(s * 0.6, base + (deck - base) / 2 + 0.9, -0.05);
+  }
+  // Lanterns at the stern and bow.
+  for (const x of [-L / 2 + 0.3, L / 2 - 1.5]) {
+    cyl(fr, 0.05, 0.05, 1.0, 0x2a2420, x, deck + 2.3, 0, 4);
+    B(fr, 0.35, 0.45, 0.35, 0xffd890, x, deck + 3.3, 0, 0, { emissive: 0xffb050 });
+  }
+  return g;
+}
+const sphere0 = (p, r, c, x, y, z) => add(p, new THREE.IcosahedronGeometry(r, 1), c, x, y, z);
+// A tavern in a giant oak barrel on its side (on a stone plinth): iron
+// hoops, staves, a round door with a lamp, little windows, a chimney pipe
+// and a hanging tankard sign.
+function barrelBuilding(b, seed) {
+  const g = new THREE.Group();
+  const alongX = b.w >= b.d;
+  const f = alongX ? g : G(g, 0, 0, 0, Math.PI / 2);
+  const len = (alongX ? b.w : b.d) - 0.8, dep = (alongX ? b.d : b.w);
+  const R0 = Math.min((b.h - 0.6) / 2, dep / 2 - 0.4, len * 0.34), base = 0.4;
+  const oak = [0xb07a40, 0xa06a36, 0xc08a4a][seed % 3];
+  B(f, len + 0.4, 0.6, dep - 0.2, STONE, 0, base, 0);
+  const pts = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    pts.push(new THREE.Vector2(R0 * (0.84 + Math.sin(t * Math.PI) * 0.16), -len / 2 + t * len));
+  }
+  const body = add(f, new THREE.LatheGeometry(pts, 20), oak, 0, 0, 0);
+  body.rotation.z = Math.PI / 2;
+  body.position.set(0, base + 0.5 + R0 * 0.98, 0);
+  const cy = base + 0.5 + R0 * 0.98;
+  for (const t of [0.08, 0.3, 0.7, 0.92]) {
+    const r = R0 * (0.84 + Math.sin(t * Math.PI) * 0.16) + 0.07;
+    const h = cyl(f, r, r, 0.35, 0x3a3a40, 0, 0, 0, 20);
+    h.rotation.z = Math.PI / 2;
+    h.position.set(-len / 2 + t * len, cy, 0);
+  }
+  for (let k = 0; k < 14; k++) {
+    const th = (k / 14) * Math.PI * 2, r = R0 * 0.99;
+    if (Math.sin(th) < -0.6) continue;
+    B(f, len * 0.98, 0.06, 0.08, shade(oak, 0.7), 0, cy + Math.sin(th) * r - 0.03, Math.cos(th) * r);
+  }
+  for (const s of [-1, 1]) {
+    // Ends: the heads, a round door at one, a round window at the other.
+    const head = cyl(f, R0 * 0.86, R0 * 0.86, 0.12, shade(oak, 0.85), 0, 0, 0, 20);
+    head.rotation.z = Math.PI / 2;
+    head.position.set(s * len / 2, cy, 0);
+    if (s > 0) {
+      const door = cyl(f, 0.9, 0.9, 0.1, 0x3e2a1c, 0, 0, 0, 14);
+      door.rotation.z = Math.PI / 2;
+      door.position.set(len / 2 + 0.08, base + 0.6 + 1.0, 0);
+      B(f, 0.1, 1.0, 1.8, 0x3e2a1c, len / 2 + 0.08, base + 0.6, 0);
+      B(f, 0.25, 0.35, 0.25, 0xffd890, len / 2 + 0.2, base + 2.9, 1.2, 0, { emissive: 0xffb050 });
+    } else {
+      const w = cyl(f, 0.6, 0.6, 0.1, 0xffe7a8, 0, 0, 0, 12);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(-len / 2 - 0.08, cy + 0.4, 0);
+    }
+  }
+  // Side windows, the chimney pipe, a tankard sign on a bracket.
+  for (const z of [-1, 1]) for (const x of [-len * 0.2, len * 0.2]) B(f, 1.0, 0.9, 0.1, 0xffe7a8, x, cy - 0.6, z * (R0 * 0.97));
+  cyl(f, 0.22, 0.22, 1.8, 0x3a3a40, -len * 0.25, cy + R0 * 0.9, 0, 8);
+  cyl(f, 0.32, 0.22, 0.3, 0x3a3a40, -len * 0.25, cy + R0 * 0.9 + 1.8, 0, 8);
+  B(f, 1.4, 0.1, 0.1, 0x2a2420, len / 2 - 0.2, cy + 0.6, dep / 2 - 0.6);
+  cyl(f, 0.32, 0.28, 0.7, 0xd8b060, len / 2 + 0.3, cy - 0.3, dep / 2 - 0.6, 8);
+  return g;
+}
 export function historicGroup(b, seed) {
+  if (b.special === "ship") return shipBuilding(b, seed);
+  if (b.special === "barrel") return barrelBuilding(b, seed);
   const g = new THREE.Group();
   const base = 0.4, top = base + b.h;
   const alongX = b.w >= b.d;
@@ -729,14 +998,17 @@ export function historicGroup(b, seed) {
       }
     });
     if (b.barrelStore) for (let i = 0; i < 3; i++) B(g, 0.9, 0.4, 0.3, 0xd8c49a, (i - 1) * 1.2, top - 1.6, (alongX ? b.d / 2 : 0) + 0.06); // painted board
-    tiledRoof(g, b.w, b.d, top, Math.min(b.w, b.d) * 0.3, b.workshop ? SLATE[seed % 3] : shade(roofBase, 0.85), wood, seed, { fascia: 0x3e2a1c });
+    tiledRoof(g, b.w, b.d, top, Math.min(b.w, b.d) * 0.3, b.look?.roofColor ?? (b.workshop ? SLATE[seed % 3] : shade(roofBase, 0.85)), wood, seed, { fascia: 0x3e2a1c });
     return g;
   }
   // Facade kind.
-  const kind = b.distillery ? "stone" : b.cafe ? "plaster" : ["plaster", "timber", "stone", "brick", "plaster"][seed % 5];
-  const wall = kind === "stone" ? STONES[seed % 3] : kind === "brick" ? BRICK[seed % 3] : PLASTER[seed % PLASTER.length];
-  const shutter = SHUTTERS[(seed >> 3) % SHUTTERS.length];
-  const frame = kind === "brick" || kind === "stone" ? 0xe9e1cf : kind === "timber" ? TIMBER : 0xf3ecdc;
+  // (Environment pass: the town's palette, drawn in the generator -
+  // world/port-style.js - when the building carries one.)
+  const look = b.look || {};
+  const kind = look.facade ?? (b.distillery ? "stone" : b.cafe ? "plaster" : ["plaster", "timber", "stone", "brick", "plaster"][seed % 5]);
+  const wall = kind === "stone" ? STONES[seed % 3] : kind === "brick" ? BRICK[seed % 3] : look.wallColor ?? PLASTER[seed % PLASTER.length];
+  const shutter = look.shutter ?? SHUTTERS[(seed >> 3) % SHUTTERS.length];
+  const frame = kind === "brick" || kind === "stone" ? look.trim ?? 0xe9e1cf : kind === "timber" ? TIMBER : look.trim ?? 0xf3ecdc;
   const GF = 3.2, FH = 2.9;
   B(g, b.w, b.h, b.d, wall, 0, base, 0);
   // The ground floor: dressed stone (a plinth on stone houses).
@@ -763,7 +1035,7 @@ export function historicGroup(b, seed) {
       arch(fg, 0, base + 0.02, f.half, Math.min(3.2, f.span * 0.3), 2.6, 0x241a12, 0xe2d6bc); // the cart arch
       for (const s of [-1, 1]) if (f.span > 7) framedWindow(fg, s * f.span / 3, base + 1.0, f.half, 1.1, 1.6, { frame, arched: true, rich: true });
     } else if (f.street) {
-      const aw = b.cafe ? [0x127a78, 0xf6f1e6] : AWNINGS[(seed + k) % AWNINGS.length];
+      const aw = b.cafe ? [0x127a78, 0xf6f1e6] : AWNINGS[((look.awning ?? seed) + k) % AWNINGS.length];
       // Door (recessed, a fanlight over it) and the shop window.
       const dx = f.span / 2 - 1.1;
       B(fg, 1.2, 2.3, 0.04, 0x5a3a26, dx, base, f.half + 0.02);
@@ -824,8 +1096,19 @@ export function historicGroup(b, seed) {
   });
   // Tile roof, chimney (the distillery: a tall brick stack).
   const span = Math.min(b.w, b.d), rh = Math.max(2.0, span * 0.42);
-  tiledRoof(g, b.w, b.d, top, rh, roofBase, wall, seed, { fascia: kind === "timber" ? TIMBER : 0xe9e1cf });
+  const roofCol = look.roofColor ?? roofBase, fascia = kind === "timber" ? TIMBER : look.trim ?? 0xe9e1cf;
+  const shape = look.shape ?? "gable";
+  if (shape === "flat") {
+    flatRoof(g, b.w, b.d, top, roofCol, look.trim ?? 0xe9e1cf, seed, !!b.landmark);
+    return g;
+  }
+  if (shape === "hip") hipRoof(g, b.w, b.d, top, rh * 0.85, roofCol, { fascia });
+  else {
+    tiledRoof(g, b.w, b.d, top, rh, roofCol, wall, seed, { fascia });
+    if (look.dormers) dormers(g, b.w, b.d, top, rh, roofCol, kind === "brick" || kind === "stone" ? wall : look.wallColor ?? wall, fascia, Math.max(1, Math.min(3, Math.floor(Math.max(b.w, b.d) / 4.5))));
+  }
   const cx = alongX ? b.w * 0.25 * (seed % 2 ? 1 : -1) : 0, cz = alongX ? 0 : b.d * 0.25 * (seed % 2 ? 1 : -1);
+  if (look.chimneys === 2) chimney(g, -cx - (alongX ? 0 : 0.6), -cz - (alongX ? 0.6 : 0), top + rh * 0.3, rh * 0.7 + 0.9, kind === "brick" ? 0x8a4434 : 0xb8a58a);
   if (b.distillery) {
     cyl(g, 0.7, 0.9, rh + 6, 0x9a4a34, -cx + (alongX ? 0 : 1.2), top, -cz + (alongX ? 1.2 : 0), 10);
     cyl(g, 0.85, 0.85, 0.4, 0x6e3424, -cx + (alongX ? 0 : 1.2), top + rh + 5.6, -cz + (alongX ? 1.2 : 0), 10);

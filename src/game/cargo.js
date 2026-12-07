@@ -14,6 +14,7 @@
 import { reachGrid, inWater } from "../world/reach.js";
 import { PORT } from "../world/port.js";
 import { surfaceOf } from "./wrecks.js";
+import { groundHeight } from "./jumps.js";
 import { crossedExit } from "./escape.js";
 
 export const CARGO = Object.freeze({
@@ -47,15 +48,22 @@ function anchors(L) {
 // The nearest spot to (x, z) that the grid reaches and that is free:
 // on dry mainland or the pier, not in a mini passage, not on a gangway.
 function snap(L, grid, x, z, taken, max = 26, pier = false) {
-  const P = L.pier?.plat;
-  const onPier = (px, pz) => !!P && ((px > P.x0 - 2 && px < P.x1 + 2 && pz > P.z0 - 2 && pz < P.z1 + 2) || (Math.abs(px - L.pier.x) < L.pier.w && Math.abs(pz) > Math.min(Math.abs(L.pier.z0), Math.abs(L.pier.z1)) - 1));
+  const on = (Q) => (px, pz) => !!Q && ((px > Q.plat.x0 - 2 && px < Q.plat.x1 + 2 && pz > Q.plat.z0 - 2 && pz < Q.plat.z1 + 2) || (Math.abs(px - Q.x) < Q.w && Math.abs(pz) > Math.min(Math.abs(Q.z0), Math.abs(Q.z1)) - 1));
+  const onPier = on(L.pier);
+  // (A second lighthouse pier, when there is one, holds no package: the
+  // six stay one on the first lighthouse platform and five in the town.)
+  const onOther = (L.piers || []).filter((Q) => Q !== L.pier).map(on);
   const ok = (px, pz) =>
     onPier(px, pz) === pier &&
+    !onOther.some((f) => f(px, pz)) &&
     grid.reaches(px, pz, 0) &&
     !inWater(L, px, pz) &&
     Math.abs(pz) < PORT.quay + 30 &&
     !(L.miniPassages || []).some((q) => px > q.x0 - 2 && px < q.x1 + 2 && pz > q.z0 - 2 && pz < q.z1 + 2) &&
     !(L.mounds || []).some((m) => (m.deck || m.ramp) && Math.hypot(m.x - px, m.z - pz) < m.len + 3) &&
+    // (Level ground only: a package waits at y 0, so never on a hill's
+    // slope or crest, where a car passes over it metres up.)
+    [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dz]) => groundHeight(L.mounds || [], px + dx, pz + dz) < 0.25) &&
     taken.every((t) => Math.hypot(t.x - px, t.z - pz) >= CARGO.spacing);
   for (let r = 0; r <= max; r += 1)
     for (let k = 0, n = Math.max(1, Math.round(r * 2)); k < n; k++) {
@@ -282,12 +290,12 @@ export function cargoGuide(sim) {
   if (!c?.zones) return null;
   if (c.delivered >= CARGO.count && sim.escape?.phase === "open") {
     const e = sim.escape.exit;
-    return { x: e.anchor.x + e.dx * 16, z: e.anchor.z + e.dz * 16, name: e.name, only: true };
+    return { x: e.anchor.x + e.dx * 16, z: e.anchor.z + e.dz * 16, name: e.name, only: true, color: 0x4cd9a0 };
   }
   const item = c.carried[0];
   if (item) {
     const z = c.zones[item.ship];
-    return { x: z.x, z: z.z, name: `${item.ship} 배 하역 구역`, only: true };
+    return { x: z.x, z: z.z, name: `${item.ship} 배 하역 구역`, only: true, color: item.tint };
   }
   return null; // (the nearest package: the arrow picks it)
 }

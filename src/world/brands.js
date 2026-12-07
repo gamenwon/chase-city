@@ -45,7 +45,17 @@ export const BRANDS = {
   // PORT CITY: the rum distillery's sign (its shop sells bottles).
   rum: { name: "RUM", bg: "#4a2a18", fg: "#f2d27a", neon: 0xffb36a, type: "bottles" },
   fireworks: { name: "FIREWORKS", bg: "#1a1a1a", fg: "#ffd23a", neon: 0xff3ad0, type: "fireworks", sculpture: "rocket" },
+  // PORT CITY's landmark shops (environment pass): the harbour's own
+  // rooftop sculptures (preview/locations/sculptures.js).
+  fishmonger: { name: "FISH", bg: "#1f5f9a", fg: "#ffffff", neon: 0x5ac8ff, type: "market", sculpture: "fish", food: true, sea: ["fish", "fishGold", "fishTeal"] },
+  crabshack: { name: "CRAB SHACK", bg: "#c8302a", fg: "#fff4dc", neon: 0xff6a4a, type: "diner", sculpture: "crab", food: true, sea: ["crab", "crabOrange"] },
+  lobster: { name: "LOBSTER", bg: "#8a1e14", fg: "#ffd8a0", neon: 0xff5a3a, type: "diner", sculpture: "lobster", food: true, sea: ["lobster"] },
+  octopus: { name: "OCTOPUS", bg: "#5a2a78", fg: "#ffd8f4", neon: 0xd87aff, type: "diner", sculpture: "octopus", food: true, sea: ["octopus", "octopusPink"] },
+  shells: { name: "SHELLS", bg: "#f4e4d4", fg: "#c8506a", neon: 0xffa0b8, type: "goods", sculpture: "shell", sea: ["shell", "shellPearl"] },
+  tavern: { name: "TAVERN", bg: "#4a2a18", fg: "#f2c870", neon: 0xffb050, type: "bottles", sculpture: "barrel", food: true, sea: ["barrel"] },
+  chandler: { name: "CHANDLER", bg: "#1a2a44", fg: "#f2d27a", neon: 0x7ab8ff, type: "goods", sculpture: "anchor", sea: ["anchor", "anchorGold"] },
 };
+export const SEA_BRANDS = ["fishmonger", "crabshack", "lobster", "octopus", "shells", "tavern", "chandler"];
 export const BRAND_KEYS = Object.keys(BRANDS);
 // Small words for the extra little signs (window neon, hanging boards).
 export const SMALL_SIGNS = ["OPEN", "SALE", "24H", "HOT", "NEW", "BAR", "EAT", "WOW"];

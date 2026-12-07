@@ -8,11 +8,11 @@
 //             distant blocks (heights rising toward a skyline further
 //             out), parks with trees, the roads out of the four gates
 //             carried on into it
-//   harbour   (PORT CITY) offshore vessels in the open water - sailing
-//             ships, fishing boats, cargo ships, small boats - at random
-//             places, headings and kinds, some under way (slowly), clear of
-//             the docked ships, the lighthouse pier and the quays; a far
-//             shore of harbour buildings and cranes across the water
+//   harbour   (PORT CITY) period vessels moored close by the playable
+//             ships - brigs, schooners, fishing smacks, rowboats - at
+//             random places, sizes, headings and kinds, a few small ones
+//             pulling slowly to and fro; clear of the ships, their gangway
+//             water, the lighthouse piers and the quays. No far shore.
 //
 // Other maps (DESERT MINE, a jungle later) register their own planner in
 // BACKDROPS; none for now (they keep their own ground).
@@ -21,7 +21,7 @@ import { mulberry32 } from "./citygen.js";
 // Building tints of the distant city (muted, so the playable city reads
 // first).
 export const BG_COLORS = Object.freeze([0xc9c2b6, 0xb8b2a8, 0xd2c7b2, 0x9fa8b0, 0xc4b59a, 0xaeb6a4, 0xbfae9e, 0x8f9aa5]);
-export const VESSELS = Object.freeze(["sailing", "fishing", "cargo", "small"]);
+export const VESSELS = Object.freeze(["brig", "schooner", "smack", "rowboat"]);
 
 function cityPlan(L, R) {
   const H = L.raster?.half ?? 108;
@@ -112,54 +112,79 @@ function cityPlan(L, R) {
   return { kind: "city", inner: IN, outer: OUT, roads: uniq, buildings, parks, trees };
 }
 
+// PORT CITY (environment pass): no far shore any more - the harbour's
+// own sea, and moored period vessels close by the two playable ships
+// (alongside them, off a bow or a stern, at anchor a little further
+// out), where the chase camera sees them. Drawn only: nothing collides,
+// no car can reach one (they lie in the water, no gangway, no bridge).
+// A rowboat or a fishing smack now and then pulls slowly to and fro in
+// a short lane that stays clear of everything else.
+export const NEAR_SIZE = Object.freeze({ brig: [30, 7.5], schooner: [22, 5.6], smack: [12, 4], rowboat: [5.5, 1.9] });
 function harbourPlan(L, R) {
-  const Q = L.quays?.[1] ?? 52, X = (L.ground?.x1 ?? 150) + 60;
-  const keep = [
-    ...(L.ships || []).map((s) => ({ x0: s.x - s.len - 30, x1: s.x + s.len + 30, z0: s.z - s.beam - 26, z1: s.z + s.beam + 26 })),
-    ...(L.pier ? [{ x0: L.pier.plat.x0 - 24, x1: L.pier.plat.x1 + 24, z0: Math.min(L.pier.plat.z0, L.pier.z0) - 24, z1: Math.max(L.pier.plat.z1, L.pier.z1) + 24 }] : []),
-  ];
+  const Q = L.quays?.[1] ?? 52, PH = L.frame?.half ?? L.ground?.x1 ?? 150;
+  // Room each playable ship keeps: its hull, the bowsprit, the gangway
+  // water between it and the quay.
+  const keep = (L.ships || []).map((s) => {
+    const bowE = s.stern === "west" ? 1 : -1;
+    const x0 = Math.min(s.xW, s.xE) - (bowE < 0 ? 18 : 6), x1 = Math.max(s.xW, s.xE) + (bowE > 0 ? 18 : 6);
+    // (Toward the quay: all the water up to it - the gangways cross it.)
+    const zq = s.side * Q, zo = s.z + s.side * (s.beam + 3);
+    return { x0, x1, z0: Math.min(zq, zo), z1: Math.max(zq, zo) };
+  });
+  for (const P of [L.pier, ...(L.piers || [])].filter(Boolean)) keep.push({ x0: P.plat.x0 - 10, x1: P.plat.x1 + 10, z0: Math.min(P.plat.z0, P.z0) - 10, z1: Math.max(P.plat.z1, P.z1) + 10 });
   const vessels = [];
-  const SIZE = { sailing: 26, fishing: 11, cargo: 46, small: 6 };
-  const want = 9 + Math.floor(R() * 7);
-  for (let t = 0; t < 400 && vessels.length < want; t++) {
-    const sd = R() < 0.5 ? -1 : 1;
-    const type = VESSELS[Math.floor(R() * VESSELS.length)];
-    // (Cargo ships keep to the open sea further out.)
-    const zMin = Q + (type === "cargo" ? 110 : type === "sailing" ? 70 : 45);
-    // (Short of the far shore across the water: its land starts at X + 30.)
-    const z = sd * (zMin + R() * (X + 14 - zMin));
-    const x = (R() * 2 - 1) * X;
-    const len = SIZE[type];
-    if (keep.some((k) => x > k.x0 - len && x < k.x1 + len && z > k.z0 - len && z < k.z1 + len)) continue;
-    if (vessels.some((v) => Math.hypot(v.x - x, v.z - z) < (SIZE[v.type] + len) * 0.8 + 6)) continue;
-    const heading = R() < 0.7 ? (R() < 0.5 ? 0 : Math.PI) + (R() - 0.5) * 0.6 : R() * Math.PI * 2;
-    const moving = type !== "cargo" ? R() < 0.45 : R() < 0.3;
-    const v = { type, x, z, ry: heading, len, speed: moving ? (type === "small" ? 2.2 : type === "fishing" ? 1.4 : 0.9) * (0.7 + R() * 0.6) : 0, bob: R() * Math.PI * 2, color: Math.floor(R() * 4) };
-    // (A vessel under way keeps its whole lane clear of the docked ships,
-    // the pier and the quays; otherwise it lies at anchor.)
-    if (v.speed)
-      for (let t = 0; t < (2 * LANE) / v.speed; t += 4) {
-        const p = vesselAt(v, t);
-        if (Math.abs(p.z) < zMin - 10 || Math.abs(p.z) > X + 22 || Math.abs(p.x) > X || keep.some((k) => p.x > k.x0 - len && p.x < k.x1 + len && p.z > k.z0 - len && p.z < k.z1 + len)) {
-          v.speed = 0;
-          break;
-        }
-      }
-    vessels.push(v);
-  }
-  // The far shores across the water: harbour sheds, warehouses, cranes and
-  // a church tower, on a low land strip either side.
-  const shore = [], cranes = [];
-  const SZ = X + 30;
-  for (const sd of [-1, 1]) {
-    for (let x = -SZ; x < SZ; ) {
-      const w = 10 + R() * 18, gap = 2 + R() * 6;
-      if (R() < 0.85) shore.push({ x: x + w / 2, z: sd * (SZ + 14 + R() * 10), w, d: 10 + R() * 12, h: 5 + R() * (R() < 0.15 ? 20 : 9), c: Math.floor(R() * BG_COLORS.length) });
-      x += w + gap;
+  const fits = (v) => {
+    const [len, beam] = NEAR_SIZE[v.type], hl = (len * v.scale) / 2 + 2, hb = (beam * v.scale) / 2 + 2;
+    const along = Math.abs(Math.sin(v.ry)) > 0.7; // (bow toward +-x)
+    const ex = along ? hl : hb, ez = along ? hb : hl;
+    for (let t = 0; t <= (v.speed ? (2 * v.span) / v.speed : 0); t += 2) {
+      const p = vesselAt(v, t, v.span);
+      if (Math.abs(p.z) - ez < Q + 4 || Math.abs(p.x) > PH + 50 || Math.abs(p.z) > PH + 70) return false;
+      if (keep.some((k) => p.x + ex > k.x0 && p.x - ex < k.x1 && p.z + ez > k.z0 && p.z - ez < k.z1)) return false;
+      if (vessels.some((o) => {
+        const [ol, ob] = NEAR_SIZE[o.type];
+        return Math.hypot(o.x - p.x, o.z - p.z) < ((ol * o.scale) / 2 + hl) * 0.75 + (ob + beam) * 0.5 + 3;
+      })) return false;
     }
-    for (let k = 0, n = 2 + Math.floor(R() * 3); k < n; k++) cranes.push({ x: (R() * 2 - 1) * (SZ - 30), z: sd * (SZ + 4), ry: sd > 0 ? Math.PI : 0, h: 16 + R() * 8 });
+    return true;
+  };
+  const add = (v) => {
+    if (!fits(v)) return false;
+    vessels.push(v);
+    return true;
+  };
+  const pick = (list) => list[Math.floor(R() * list.length)];
+  for (const s of L.ships || []) {
+    const want = 2 + Math.floor(R() * 3); // 2-4 by each ship
+    const sd = s.side, bowE = s.stern === "west" ? 1 : -1;
+    let made = 0;
+    for (let t = 0; t < 80 && made < want; t++) {
+      const type = pick(made === 0 ? ["brig", "schooner", "schooner"] : ["brig", "schooner", "smack", "smack", "rowboat", "rowboat"]);
+      const [len, beam] = NEAR_SIZE[type], scale = 0.85 + R() * 0.3, hl = (len * scale) / 2, hb = (beam * scale) / 2;
+      const where = R();
+      let v;
+      if (where < 0.45) {
+        // Alongside, moored parallel off the ship's outer side.
+        const z = s.z + sd * (s.beam + 4 + R() * 12 + hb);
+        const x = s.x + (R() * 2 - 1) * Math.max(0, s.len - hl);
+        v = { x, z, ry: (R() < 0.5 ? 1 : -1) * (Math.PI / 2) };
+      } else if (where < 0.75) {
+        // Off the bow or the stern, in line or a little swung.
+        const end = R() < 0.5 ? 1 : -1, reach = end === bowE ? 18 : 6;
+        const x = s.x + end * (s.len + reach + 4 + R() * 10 + hl);
+        v = { x, z: s.z + sd * (R() * 14), ry: Math.PI / 2 + (R() - 0.5) * 0.7 };
+      } else {
+        // At anchor a little further out, any heading.
+        v = { x: s.x + (R() * 2 - 1) * (s.len + 30), z: s.z + sd * (s.beam + 22 + R() * 30), ry: R() * Math.PI * 2 };
+      }
+      Object.assign(v, { type, scale: +scale.toFixed(2), ship: s.id, color: Math.floor(R() * 3), bob: R() * Math.PI * 2, speed: 0, span: 0 });
+      // (Small craft under way now and then: oars or a sail, slowly, in a
+      // short lane of their own.)
+      if ((type === "rowboat" || type === "smack") && R() < 0.5) Object.assign(v, { speed: type === "rowboat" ? 1.1 : 1.6, span: 26 + Math.round(R() * 14) });
+      if (add(v)) made++;
+    }
   }
-  return { kind: "harbour", vessels, shore, cranes, shoreZ: SZ, shoreX: SZ + 80 };
+  return { kind: "harbour", vessels, near: true };
 }
 
 // Planners by map. (DESERT MINE, a jungle map: register here when their
@@ -183,7 +208,7 @@ export function backgroundPlan(L) {
 // Where a moving vessel is at time t (it sails on along its heading and
 // comes round again within its lane: a loop of 2 * span metres).
 export const LANE = 80; // (a vessel under way: back and forth along 80 m)
-export function vesselAt(v, t, span = LANE) {
+export function vesselAt(v, t, span = v.span || LANE) {
   if (!v.speed) return { x: v.x, z: v.z, ry: v.ry };
   const d = (v.speed * t) % (2 * span);
   const dx = Math.sin(v.ry), dz = Math.cos(v.ry);

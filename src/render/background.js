@@ -1,5 +1,5 @@
 // Background environment (map diversity pass): the city past DOWNTOWN's
-// edge and the sea traffic and far shores round PORT CITY, from the
+// edge and the moored period vessels close round PORT CITY, from the
 // layout's background plan (world/background.js). Render only: nothing
 // here collides, breaks, is driven on or is known to the simulation.
 //
@@ -14,7 +14,7 @@
 //     about 15 Hz; nothing else animates
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { backgroundPlan, vesselAt, BG_COLORS } from "../world/background.js";
+import { backgroundPlan, vesselAt, BG_COLORS, VESSELS, NEAR_SIZE } from "../world/background.js";
 
 function colored(g, hex) {
   const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
@@ -46,61 +46,145 @@ function facadeTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-// Vessel models (merged, vertex coloured, centred, bow toward +z).
-function vesselGeometry(type) {
-  const parts = [];
-  const hull = (len, beam, h, hex) => {
-    // A tapered hull: a box and a pointed bow wedge.
-    parts.push(boxAt(beam, h, len * 0.78, 0, h / 2 - 0.4, -len * 0.08, hex));
-    const bow = new THREE.CylinderGeometry(0.01, beam * 0.5, len * 0.3, 4, 1);
-    bow.rotateX(Math.PI / 2);
-    bow.rotateZ(Math.PI / 4);
-    bow.scale(1, h / beam / 0.7, 1);
-    bow.translate(0, h / 2 - 0.4, len * 0.42);
-    if (bow.attributes.uv) bow.deleteAttribute("uv");
-    parts.push(colored(bow, hex));
-  };
-  if (type === "sailing") {
-    hull(26, 6.5, 3.2, 0x5a3a22);
-    parts.push(boxAt(6.7, 0.5, 20.5, 0, 2.6, -2, 0x7a2f22));
-    for (const [z, h] of [[-5, 15], [4, 17]]) {
-      parts.push(boxAt(0.35, h, 0.35, 0, 2.8 + h / 2, z, 0x3a2a1e));
-      parts.push(boxAt(0.2, h * 0.55, 6.4, 0, 2.8 + h * 0.55, z, 0xf2ead8));
-      parts.push(boxAt(0.18, h * 0.3, 5.0, 0, 2.8 + h * 0.92, z, 0xf2ead8));
-    }
-  } else if (type === "fishing") {
-    hull(11, 3.6, 2.0, 0x2e6f8e);
-    parts.push(boxAt(3.7, 0.3, 8.4, 0, 1.75, -1, 0xe8e2d0));
-    parts.push(boxAt(2.6, 2.0, 2.8, 0, 2.9, -2.4, 0xf4f1ea));
-    parts.push(boxAt(2.8, 0.25, 3.0, 0, 4.0, -2.4, 0xd62f2a));
-    parts.push(boxAt(0.18, 6, 0.18, 0, 4.5, 1.2, 0x2a2624));
-    parts.push(boxAt(0.1, 0.1, 5, 0, 5.6, 2.8, 0x2a2624));
-  } else if (type === "cargo") {
-    hull(46, 9, 4.2, 0x23394f);
-    parts.push(boxAt(9.1, 0.7, 36, 0, 0.1, -3.7, 0xb8322a));
-    parts.push(boxAt(7.6, 6.5, 5.5, 0, 6.6, -16, 0xf4f1ea));
-    parts.push(boxAt(1.4, 3, 1.4, 0, 11.2, -18, 0x2a2624));
-    const CC = [0xd62f2a, 0x2457c5, 0x2fa36b, 0xf5c01a, 0xf0781e];
-    for (let k = 0; k < 6; k++)
-      for (let l = 0; l < 2; l++) parts.push(boxAt(7.6, 2.4, 4.6, 0, 4.9 + l * 2.45, -9 + k * 4.9, CC[(k * 3 + l * 2) % CC.length]));
-  } else {
-    hull(6, 2.2, 1.0, 0xe8e2d0);
-    parts.push(boxAt(1.4, 0.8, 1.6, 0, 1.0, -1, 0x2457c5));
-  }
-  // The waterline shadow and a wake of foam at the stern.
-  const L = type === "sailing" ? 26 : type === "fishing" ? 11 : type === "cargo" ? 46 : 6;
-  parts.push(boxAt(L * 0.2, 0.02, L * 1.02, 0, -0.86, 0, 0x163f5c));
-  const g = mergeGeometries(parts);
-  parts.forEach((p) => p.dispose());
-  return g;
+// Vessel models (environment pass: the harbour's own period - wooden
+// hulls, masts and canvas; merged, vertex coloured, centred, bow toward
+// +z, waterline at y = 0). Three paint schemes per kind (variant).
+const HULLS = [
+  [0x2a2420, 0xe6c46a, 0x7a2f22], // black, gilt stripe, red ports
+  [0x23415e, 0xf2ead8, 0x23415e], // navy, cream strake
+  [0x5a3a22, 0x2f6b4f, 0xd9c6a0], // oak, green strake
+];
+const CANVAS = [0xf2ead8, 0xe8dcc0, 0xd9a46a];
+function tilted(w, h, d, x, y, z, hex, rx) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  g.rotateX(rx);
+  g.translate(x, y, z);
+  if (g.attributes.uv) g.deleteAttribute("uv");
+  return colored(g, hex);
 }
-function craneGeometry() {
+function wedgeHull(parts, len, beam, h, hex, stripe, y0 = -0.6) {
+  // A lofted hull (environment pass): round-bilged sections - keel, turn
+  // of the bilge, flaring topsides - from a transom stern to a fine bow
+  // with a raked stem, the sheer rising to the bow. y0 is below the water
+  // (-0.86): the hull sits in the sea, no gap.
+  const rings = 16;
+  // Section: (lateral fraction, height fraction) from rail to keel.
+  const SEC = [[1, 1], [0.99, 0.7], [0.93, 0.42], [0.76, 0.18], [0.42, 0.04], [0, 0]];
+  const N = SEC.length * 2 - 1, pos = [], idx = [];
+  const ring = (t) => {
+    const z = -len / 2 + t * len;
+    const bowT = Math.max(0, (t - 0.55) / 0.45), sternT = Math.max(0, (0.1 - t) / 0.1);
+    const w = (beam / 2) * (1 - Math.pow(bowT, 1.7) * 0.96) * (1 - sternT * 0.14);
+    const sheer = bowT * bowT * h * 0.32 + sternT * h * 0.16;
+    // (The bow's forefoot cut away: the stem rakes forward from the keel.)
+    const keelUp = Math.pow(bowT, 2.4) * h * 0.55;
+    const pts = [];
+    for (let k = 0; k < N; k++) {
+      const m = k < SEC.length ? k : N - 1 - k, sd = k < SEC.length ? -1 : 1;
+      const [fx, fy] = SEC[m];
+      const yb = y0 + keelUp, yt = y0 + h + sheer;
+      pts.push([sd * fx * w, yb + (yt - yb) * fy, z]);
+    }
+    return pts;
+  };
+  for (let r = 0; r <= rings; r++) for (const p of ring(r / rings)) pos.push(...p);
+  for (let r = 0; r < rings; r++) {
+    const a = r * N, b = a + N;
+    for (let k = 0; k < N - 1; k++) idx.push(a + k, b + k, b + k + 1, a + k, b + k + 1, a + k + 1);
+  }
+  for (let k = 1; k < N - 1; k++) idx.push(0, k + 1, k); // the transom
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  const ng = g.toNonIndexed();
+  g.dispose();
+  ng.computeVertexNormals();
+  parts.push(colored(ng, hex));
+  // The painted strake along both sides, a little below the rail, and a
+  // dark wale under it.
+  if (stripe != null)
+    for (const sd of [-1, 1]) {
+      parts.push(boxAt(0.08, h * 0.16, len * 0.6, sd * (beam / 2 + 0.01), y0 + h * 0.76, -len * 0.06, stripe));
+      parts.push(boxAt(0.1, h * 0.07, len * 0.62, sd * (beam / 2 * 0.99 + 0.02), y0 + h * 0.6, -len * 0.06, 0x2a1c12));
+    }
+  // The deck, a rail cap.
+  parts.push(boxAt(beam * 0.92, 0.12, len * 0.62, 0, y0 + h - 0.05, -len * 0.08, 0xa77b4c));
+  for (const sd of [-1, 1]) parts.push(boxAt(0.14, 0.4, len * 0.6, sd * beam * 0.47, y0 + h + 0.15, -len * 0.08, 0x3a2a1e));
+}
+function mast(parts, z, h, y0, sails, canvas, yardW) {
+  parts.push(boxAt(0.32, h, 0.32, 0, y0 + h / 2, z, 0x3a2a1e));
+  if (sails === "square")
+    for (let k = 0; k < 3; k++) {
+      const f = 1 - k * 0.22, sh = (h * 0.24) * f, y = y0 + h * (0.34 + k * 0.24);
+      parts.push(boxAt(yardW * f + 0.4, 0.16, 0.16, 0, y + sh, z, 0x3a2a1e));
+      parts.push(boxAt(yardW * f, sh, 0.12, 0, y + sh / 2, z + 0.25, canvas));
+    }
+  else {
+    // Fore-and-aft: a gaff sail along the centre line, a boom under it.
+    parts.push(boxAt(0.12, h * 0.62, h * 0.42, 0, y0 + h * 0.48, z - h * 0.21, canvas));
+    parts.push(boxAt(0.14, 0.14, h * 0.48, 0, y0 + h * 0.16, z - h * 0.22, 0x3a2a1e));
+  }
+}
+function vesselGeometry(type, variant = 0) {
   const parts = [];
-  for (const [x, z] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) parts.push(boxAt(0.8, 14, 0.8, x, 7, z, 0xc9a227));
-  parts.push(boxAt(7.6, 1.2, 7.6, 0, 14.4, 0, 0xc9a227));
-  parts.push(boxAt(2.6, 2.4, 3.6, 0, 16.2, -1, 0xd62f2a));
-  parts.push(boxAt(1.2, 1.2, 26, 0, 16.4, 9, 0xc9a227));
-  const g = mergeGeometries(parts);
+  const [hull, stripe, ports] = HULLS[variant % HULLS.length];
+  const canvas = CANVAS[variant % CANVAS.length];
+  if (type === "brig") {
+    wedgeHull(parts, 30, 7.5, 3.6, hull, stripe);
+    for (const sd of [-1, 1]) for (let z = -9; z <= 7; z += 2.6) parts.push(boxAt(0.08, 0.5, 0.6, sd * 3.73, 2.15, z, ports));
+    parts.push(boxAt(6.2, 1.6, 4.8, 0, 3.7, -11.4, hull)); // stern castle
+    parts.push(boxAt(6.4, 0.2, 5.0, 0, 4.55, -11.4, stripe));
+    mast(parts, -3.5, 17, 3, "square", canvas, 9);
+    mast(parts, 6, 15, 3, "square", canvas, 8);
+    parts.push(tilted(0.3, 0.3, 9, 0, 4.6, 17.5, 0x3a2a1e, -0.25));
+    parts.push(boxAt(0.1, 3.2, 5.2, 0, 7.5, 16, canvas)); // jib
+    parts.push(boxAt(0.05, 1.2, 1.8, 0, 21, -3.5, 0xc8202a)); // pennant
+  } else if (type === "schooner") {
+    wedgeHull(parts, 22, 5.6, 2.8, hull, stripe);
+    parts.push(boxAt(3.2, 1.2, 3.4, 0, 2.7, -6.6, 0xe8dcc0)); // deckhouse
+    parts.push(boxAt(3.4, 0.16, 3.6, 0, 3.4, -6.6, hull));
+    mast(parts, -1.5, 15, 2.2, "gaff", canvas);
+    mast(parts, 4.5, 13, 2.2, "gaff", canvas);
+    parts.push(tilted(0.22, 0.22, 6, 0, 3.0, 12.5, 0x3a2a1e, -0.2));
+    parts.push(boxAt(0.08, 4.2, 4.0, 0, 6.2, 10.8, canvas));
+  } else if (type === "smack") {
+    wedgeHull(parts, 12, 4, 1.9, [0x7a2f22, 0x2f6b4f, 0x2457c5][variant % 3], 0xf2ead8);
+    parts.push(boxAt(1.8, 0.9, 1.6, 0, 1.75, -3.2, 0xe8dcc0));
+    mast(parts, 1, 9, 1.3, "gaff", [0xb5542e, 0x9a4a2a, 0xd9a46a][variant % 3]);
+    for (const [x, z] of [[-0.8, 2.8], [0.6, 3.4]]) parts.push(boxAt(0.7, 0.5, 0.6, x, 1.55, z, 0x8a5a35)); // fish boxes
+  } else {
+    // A rowboat / harbour launch: two thwarts, oars out.
+    wedgeHull(parts, 5.5, 1.9, 0.9, [0xe8e2d0, 0x2f6b4f, 0xb8322a][variant % 3], [0x2457c5, 0xf2ead8, 0xf2ead8][variant % 3], -0.4);
+    for (const z of [-0.8, 0.9]) parts.push(boxAt(1.6, 0.08, 0.3, 0, 0.35, z, 0x8a5a35));
+    for (const sd of [-1, 1]) {
+      const o = boxAt(2.6, 0.06, 0.12, sd * 1.6, 0.3, 0.1, 0xd9c6a0);
+      parts.push(o);
+    }
+  }
+  // A soft contact shadow on the water round the hull.
+  const L = NEAR_SIZE[type]?.[0] ?? 10, Bm = NEAR_SIZE[type]?.[1] ?? 3;
+  // (A hull-shaped dark patch, a little wider than the waterline, and a
+  // white wash along it: the hull sits in the water.)
+  {
+    const sh = new THREE.Shape(), n = 14;
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, bowT = Math.max(0, (t - 0.55) / 0.45);
+      const x = (Bm / 2) * 0.95 * (1 - Math.pow(bowT, 1.7) * 0.96) + 0.5;
+      k ? sh.lineTo(x, -L / 2 + t * L * 1.02) : sh.moveTo(x, -L / 2 - 0.3);
+    }
+    for (let k = n; k >= 0; k--) {
+      const t = k / n, bowT = Math.max(0, (t - 0.55) / 0.45);
+      sh.lineTo(-((Bm / 2) * 0.95 * (1 - Math.pow(bowT, 1.7) * 0.96) + 0.5), -L / 2 + t * L * 1.02);
+    }
+    const pg = new THREE.ShapeGeometry(sh);
+    pg.rotateX(-Math.PI / 2);
+    pg.rotateY(Math.PI); // (face up, bow toward +z)
+    pg.translate(0, -0.85, 0);
+    pg.deleteAttribute("uv");
+    parts.push(colored(pg.toNonIndexed(), 0x1a4f72));
+  }
+  for (const p of parts) for (const k of Object.keys(p.attributes)) if (!["position", "normal", "color"].includes(k)) p.deleteAttribute(k);
+  const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
   parts.forEach((p) => p.dispose());
   return g;
 }
@@ -129,8 +213,7 @@ export class BackgroundRenderer {
     this.vcMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.tree = treeGeometry();
-    this.crane = craneGeometry();
-    this.vesselGeo = Object.fromEntries(["sailing", "fishing", "cargo", "small"].map((t) => [t, vesselGeometry(t)]));
+    this.vesselGeo = Object.fromEntries(VESSELS.flatMap((t) => [0, 1, 2].map((k) => [`${t}:${k}`, vesselGeometry(t, k)])));
     this.m4 = new THREE.Matrix4();
     this.q = new THREE.Quaternion();
     this.v = new THREE.Vector3();
@@ -238,36 +321,24 @@ export class BackgroundRenderer {
     this.trees(plan.trees);
   }
   buildHarbour(plan, L) {
-    const Q = L.quays?.[1] ?? 52, SZ = plan.shoreZ, SX = plan.shoreX, W = 0x1f6f9e;
-    const PH = L.frame?.half ?? 150;
-    // More sea out to the far shores (the port's own water stops at the
-    // frame plus 60 m), the shores' land strips.
+    // (Environment pass: no far shore; the sea runs on to the horizon past
+    // the port's own water, which stops at the frame plus 60 m.)
+    const PH = L.frame?.half ?? 150, W = 0x1f6f9e, OUT = 900;
     const g = [];
     for (const sd of [-1, 1]) {
-      g.push({ x: 0, z: sd * (PH + 60 + (SZ - PH - 60) / 2), w: 2 * SX, d: SZ - PH - 60 + 2, y: -0.92, c: W });
-      g.push({ x: sd * (PH + 60 + (SX - PH - 60) / 2), z: 0, w: SX - PH - 60, d: 2 * SZ, y: -0.93, c: W });
-      g.push({ x: 0, z: sd * (SZ + 40), w: 2 * SX, d: 80, y: -0.2, c: 0x8f9a7c });
+      g.push({ x: 0, z: sd * (PH + 60 + (OUT - PH - 60) / 2), w: 2 * OUT, d: OUT - PH - 60 + 2, y: -0.92, c: W });
+      g.push({ x: sd * (PH + 60 + (OUT - PH - 60) / 2), z: 0, w: OUT - PH - 60, d: 2 * (PH + 60), y: -0.93, c: W });
     }
-    void Q;
     this.ground(g);
-    this.buildings(plan.shore.map((b) => ({ ...b })), () => true);
-    if (plan.cranes.length) {
-      const cr = new THREE.InstancedMesh(this.crane, this.vcMat, plan.cranes.length);
-      plan.cranes.forEach((c, i) => {
-        this.q.setFromAxisAngle(this.up, c.ry);
-        this.m4.compose(this.v.set(c.x, -0.2, c.z), this.q, this.s.set(1, c.h / 16, 1));
-        cr.setMatrixAt(i, this.m4);
-      });
-      cr.computeBoundingSphere();
-      this.group.add(cr);
-    }
-    // Vessels: one instanced mesh per kind.
+    // Vessels: one instanced mesh per kind and paint scheme.
     this.vessels = [];
-    for (const type of Object.keys(this.vesselGeo)) {
-      const list = plan.vessels.filter((v) => v.type === type);
+    for (const key of Object.keys(this.vesselGeo)) {
+      const [type, k] = key.split(":");
+      const list = plan.vessels.filter((v) => v.type === type && v.color % 3 === +k);
       if (!list.length) continue;
-      const mesh = new THREE.InstancedMesh(this.vesselGeo[type], this.vcMat, list.length);
+      const mesh = new THREE.InstancedMesh(this.vesselGeo[key], this.vcMat, list.length);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.castShadow = true;
       this.group.add(mesh);
       this.vessels.push({ mesh, list });
     }
@@ -280,7 +351,8 @@ export class BackgroundRenderer {
         const p = vesselAt(v, t);
         const bob = Math.sin(t * 0.9 + v.bob) * 0.12;
         this.q.setFromAxisAngle(this.up, p.ry);
-        this.m4.compose(this.v.set(p.x, bob, p.z), this.q, this.s.set(1, 1, 1));
+        const sc = v.scale || 1;
+        this.m4.compose(this.v.set(p.x, bob, p.z), this.q, this.s.set(sc, sc, sc));
         mesh.setMatrixAt(i, this.m4);
       });
       mesh.instanceMatrix.needsUpdate = true;

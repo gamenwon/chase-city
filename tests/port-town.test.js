@@ -24,9 +24,16 @@ const aim = (p, t) => {
 };
 function drive(s, pts, limit, look = 6, each) {
   let i = 1;
+  // (Reached: within the look radius - or a corner taken wide at speed
+  // and left behind: near it and already nearer the next point than the
+  // corner is, rather than circle it for ever.)
+  const passed = (p) => {
+    const a = pts[i], b = pts[i + 1], d = Math.hypot(a.x - p.x, a.z - p.z);
+    return d < look || (d < 14 && Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(b.x - a.x, b.z - a.z) - 2);
+  };
   for (let f = 0; f < limit; f++) {
     const p = s.player;
-    while (i < pts.length - 1 && Math.hypot(pts[i].x - p.x, pts[i].z - p.z) < look) i++;
+    while (i < pts.length - 1 && passed(p)) i++;
     s.arrest = 0;
     s.update(1 / 60, aim(p, pts[i]));
     each?.(s, f);

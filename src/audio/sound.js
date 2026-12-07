@@ -818,6 +818,21 @@ export class SoundSystem {
             }
             continue;
           }
+          // CARGO RUN (environment pass): loaded - a bright two-note
+          // pick-up; delivered - a fanfare and a low thump; dropped in a
+          // crash - a falling three-note slide and a thud.
+          if (sim.cargo?.zones && event.type === "pickup") {
+            if (event.drop) {
+              this.voice("rumble", 0.35, 200, 0);
+              [659, 784, 1047, 1319, 1568].forEach((hz, i) => this.voice("tone", 0.55, hz, i * 0.07));
+            } else [784, 1175].forEach((hz, i) => this.voice("tone", 0.5, hz, i * 0.06));
+            continue;
+          }
+          if (event.type === "cargoLost") {
+            [880, 659, 440].forEach((hz, i) => this.voice("tone", 0.45, hz, i * 0.08));
+            this.voice("collision", 0.5, 200, 0.25);
+            continue;
+          }
           if (event.type === "explosion" && event.dust) this.voice("rumble", 1 - Math.min(0.8, Math.hypot(event.x - sim.player.x, event.z - sim.player.z) / 120), 200, event.delay || 0);
           else if (event.type === "explosion")
             this.voice(

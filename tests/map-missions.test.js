@@ -177,13 +177,19 @@ test("CARGO RUN: driven for real (no police) by the road graph, all six delivere
     else g = s.pickups.filter((q) => q.cargo && !q.taken && q.state !== "delivered").sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
     const k = `${g.x.toFixed(0)},${g.z.toFixed(0)}`;
     if (k !== key || s.elapsed > replan) {
-      route = g.out ? [...s.navigation.findPath({ x: p.x, z: p.z }, g), g.out] : [...s.navigation.findPath({ x: p.x, z: p.z }, g), { x: g.x, z: g.z }];
+      // (From the surface the car is on: up on a viaduct deck the route
+      // starts there, not at the street under it.)
+      const from = { x: p.x, z: p.z, level: p.level || 0 };
+      route = g.out ? [...s.navigation.findPath(from, g), g.out] : [...s.navigation.findPath(from, g), { x: g.x, z: g.z }];
       key = k;
       replan = s.elapsed + 1.5;
     }
     let t = route[0];
+    // (Cutting ahead only along the same surface: the line-of-sight check
+    // is the street's, so not past a ramp foot on or off a viaduct.)
+    const same = (j) => route.slice(0, j + 1).every((n) => (n.level || 0) === (p.level || 0) && !n.foot);
     for (let j = route.length - 1; j > 0; j--)
-      if (Math.hypot(route[j].x - p.x, route[j].z - p.z) < 40 && s.navigation.clear({ x: p.x, z: p.z }, route[j], 1.6)) {
+      if (Math.hypot(route[j].x - p.x, route[j].z - p.z) < 40 && same(j) && s.navigation.clear({ x: p.x, z: p.z }, route[j], 1.6)) {
         t = route[j];
         route.splice(0, j);
         break;
