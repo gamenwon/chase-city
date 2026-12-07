@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
 import { mapGenerator, MAPS } from "../src/world/maps.js";
-import { generatePort, validatePort, PORT } from "../src/world/port.js";
+import { generatePort, validatePort, PORT, PORT_FRAME } from "../src/world/port.js";
 import { generateCity } from "../src/world/citygen.js";
 import { groundHeight } from "../src/game/jumps.js";
 import { inWater } from "../src/game/water.js";
@@ -36,16 +36,22 @@ function drive(s, pts, limit = 60 * 40, look = 7, each) {
   return -1;
 }
 
-test("port: MAP 02 on the downtown frame, about half water, valid for many seeds", () => {
+test("port: MAP 02 on its own wider frame (V2.0: mainland 65-70% of DOWNTOWN's footprint), valid for many seeds", () => {
   assert.equal(MAPS.port.ready, true);
   assert.equal(MAPS.port.slot, "MAP 02");
   const city = generateCity(5);
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     const L = generatePort(seed);
     assert.ok(validatePort(L).ok, `seed ${seed}: ${validatePort(L).problems}`);
-    assert.equal(L.raster.half, city.raster.half, "same overall size as downtown");
+    // V2.0 expansion: the mainland grew by 35-45% to 65-70% of DOWNTOWN's
+    // footprint; the frame widened (150 m half) so the harbour, the ships
+    // and the sea round them kept their size.
+    assert.equal(L.raster.half, PORT_FRAME.half, "the port's own frame");
+    assert.ok(L.raster.half > city.raster.half, "wider than downtown's");
+    const land = ((L.ground.z1 - L.ground.z0) * (L.ground.x1 - L.ground.x0)) / (2 * city.raster.half) ** 2;
+    assert.ok(land >= 0.65 && land <= 0.7, `mainland ${(land * 100).toFixed(1)}% of downtown's footprint`);
     const water = 1 - ((L.ground.z1 - L.ground.z0) * (L.ground.x1 - L.ground.x0)) / (2 * L.raster.half) ** 2;
-    assert.ok(water > 0.45 && water < 0.56, `${(water * 100).toFixed(1)}% water (about half: the ships are the big playground)`);
+    assert.ok(water > 0.45, `${(water * 100).toFixed(1)}% of the port frame is water (the ships are the big playground)`);
     assert.equal(L.ships.length, 2);
     for (const s of L.ships) assert.ok(s.gangways.length >= 2, "two ways on and off each ship");
     // The old town: historic houses, timber warehouses, the harbour cranes.

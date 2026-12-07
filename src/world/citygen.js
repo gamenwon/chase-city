@@ -43,7 +43,14 @@ import { funparkPlan } from "../preview/locations/funpark.js";
 export const CITY_HALF = 108; // city edge (|x|, |z|)
 export const RING = 90; // ring road centre line
 const CELL = 1; // raster cell, m
-const N = (CITY_HALF * 2) / CELL;
+// The raster frame (half size): downtown's 108 m unless a map's generator
+// sets its own for the duration of its build (rasterFrame; PORT CITY).
+let HALF = CITY_HALF;
+let N = (CITY_HALF * 2) / CELL;
+export function rasterFrame(half = CITY_HALF) {
+  HALF = half;
+  N = Math.round((half * 2) / CELL);
+}
 const SIDEWALK = 2.4;
 export const ALLEY_WIDTH = 6;
 
@@ -428,8 +435,8 @@ const LAND = 0, ROAD = 1, WALK = 2, ALLEY = 3, LOT = 4, BUILT = 5;
 // Open lots by type (all count as open ground).
 export const KIND = Object.freeze({ LAND, ROAD, WALK, ALLEY, LOT, BUILT, OUT: 6, PARK: 7, PARKING: 8, PLAZA: 9, GAS: 10 });
 const isOpen = (k) => k === ROAD || k === WALK || k === ALLEY || k === LOT || k >= 7;
-const cellOf = (v) => Math.floor((v + CITY_HALF) / CELL);
-const worldOf = (c) => -CITY_HALF + (c + 0.5) * CELL;
+const cellOf = (v) => Math.floor((v + HALF) / CELL);
+const worldOf = (c) => -HALF + (c + 0.5) * CELL;
 
 export function rasterRoads(graph, exits) {
   const kind = new Uint8Array(N * N);

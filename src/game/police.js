@@ -1,4 +1,5 @@
 import { CONFIG, clamp, angleDelta } from "./config.js";
+import { chokeGate, chokeLoad, insideChoke, routeChokes } from "./chokepoints.js";
 // CITY CHAOS heavy police (wanted 4-5): a heavy SUV and an armored truck.
 // Heavier (they shove a heavy player car), sturdier, a little slower; never
 // indestructible. mass is relative to an ordinary police car (1).
@@ -6,6 +7,106 @@ export const HEAVY_POLICE = Object.freeze({
   suv: { mass: 1.9, health: 170, topSpeed: 25.5, cruise: 21.5 },
   armored: { mass: 2.8, health: 280, topSpeed: 23, cruise: 20 },
 });
+// The mini passage the player is in, if any (its corridor and a margin).
+function passageOf(navigation, player) {
+  if ((player.level || 0) !== 0) return null;
+  for (const q of navigation.passages || [])
+    if (player.x >= q.x0 - 0.3 && player.x <= q.x1 + 0.3 && player.z >= q.z0 - 0.3 && player.z <= q.z1 + 0.3 && q.ends) return q;
+  return null;
+}
+const chokeStats = (navigation) => (navigation.chokeStats ||= { waits: 0, waitSeconds: 0, detours: 0, unsticks: 0, stuckSeconds: 0 });
+// The speed cap at a chokepoint mouth; after 3 s of waiting the car plans
+// a way round it instead (the gangway at the ship's other end, say).
+function gateChoke(c, speed, player, dt, navigation, elapsed) {
+  const chokes = navigation.chokes, state = navigation.chokeState;
+  if (!chokes?.length || !state) return speed;
+  const gate = chokeGate(c, chokes, state, player);
+  if (!gate || gate.cap >= speed) {
+    c.chokeWait = 0;
+    c.gated = null;
+    return speed;
+  }
+  const stats = chokeStats(navigation);
+  if (!c.chokeWait) stats.waits++;
+  c.chokeWait = (c.chokeWait || 0) + dt;
+  c.gated = gate.why;
+  stats.waitSeconds += dt;
+  if (c.chokeWait > 3 && gate.why !== "yield") {
+    const k = chokes.find((q, i) => state[i].approach.some((a) => a.car === c));
+    if (k) {
+      (c.avoidSpots ||= []).push({ x: k.x, z: k.z, radius: k.half + 3, penalty: 90, segment: true, until: elapsed + 8 });
+      c.routeTimer = 0;
+      c.chokeWait = 0;
+      stats.detours++;
+    }
+  }
+  return Math.min(speed, gate.cap);
+}
+// A planned route through a chokepoint that is full (cars in it and
+// queuing) is planned again with it penalised; the detour is taken when it
+// is not much longer (else the car queues: there is no other way).
+function spreadOverChokes(c, route, goal, navigation, avoids, elapsed) {
+  const chokes = navigation.chokes, state = navigation.chokeState;
+  if (!chokes?.length || !state || route.length < 2) return route;
+  const through = routeChokes(route, chokes, c).filter((id) => {
+    const t = state[id];
+    // (Not one this car is already in or first in line for.)
+    if (t.inside.some((o) => o.car === c)) return false;
+    return chokeLoad(chokes[id], t) >= 1 && !insideChoke(chokes[id], goal, 2);
+  });
+  if (!through.length) return route;
+  const extra = through.map((id) => ({ x: chokes[id].x, z: chokes[id].z, radius: chokes[id].half + 3, penalty: 90, segment: true, until: elapsed + 4 }));
+  const alt = navigation.findPath(c, goal, undefined, [...avoids, ...extra]);
+  const len = (r) => r.reduce((sum, p, i) => sum + (i ? Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z) : 0), 0);
+  if (alt.length >= 2 && !routeChokes(alt, chokes, c).some((id) => through.includes(id)) && len(alt) < len(route) * 1.8 + 40) {
+    chokeStats(navigation).detours++;
+    c.detours = (c.detours || 0) + 1;
+    return alt;
+  }
+  return route;
+}
+// No headway for 2.5 s while chasing (not waiting at a chokepoint, not
+// holding a cordon or a roadblock, not right at the player): reverse for a
+// second, then plan again with the spot penalised for a while.
+function unstick(c, player, dt, navigation, elapsed) {
+  if (c.unstickUntil > elapsed) {
+    const fx = -Math.sin(c.angle), fz = -Math.cos(c.angle);
+    const back = { x: c.x - fx * 2.5, z: c.z - fz * 2.5, level: c.level };
+    const grip = 1 - Math.exp(-dt * 6);
+    const ok = navigation.clear(c, back, CONFIG.policeRadius - 0.02);
+    c.vx += ((ok ? -fx * 5 : 0) - c.vx) * grip;
+    c.vz += ((ok ? -fz * 5 : 0) - c.vz) * grip;
+    // (Turning the wheel the other way while backing out of a corner.)
+    c.angle += (c.unstickTurn || 0) * dt;
+    c.turn = c.unstickTurn || 0;
+    return true;
+  }
+  const close = Math.hypot(c.x - player.x, c.z - player.z);
+  const a = c.progressAnchor;
+  // (Only a car trying to drive - wanting speed - and pressing on
+  // something: the swept check ahead failing, or wall contacts. Waiting
+  // behind a colleague, at a mouth, in a cordon or with no route is not
+  // being stuck.)
+  const trying = (c.wantSpeed || 0) > 4 && !c.following && ((c.blocked || 0) > 0 || (c.stuck || 0) > 0.2);
+  if (!a || !trying || c.mode === "contain" || c.gated || close < 10 || Math.hypot(c.x - a.x, c.z - a.z) > 1.5) {
+    c.progressAnchor = { x: c.x, z: c.z, at: elapsed };
+    return false;
+  }
+  if (elapsed - a.at < 2.5) return false;
+  const stats = chokeStats(navigation);
+  stats.unsticks++;
+  stats.stuckSeconds += elapsed - a.at;
+  c.unsticks = (c.unsticks || 0) + 1;
+  c.unstickUntil = elapsed + 1.1;
+  // (Away from the way it wants to go: toward the player's side.)
+  const want = Math.atan2(-(player.x - c.x), -(player.z - c.z));
+  c.unstickTurn = angleDelta(want, c.angle) > 0 ? -1.2 : 1.2;
+  (c.avoidSpots ||= []).push({ x: c.x, z: c.z, radius: 5, penalty: 60, until: elapsed + 6 });
+  c.route = [];
+  c.routeTimer = 0;
+  c.progressAnchor = { x: c.x, z: c.z, at: elapsed + 1.1 };
+  return true;
+}
 export function makeHeavyPolice(c, kind) {
   const h = HEAVY_POLICE[kind];
   if (!h) return c;
@@ -79,6 +180,9 @@ export function steerPolice(
     c.turn = delta / dt;
     return;
   }
+  // Stuck (against a wreck, a wall or a jam, no headway for a while):
+  // back off, then plan again round the spot (chokepoints.js).
+  if (unstick(c, player, dt, navigation, elapsed)) return;
   const ranked = fleet
     .filter((p) => p.state === "active")
     .sort(
@@ -145,8 +249,22 @@ export function steerPolice(
   prediction ??= navigation.allowed(player)
     ? { x: player.x, z: player.z }
     : { x: clamp(player.x, -(navigation.bound ?? 106) + 11, (navigation.bound ?? 106) - 11), z: clamp(player.z, -(navigation.bound ?? 106) + 11, (navigation.bound ?? 106) - 11) };
-  let chaseTarget = player;
-  if (c.role === "flank") {
+  // The player in a mini passage (too narrow for a police car): the
+  // nearest car waits at the mouth it went in by, the rest drive round to
+  // the mouth it is heading for (passages.js).
+  const passage = passageOf(navigation, player);
+  if (passage) {
+    const along = passage.axis === "x" ? player.vx : player.vz;
+    const heading = Math.abs(along) > 1 ? Math.sign(along) : passage.axis === "x" ? -Math.sign(Math.sin(player.angle)) : -Math.sign(Math.cos(player.angle));
+    const [lo, hi] = passage.ends;
+    const exit = heading > 0 ? hi : lo, entry = heading > 0 ? lo : hi;
+    prediction = { ...(rank === 0 ? entry : exit) };
+    c.role = rank === 0 ? "passageEntry" : "passageExit";
+  }
+  let chaseTarget = passage ? prediction : player;
+  if (passage) {
+    // (Covering a mouth: no flank or front positioning.)
+  } else if (c.role === "flank") {
     // Ride alongside and squeeze in. The first flanker keeps the side it is
     // already on; the second takes the opposite side.
     const sideOf = (car) => {
@@ -218,7 +336,12 @@ export function steerPolice(
       c.navigationRevision !== navigation.revision
     ) {
       c.navigationRevision = navigation.revision;
-      c.route = navigation.findPath(c, prediction, undefined, avoid);
+      // (Plus: the spot this car was stuck at, a chokepoint it gave up
+      // waiting for.)
+      const avoids = [avoid, ...(c.avoidSpots || []).filter((a) => a.until > elapsed)].filter(Boolean);
+      c.avoidSpots = avoids.filter((a) => a !== avoid);
+      c.route = navigation.findPath(c, prediction, undefined, avoids);
+      c.route = spreadOverChokes(c, c.route, prediction, navigation, avoids, elapsed);
       c.goalId = goal?.id;
       c.ambush = ambush;
       c.routeTimer = 0.5 + (index % 3) * 0.08;
@@ -237,7 +360,13 @@ export function steerPolice(
       c.route.shift();
       waypoint = c.route[0];
     }
+    // (At the end of the route with the player close by on the same
+    // surface - the bow of a deck, past the last junction - drive at the
+    // player; the bulwarks, masts and hatches stop the car as they would.)
+    if (!waypoint && (player.y || 0) > 1 && Math.hypot(target.x - c.x, target.z - c.z) < 40 && Math.abs((player.y || 0) - (c.y || 0)) < 1.5)
+      waypoint = target;
     if (!waypoint) {
+      c.wantSpeed = 0;
       c.vx *= Math.exp(-dt * 10);
       c.vz *= Math.exp(-dt * 10);
       c.turn = 0;
@@ -403,6 +532,14 @@ export function steerPolice(
         );
     }
   if (followCap !== null) speed = Math.min(speed, followCap);
+  // (Queued right behind a parked colleague while a cordon closes on the
+  // player: standing off, as the cars inside the stand-off ring do.)
+  if (player.cordonActive && followCap !== null && followCap < 0.5 && !c.following) {
+    c.mode = "standby";
+    c.role = "standby";
+  }
+  // At a chokepoint's mouth: give way, or wait while it is full.
+  speed = gateChoke(c, speed, player, dt, navigation, elapsed);
   // A blocker that is already in front brakes into a roadblock instead of a
   // 46-unit/s head-on charge: the player sees it coming and can still dodge.
   if (!surrounding && c.role === "front" && along > 3)
@@ -421,6 +558,7 @@ export function steerPolice(
     if (along < -2.5) speed = Math.max(speed, playerPace + 5);
     else speed = clamp(playerPace - along * 1.5, 0, playerPace + 5);
   }
+  c.wantSpeed = speed;
   const grip = 1 - Math.exp(-dt * 7);
   c.vx += ((dx / (d || 1)) * speed - c.vx) * grip;
   c.vz += ((dz / (d || 1)) * speed - c.vz) * grip;

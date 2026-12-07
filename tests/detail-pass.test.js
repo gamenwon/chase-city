@@ -81,9 +81,12 @@ test("harbour cranes (PORT CITY): timber cranes on their solid feet; a hard hit 
   for (const f of fs) for (const s of f.solids) assert.ok(L.obstacles.some((o) => o.kind === "craneFoot" && o.x === s.x && o.z === s.z), "feet are solids");
   const rt = { blast() {}, fx: [], throwChunk() {}, pending: [] };
   const cr = new Cranes(new THREE.Scene(), L, rt);
-  assert.equal(cr.list.length, all.length);
+  // (V2.0 expansion: the cargo yard's container gantry is a crane too.)
+  const gantries = L.features.filter((f) => f.kind === "containers" && f.crane);
+  assert.equal(gantries.length, 1, "the cargo yard gantry");
+  assert.equal(cr.list.length, all.length + gantries.length);
   const sim = { elapsed: 0, player: { x: 0, z: 0, vx: 0, vz: 0 }, police: [], stats: {}, city: { events: [], eventId: 0, traffic: [] } };
-  const a = cr.list[0], foot = a.feet[0];
+  const quay = cr.list.filter((c) => c.harbor), a = quay[0], foot = a.feet[0];
   const car = { x: foot.x, z: foot.z - 1.6, vx: 0, vz: 16 };
   cr.touch(sim, car, 1.2, 1);
   assert.equal(a.state, "falling");
@@ -94,7 +97,7 @@ test("harbour cranes (PORT CITY): timber cranes on their solid feet; a hard hit 
   assert.equal(a.state, "down");
   assert.ok(a.frame.position.y < a.H * 0.4, "the frame lies low");
   assert.ok(a.spreader.position.y < 0, "the crate went into the harbour");
-  assert.equal(cr.list[1].state, "up", "the other crane stands");
+  assert.equal(quay[1].state, "up", "the other crane stands");
 });
 
 test("harbour kit and dressing: barrels, crates, wooden railings, a capstan; market stalls on the waterfront; shops and kegs on the lighthouse platform", () => {
@@ -112,7 +115,10 @@ test("harbour kit and dressing: barrels, crates, wooden railings, a capstan; mar
   const onPlat = fl.filter((f) => f.x > P.x0 && f.x < P.x1 && f.z > P.z0 && f.z < P.z1);
   assert.ok(onPlat.length >= 30, `${onPlat.length} props on the lighthouse platform`);
   assert.ok(L.features.find((f) => f.deck === "P").hazards.length >= 5, "explosive kegs on the platform");
-  assert.equal(inWater(L, -50 * L.pier.mx, 70 * L.pier.mz), false, "the shops stand on dry ground");
+  // (V2.0 expansion: the pier and its platform moved out 40 m with the
+  // wider mainland, x -50 -> -90 on the south-west corner.)
+  assert.equal(inWater(L, -90 * L.pier.mx, 70 * L.pier.mz), false, "the shops stand on dry ground");
+  for (const b of L.buildings.filter((q) => q.pier)) assert.equal(inWater(L, b.x, b.z), false, `shop at ${b.x},${b.z} on dry ground`);
 });
 
 test("options popup: weather (auto, day, night, snow, rain) and BGM test rows", () => {

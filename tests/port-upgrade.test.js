@@ -23,7 +23,8 @@ test("port upgrade: distillery, shipyard and fountain plaza on every seed, on bl
   for (const seed of SEEDS) {
     const L = generatePort(seed);
     const kinds = L.modules.map((m) => m.kind).sort();
-    assert.deepEqual(kinds, [...MODULE_TYPES].sort(), `seed ${seed}`);
+    // (V2.0 expansion: plus the cargo yard on an outer block.)
+    assert.deepEqual(kinds, [...MODULE_TYPES, "cargoYard"].sort(), `seed ${seed}`);
     where.add(L.modules.map((m) => `${m.kind}@${Math.round(m.x)},${Math.round(m.z)}`).sort().join("|"));
     lights.add(`${Math.sign(L.lighthouse.x)},${Math.sign(L.lighthouse.z)}`);
     // Each module's buildings are real buildings (the shared destructible
@@ -126,37 +127,56 @@ test("port upgrade: the distillery's stills and barrel stacks explode and chain;
   assert.ok(hz.list.every((h) => h.state === "intact" && h.live.visible));
 });
 
-// CARGO RUN driven for real in each of the five cars (the same route as
-// map-missions.test.js): a crate from ship 1, across the town, onto ship 2.
+// CARGO RUN driven for real in each of the five cars (the new rules,
+// cargo.js): the nearest package picked up by contact, driven along the road
+// graph to its own ship and delivered there; then a second one.
 const make = (seed, vehicle) => new Simulation(mapGenerator(seed, "port"), { mission: "cargoRun", vehicle, city: false, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, barricades: false, reinforcements: false });
 const aim = (p, t) => {
   const d = angleDelta(Math.atan2(-(t.x - p.x), -(t.z - p.z)), p.angle);
   return { left: d > 0.03, right: d < -0.03 };
 };
 for (const vehicle of ["starter", "super", "mini", "monster", "armored"]) {
-  test(`port upgrade: CARGO RUN driven in the ${vehicle}: a crate from ship 1 delivered on ship 2`, () => {
+  test(`port upgrade: CARGO RUN driven in the ${vehicle}: packages picked up in the town and delivered on their own ships`, () => {
     const s = make(2, vehicle);
     s.start();
-    s.police = [];
-    s.destroyerOption = false;
-    const [A, B] = s.layout.ships;
-    const [a0, a1] = [...A.gangways].sort((x, y) => x - y), [b0] = [...B.gangways].sort((x, y) => x - y);
-    const qN = -PORT.quayRoad, qS = PORT.quayRoad, zA = A.z + 7, zB = B.z - 7;
-    const toA = [{ x: -14, z: qN }, { x: a1, z: -PORT.quay + 6 }, { x: a1, z: zA }];
-    const loop = [{ x: a1 - 9, z: zA }, { x: a0, z: zA }, { x: a0, z: zA - 14 }, { x: a1, z: zA - 14 }, { x: a1, z: zA }, { x: a1, z: -PORT.quay + 6 }, { x: a1, z: qN }];
-    const across = [{ x: -14, z: qS }, { x: b0, z: qS }, { x: b0, z: PORT.quay - 6 }, { x: b0, z: zB }, { x: s.cargo.drop.x, z: zB }];
-    const pts = [{ x: s.player.x, z: s.player.z }, { x: s.player.x, z: qN }, ...toA, ...loop, ...across];
-    let i = 1, f = 0;
-    for (; f < 60 * 120 && s.cargo.delivered < 1; f++) {
-      const p = s.player;
-      while (i < pts.length - 1 && Math.hypot(pts[i].x - p.x, pts[i].z - p.z) < 6) i++;
+    const quiet = () => {
       s.arrest = 0;
       s.police = [];
       s.destroyer = null;
       s.destroyerDueAt = Infinity;
-      s.update(1 / 60, aim(p, pts[i]));
+    };
+    let route = [], replan = 0, key = null, f = 0, away = false;
+    const ships = new Set();
+    for (; f < 60 * 160 && s.cargo.delivered < 2; f++) {
+      quiet();
+      const p = s.player, c = s.cargo;
+      const g = c.carried.length ? c.zones[c.carried[0].ship] : s.pickups.filter((q) => q.cargo && !q.taken && q.state !== "delivered").sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+      const k = `${g.x.toFixed(0)},${g.z.toFixed(0)}`;
+      if (k !== key || s.elapsed > replan) {
+        route = [...s.navigation.findPath({ x: p.x, z: p.z }, g), { x: g.x, z: g.z }];
+        key = k;
+        replan = s.elapsed + 1.5;
+      }
+      for (let j = route.length - 1; j > 0; j--)
+        if (Math.hypot(route[j].x - p.x, route[j].z - p.z) < 40 && s.navigation.clear({ x: p.x, z: p.z }, route[j], 1.6)) {
+          route.splice(0, j);
+          break;
+        }
+      while (route.length > 1 && Math.hypot(route[0].x - p.x, route[0].z - p.z) < 5) route.shift();
+      const t = route[0];
+      const dist = Math.hypot(t.x - p.x, t.z - p.z), off = Math.abs(angleDelta(Math.atan2(-(t.x - p.x), -(t.z - p.z)), p.angle));
+      if (!away && dist < 13 && off > 1.1) away = true;
+      if (away && dist > 24) away = false;
+      const before = c.delivered;
+      const carried = c.carried[0];
+      s.update(1 / 60, away ? {} : aim(p, t));
+      if (c.delivered > before) {
+        ships.add(carried.ship);
+        // (Delivered on the deck of its own ship.)
+        assert.ok((s.player.y || 0) > PORT.deckH - 1.5, `${vehicle}: delivered on deck`);
+      }
     }
-    assert.ok(s.cargo.delivered >= 1, `${vehicle}: delivered ${s.cargo.delivered}, carried ${s.cargo.carried.length}, at ${s.player.x.toFixed(0)},${s.player.z.toFixed(0)} y ${(s.player.y || 0).toFixed(1)}`);
-    console.log(`# ${vehicle}: first crate delivered at ${(f / 60).toFixed(1)} s (of ${CARGO.time})`);
+    assert.ok(s.cargo.delivered >= 2, `${vehicle}: delivered ${s.cargo.delivered}, carried ${s.cargo.carried.length}, at ${s.player.x.toFixed(0)},${s.player.z.toFixed(0)} y ${(s.player.y || 0).toFixed(1)}`);
+    console.log(`# ${vehicle}: two packages delivered (ships ${[...ships].join(",")}) at ${(f / 60).toFixed(1)} s (of ${CARGO.time}), drops ${s.cargo.drops}`);
   });
 }

@@ -62,8 +62,9 @@ export function resolveBuilding(body, box, radius = CONFIG.radius) {
 // are filled with an invisible collider, so a building row reads as one
 // flat wall to physics (a shallow 0.6 m notch at the mouth): no V-shaped pocket at a gap's mouth that a car
 // shoved into it can wedge in. Gaps a car fits through (alleys) are kept.
-// (In a mini passage (citygen.js) the filler stops every car but the
-// mini: kind "minigap".)
+// (A narrow passage (world/passages.js) gets no filler at all: its width
+// alone lets the mini through and stops every bigger car; no invisible
+// per-vehicle wall.)
 export function gapFillers(buildings, maxGap = 2 * CONFIG.radius + 0.9, passages = []) {
   const out = [];
   for (let i = 0; i < buildings.length; i++)
@@ -75,7 +76,10 @@ export function gapFillers(buildings, maxGap = 2 * CONFIG.radius + 0.9, passages
         if (gap <= 0.01 || gap > maxGap) continue;
         // Recessed 0.6 m into the gap at each end: a car (radius 1.15) in
         // the mouth rests on the filler and cannot reach both corners.
-        const s0 = Math.max(a[o] - a[ow] / 2, b[o] - b[ow] / 2) + 0.6, s1 = Math.min(a[o] + a[ow] / 2, b[o] + b[ow] / 2) - 0.6;
+        // (A seam under 0.3 m - no car fits - is filled flush: a small car
+        // sliding along the frontage would catch on the two corners.)
+        const inset = gap < 0.3 ? 0 : 0.6;
+        const s0 = Math.max(a[o] - a[ow] / 2, b[o] - b[ow] / 2) + inset, s1 = Math.min(a[o] + a[ow] / 2, b[o] + b[ow] / 2) - inset;
         if (s1 - s0 < 0.5) continue;
         const c = (lo[k] + lo[w] / 2 + hi[k] - hi[w] / 2) / 2;
         const box = { kind: "gap", hidden: true };
@@ -83,7 +87,7 @@ export function gapFillers(buildings, maxGap = 2 * CONFIG.radius + 0.9, passages
         box[w] = gap + 0.02;
         box[o] = (s0 + s1) / 2;
         box[ow] = s1 - s0;
-        if (passages.some((q) => box.x > q.x0 - 0.1 && box.x < q.x1 + 0.1 && box.z > q.z0 - 0.1 && box.z < q.z1 + 0.1)) box.kind = "minigap";
+        if (passages.some((q) => box.x > q.x0 - 0.1 && box.x < q.x1 + 0.1 && box.z > q.z0 - 0.1 && box.z < q.z1 + 0.1)) continue;
         out.push(box);
       }
     }

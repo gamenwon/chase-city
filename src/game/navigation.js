@@ -1,5 +1,6 @@
 import { spawnView, inspectSpawn } from "./spawning.js";
 import { CONFIG } from "./config.js";
+import { nearChoke } from "./chokepoints.js";
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // Swept circle uses conservative expanded AABBs; no route can cut a building.
 function segmentDistance(a, b, p) {
@@ -228,10 +229,38 @@ export class RoadNavigation {
           }
         }
   }
+  // Wrecks on an elevated deck: lane nodes up there beside each, so a deck
+  // with a wreck on one side is still a way on the other (one across the
+  // whole deck shuts it).
+  buildDeckBypasses() {
+    for (const w of this.deckWrecks || []) {
+      const op = (this.decks || []).find((o) => o.id === w.op);
+      if (!op?.pts?.length || op.curved) continue;
+      const a = op.pts[0], b = op.pts.at(-1), L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const ux = (b.x - a.x) / L, uz = (b.z - a.z) / L, s = (w.x - a.x) * ux + (w.z - a.z) * uz;
+      const lane = (op.W ?? 8.6) / 2 - CONFIG.policeRadius - 0.3;
+      const reach = Math.max(w.w, w.d) / 2 + 3;
+      for (const side of [-1, 1])
+        for (const ds of [-reach, 0, reach]) {
+          const t = s + ds;
+          if (t < (op.R ?? 28) || t > L - (op.R ?? 28)) continue;
+          const n = { x: a.x + ux * t - uz * side * lane, z: a.z + uz * t + ux * side * lane, id: this.nodes.length, neighbors: [], level: 1, op: w.op };
+          if (!this.clear(n, n)) continue;
+          const links = this.nodes.filter((o) => o.level === 1 && o.op === w.op && !o.dead && distance(n, o) < 16 && distance(n, o) > 0.5 && this.clear(n, o));
+          if (!links.length) continue;
+          this.nodes.push(n);
+          for (const o of links) {
+            n.neighbors.push(o.id);
+            o.neighbors.push(n.id);
+          }
+        }
+    }
+  }
   setSolids(solids) {
     this.stripBypasses();
     this.solids = solids;
     this.buildBypasses();
+    this.buildDeckBypasses();
     this.revision++;
   }
   addExit(exit) {
@@ -254,6 +283,7 @@ export class RoadNavigation {
     }
     this.baseNodeCount = this.nodes.length;
     this.buildBypasses();
+    this.buildDeckBypasses();
     this.revision++;
   }
   allowed(point) {
@@ -279,7 +309,8 @@ export class RoadNavigation {
       // on it); level changes only at a ramp foot.
       const op = a.op ?? b.op;
       if (this.deadOps?.has(op)) return false;
-      if (la === lb) return true;
+      // (Wrecks lying on this deck are in the way up there.)
+      if (la === lb) return !this.deckWrecks?.length || clearSegment(a, b, this.deckWrecks.filter((w) => w.op === op), radius);
       return !!(a.foot || b.foot) && distance(a, b) < 10;
     }
     if (!this.allowed(a) || !this.allowed(b)) return false;
@@ -317,11 +348,36 @@ export class RoadNavigation {
   // `avoid` ({x, z, radius, penalty}) adds cost near a point so V1.8 front
   // blockers can take a parallel street around the player instead of queuing
   // behind it on the same road.
+  // (avoid may be a list: a front blocker's detour, a chokepoint that is
+  // full, the spot a car was stuck at.)
   findPath(start, goal, radius, avoid = null) {
-    this.searches++;
-    const from = this.nearest(start, start, radius),
+    // (No junction in a clear line for a police car's width - a car out on
+    // a quay strip between the stalls: one seen through a narrower gap.)
+    const from = this.nearest(start, start, radius) || this.nearest(start, start, 0.7),
       to = this.nearest(goal);
     if (!from || !to) return [];
+    const path = this.search(from, to, avoid);
+    if (path.length) return path;
+    // The node nearest the goal may be cut off from this part of the graph
+    // (a dead-end yard lane beyond a wall): try the next nearest ones that
+    // see the goal in a clear line, at most three.
+    const level = goal.level || 0;
+    const others = this.nodes
+      .filter((n) => n !== to && !n.dead && (n.level || 0) === level && distance(n, goal) < 30)
+      .sort((a, b) => distance(a, goal) - distance(b, goal));
+    let tried = 0;
+    for (const n of others) {
+      if (tried >= 3) break;
+      if (!this.clear(n, n) || !this.clear(n, goal)) continue;
+      tried++;
+      const alt = this.search(from, n, avoid);
+      if (alt.length) return alt;
+    }
+    return [];
+  }
+  search(from, to, avoid = null) {
+    this.searches++;
+    const avoids = !avoid ? [] : Array.isArray(avoid) ? avoid : [avoid];
     // A goal found unreachable from this part of the graph (the player
     // boxed in by wrecks, say) stays so until the solids change: answer at
     // once instead of walking the whole graph again for every police car.
@@ -355,15 +411,13 @@ export class RoadNavigation {
         const node = this.nodes[next];
         // avoid.segment: penalise a road stretch that passes the avoid point
         // (not just nodes near it) - nodes are far apart on a long block.
-        const near = !avoid
-          ? false
-          : avoid.segment
-            ? segmentDistance(this.nodes[id], node, avoid) < avoid.radius
-            : next !== to.id && distance(node, avoid) < avoid.radius;
+        let extra = 0;
+        for (const a of avoids)
+          if (a.segment ? segmentDistance(this.nodes[id], node, a) < a.radius : next !== to.id && distance(node, a) < a.radius) extra += a.penalty;
         const cost =
           g.get(id) +
           distance(this.nodes[id], node) +
-          (near ? avoid.penalty : 0);
+          extra;
         if (cost < (g.get(next) ?? Infinity)) {
           came.set(next, id);
           g.set(next, cost);
@@ -390,6 +444,9 @@ export class RoadNavigation {
         (this.baseNodeCount === undefined || n.id < this.baseNodeCount) &&
         !n.level &&
         this.clear(n, n) &&
+        // (Never on a chokepoint - a gangway, the pier, a ramp - or at
+        // its mouths: a car arriving there would jam it.)
+        !(this.chokes || []).some((k) => nearChoke(k, n)) &&
         d >= 45 &&
         d <= 115 &&
         forward <= -12 &&

@@ -173,11 +173,13 @@ export class PortRenderer {
       this.group.add(m);
     }
     // (Map redesign: a quay on each side of the town.)
+    // (The quay as long as the land: the map's own half size.)
+    const QL = layout.ground.x1 - layout.ground.x0;
     for (const q of layout.quays || [layout.ground.z1]) {
       const sd = Math.sign(q) || 1;
-      box(parts, 0, -0.88, q + sd * 0.7, 2 * 108, 0.04, 1.2, C.foam);
+      box(parts, 0, -0.88, q + sd * 0.7, QL, 0.04, 1.2, C.foam);
       // The quay face (concrete, down into the water) and its kerb.
-      box(parts, 0, -0.55, q + sd * 0.05, 2 * 108, 1.1, 0.3, C.quay);
+      box(parts, 0, -0.55, q + sd * 0.05, QL, 1.1, 0.3, C.quay);
     }
     for (const o of layout.obstacles)
       if (o.kind === "quay") {

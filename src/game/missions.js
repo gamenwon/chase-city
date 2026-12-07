@@ -29,7 +29,9 @@ import { TRAINING_PLACEMENTS as TP } from "../world/training.js";
 const SURVIVAL_SECONDS = 60;
 // Map missions: COIN RUSH (downtown) and CARGO RUN (port).
 export const COIN_RUSH = Object.freeze({ groups: 8, perGroup: 4, step: 3 });
-export const CARGO = Object.freeze({ count: 6, capacity: 1, time: 240, pickRadius: 4.2, dropRadius: 6 });
+// (CARGO RUN's rules and its packages: cargo.js.)
+import { CARGO, setupCargo, updateCargo, cargoMissionUpdate, cargoGuide, cargoNote } from "./cargo.js";
+export { CARGO, setupCargo, updateCargo, cargoNote };
 const TRAINING_SURVIVAL = 40;
 // DESERT MINE: MINE ESCAPE. The mine is sealed for the first `lockdown`
 // seconds (the police barricades up, the gates shut), then the target gate
@@ -183,17 +185,19 @@ export const MISSIONS = Object.freeze({
     hud: (sim) => `${sim.escape.phase === "open" ? `${sim.escape.exit.name} 열림 · 탈출` : `봉쇄 해제까지 ${Math.max(0, Math.ceil(MINE_ESCAPE.lockdown - sim.elapsed))}초`} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
   }),
 
-  // PORT CITY: CARGO RUN. Crates wait on ship 1's deck (moored off the
-  // north quay); drive up its gangway, pick one up (one at a time), down,
-  // across the town and up onto ship 2 (off the south quay), into the
-  // marked zone. Every crate across before the clock runs out. Falling in
-  // the harbour loses the carried crate: it goes back to ship 1.
+  // PORT CITY: CARGO RUN (V2.0). Six packages round the port - one on
+  // the lighthouse platform, five at random places in the town - three for
+  // ship A, three for ship B. Any order, one at a time: drive into one,
+  // drive it up onto its ship and into the marked zone. A hard crash drops
+  // it (pick it up again); the harbour sends it back where it was. All six
+  // delivered: the escape gate opens; out through it before the clock runs
+  // out (cargo.js).
   cargoRun: Object.freeze({
     id: "cargoRun",
     type: "carry",
     mapMission: true,
     title: "화물 운송",
-    objective: "위쪽 1번 배의 화물을 모두 아래쪽 2번 배의 하역 구역으로 옮기세요. 한 번에 1개만 실을 수 있고, 바다에 빠지면 싣고 있던 화물은 1번 배로 돌아갑니다. 경찰과 보스 트럭이 쫓아옵니다.",
+    objective: "항구 곳곳의 화물 6개(등대 1개 포함)를 A 배에 3개, B 배에 3개 실어 나르세요. 한 번에 1개씩, 순서는 자유입니다. 세게 부딪히면 화물을 떨어뜨립니다. 6개를 모두 옮기면 탈출 게이트가 열립니다.",
     mapId: "port",
     durationClass: "challenge",
     timeLimit: CARGO.time,
@@ -209,19 +213,12 @@ export const MISSIONS = Object.freeze({
       setupCargo(sim);
     },
     update(sim) {
-      updateCargo(sim);
-      if (sim.cargo.delivered >= CARGO.count) completeMission(sim);
+      cargoMissionUpdate(sim, completeMission);
     },
-    // The arrow: to the drop zone when the car is full (or nothing is left
-    // to pick up), otherwise to the nearest crate or the zone.
-    guide: (sim) => {
-      const c = sim.cargo;
-      if (!c) return null;
-      const left = sim.pickups.some((q) => q.cargo && !q.taken);
-      if (c.carried.length >= CARGO.capacity || (c.carried.length && !left)) return { x: c.drop.x, z: c.drop.z, name: "하역 구역", only: true };
-      return null;
-    },
-    hud: (sim) => `운송 ${sim.cargo?.delivered || 0} / ${CARGO.count} · 적재 ${sim.cargo?.carried.length || 0}/${CARGO.capacity} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
+    // The arrow: to the carried package's ship zone, to the gate once all
+    // six are across, otherwise to the nearest package (waiting or dropped).
+    guide: (sim) => cargoGuide(sim),
+    hud: (sim) => `운송 ${sim.cargo?.delivered || 0} / ${CARGO.count} · ${cargoNote(sim) || ""} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
   }),
 
   // A short no-police mission: proves the system carries other mission
@@ -649,70 +646,3 @@ export function coinRushCoins(sim) {
   return coins;
 }
 
-// CARGO RUN: the crates on ship 1's deck (on its loop lanes, where a car
-// drives), the drop zone on ship 2's.
-export function setupCargo(sim) {
-  const L = sim.layout, [A, Bs] = L.ships || [];
-  if (!A || !Bs) {
-    sim.cargo = { carried: [], delivered: 0, drop: { x: 0, z: 0 }, seen: 0 };
-    sim.pickups = [];
-    return;
-  }
-  const H = A.deckH;
-  const [g0, g1] = [...A.gangways].sort((a, b) => a - b);
-  const xs = [g0 + 9, (g0 + g1) / 2, g1 - 9];
-  sim.pickups = [];
-  for (const z of [A.z - 7, A.z + 7]) for (const x of xs) sim.pickups.push({ id: sim.pickups.length, x, z, y: H, taken: false, cargo: true, home: { x, z }, name: "화물" });
-  const [h0, h1] = [...Bs.gangways].sort((a, b) => a - b);
-  // (On ship 2's lane nearer the quay, whichever side of the town it is.)
-  const sb = Bs.side || 1;
-  const drop = { x: (h0 + h1) / 2, z: Bs.z - sb * 7, y: H };
-  // The drop zone (shown when the car carries something) and the crates
-  // stacked there as they arrive.
-  sim.pickups.push({ id: sim.pickups.length, ...drop, taken: false, drop: true, locked: true, name: "하역 구역" });
-  for (let k = 0; k < CARGO.count; k++) sim.pickups.push({ id: sim.pickups.length, x: drop.x - 3.75 + (k % 4) * 2.5, z: drop.z + sb * (3.2 + Math.floor(k / 4) * 2.2), y: H, taken: false, delivered: true, locked: true });
-  sim.cargo = { carried: [], delivered: 0, drop, seen: sim.eventId || 0 };
-}
-export function updateCargo(sim) {
-  const c = sim.cargo, p = sim.player;
-  if (!c) return;
-  const py = p.y || 0;
-  // Fell in the harbour: what it carried goes back to ship 1.
-  for (const e of sim.events) {
-    if (e.id <= c.seen) continue;
-    c.seen = e.id;
-    if (e.type === "splash" && e.who === "player" && c.carried.length) {
-      for (const item of c.carried) item.taken = false;
-      c.carried = [];
-      sim.events.push({ id: ++sim.eventId, type: "cargoLost", x: p.x, z: p.z, time: sim.elapsed });
-      c.note = { text: "화물을 바다에 빠뜨렸습니다 · 1번 배로 돌아갑니다", at: sim.elapsed };
-    }
-  }
-  // Pick up (up on the deck, room in the car).
-  if (c.carried.length < CARGO.capacity && py > 2)
-    for (const item of sim.pickups) {
-      if (!item.cargo || item.taken || c.carried.length >= CARGO.capacity) continue;
-      if (Math.hypot(item.x - p.x, item.z - p.z) < CARGO.pickRadius) {
-        item.taken = true;
-        item.takenAt = sim.elapsed;
-        c.carried.push(item);
-        c.note = { text: c.carried.length >= CARGO.capacity ? "적재 완료 · 2번 배 하역 구역으로!" : `화물 적재 ${c.carried.length}/${CARGO.capacity}`, at: sim.elapsed };
-        sim.events.push({ id: ++sim.eventId, type: "pickup", x: item.x, z: item.z, time: sim.elapsed });
-      }
-    }
-  // Drop off (in the zone on ship 2's deck).
-  const zone = sim.pickups.find((q) => q.drop);
-  zone.locked = !c.carried.length;
-  if (c.carried.length && py > 2 && Math.hypot(c.drop.x - p.x, c.drop.z - p.z) < CARGO.dropRadius) {
-    for (const item of c.carried) {
-      item.delivered = true;
-      const shown = sim.pickups.find((q) => q.delivered && q.locked && !q.cargo);
-      if (shown) shown.locked = false;
-    }
-    c.delivered += c.carried.length;
-    c.note = { text: `하역 완료 · ${c.delivered}/${CARGO.count}`, at: sim.elapsed };
-    c.carried = [];
-    sim.events.push({ id: ++sim.eventId, type: "pickup", x: c.drop.x, z: c.drop.z, time: sim.elapsed, drop: true });
-  }
-  while (sim.events.length > 64) sim.events.shift();
-}

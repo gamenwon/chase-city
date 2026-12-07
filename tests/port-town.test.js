@@ -40,33 +40,45 @@ test("port town: mini passages between the houses, street to street; only the mi
     const L = generatePort(seed);
     assert.ok(L.miniPassages.length >= 2, `seed ${seed}: ${L.miniPassages.length}`);
     for (const q of L.miniPassages) {
-      assert.ok(Math.abs(q.x1 - q.x0 - 1.9) < 0.01, "1.9 m wide");
+      assert.ok(Math.abs((q.axis === "x" ? q.z1 - q.z0 : q.x1 - q.x0) - 1.9) < 0.01, "1.9 m wide");
       // (NPCs and traffic follow the road graph: no edge runs through.)
       for (const e of L.graph.edges) {
         if (!e.pts || e.a == null) continue;
         const a = e.pts[0], b = e.pts.at(-1);
         for (let t = 0; t <= 1; t += 0.05) {
           const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
-          assert.ok(!(x > q.x0 && x < q.x1 && z > q.z0 + 1 && z < q.z1 - 1), `edge ${e.id} through a mini passage`);
+          const inside = q.axis === "x" ? x > q.x0 + 1 && x < q.x1 - 1 && z > q.z0 && z < q.z1 : x > q.x0 && x < q.x1 && z > q.z0 + 1 && z < q.z1 - 1;
+          assert.ok(!inside, `edge ${e.id} through a mini passage`);
         }
       }
     }
   }
+  // Driven (steering input, auto-forward), not shoved: up to a mouth
+  // lined up, through, and out the other side. (Either direction of
+  // passage: along z between houses, along x through a workshop.)
   const through = (vehicle) => {
     const s = make(3, vehicle);
     s.police = [];
     s.start();
     return s.layout.miniPassages.map((q) => {
       const p = s.player;
-      Object.assign(p, { x: q.x, z: q.z0 - 3.5, angle: Math.PI, vx: 0, vz: 10, speed: 10, level: 0, y: 0, recover: null, postEscape: null });
+      const [e0, e1] = q.ends;
+      const ux = Math.sign(e1.x - e0.x), uz = Math.sign(e1.z - e0.z);
+      const from = { x: e0.x - ux * 2.5, z: e0.z - uz * 2.5 }, to = { x: e1.x + ux * 4, z: e1.z + uz * 4 };
+      const angle = Math.atan2(-ux, -uz);
+      Object.assign(p, { x: from.x, z: from.z, angle, vx: -Math.sin(angle) * 8, vz: -Math.cos(angle) * 8, speed: 8, level: 0, y: 0, recover: null, postEscape: null });
       s.previousPlayer = { x: p.x, z: p.z };
       p.lastLegal = { x: p.x, z: p.z };
+      // (Through it: the car's centre inside the corridor itself, and out
+      // past the far mouth; driving round the building does not count.)
+      let inside = false;
       for (let i = 0; i < 260; i++) {
         s.arrest = 0;
-        Object.assign(p, { angle: Math.PI, vx: 0, vz: 10, speed: 10 });
-        s.update(1 / 60, {});
+        s.update(1 / 60, aim(p, to));
+        if (p.x > q.x0 && p.x < q.x1 && p.z > q.z0 && p.z < q.z1) inside = true;
+        if (inside && (p.x - e1.x) * ux + (p.z - e1.z) * uz > 1.5) return true;
       }
-      return p.z > q.z1 + 1.5;
+      return false;
     });
   };
   const n = generatePort(3).miniPassages.length;
@@ -136,7 +148,7 @@ test("port town: the lighthouse pier is dry ground out in the sea; a car drives 
     const f = drive(s, path, 60 * 60, 6, (sim) => {
       sim.health = sim.hp = sim.maxHp;
       sim.result = null;
-      for (const q of sim.police) if (q.state === "active" && q.z * mz > PIER.z0 && q.x * mx < -95) policeOut++;
+      for (const q of sim.police) if (q.state === "active" && q.z * mz > PIER.z0 && q.x * mx < PIER.x + 6) policeOut++; // (on the pier strip or past it)
     });
     assert.ok(f > 0, `${vehicle}: did not get out and back (at ${s.player.x.toFixed(1)},${s.player.z.toFixed(1)})`);
     assert.equal(s.stats.splashes || 0, 0, `${vehicle}: never in the water`);

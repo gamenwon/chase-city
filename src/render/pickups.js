@@ -47,6 +47,10 @@ export class PickupRenderer {
       this.group.add(g);
       return g;
     });
+    // (CARGO RUN: a package and its ship's zone in the ship's colour.)
+    this.boxMat = boxMat;
+    this.ringMat = ringMat;
+    this.tints = new Map();
     this.point = new THREE.Vector3();
     this.heroPoint = new THREE.Vector3();
     this.view = null;
@@ -62,6 +66,9 @@ export class PickupRenderer {
       // big ring and light, no parcel; a delivered crate sits still.)
       g.position.set(item.x, item.y || 0, item.z);
       const u = g.userData;
+      const tint = item.tint ?? (item.ship ? (item.ship === sim.cargo?.shipIds?.[1] ? 0x4f9be8 : 0xf08a3c) : null);
+      u.parcel.material = tint == null ? this.boxMat : this.tinted(tint).box;
+      u.ring.material = tint == null || !item.drop ? this.ringMat : this.tinted(tint).ring;
       u.parcel.visible = !item.drop;
       u.beam.visible = !item.delivered;
       u.ring.visible = !item.delivered;
@@ -107,6 +114,14 @@ export class PickupRenderer {
       distance: Math.hypot(best.x - p.x, best.z - p.z),
       name: best.name || "택배",
     };
+  }
+  tinted(color) {
+    let t = this.tints.get(color);
+    if (!t) {
+      t = { box: new THREE.MeshStandardMaterial({ color, roughness: 0.7 }), ring: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }) };
+      this.tints.set(color, t);
+    }
+    return t;
   }
   reset() {
     this.view = null;

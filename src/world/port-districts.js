@@ -82,7 +82,7 @@ export function portModule(type, b, R, out, side = 2.4) {
     out.FL("lumber", X(W - 2.0), Z(D - 1.3), 0);
     out.FL("sawhorse", X(sw + 1.6), Z(D - 1.6), 0.3);
     out.FL("sawhorse", X(W - 1.4), Z(1.8), 1.2);
-    out.FL("ropeCoil", X(sw + 1.0), Z(D / 2), 0);
+    out.FL("ropeCoil", X(sw + 1.0), Z(D / 2 + 3.4), 0); // (clear of the passage through the workshop)
     out.FL("barrel", X(W - 0.9), Z(D / 2 + 2.5), 0);
     out.hz("keg", X(sw + 1.1), Z(D / 2 - 2.6), 0);
     out.hz("keg", X(W - 1.0), Z(D / 2 - 2.4), 0);

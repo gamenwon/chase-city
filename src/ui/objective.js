@@ -7,7 +7,7 @@
 //   MINE      ESCAPE      time left to escape (big), lockdown / exit note
 //   TARGET    HUNT        the target's durability bar
 // Plain data: interface.js draws it, tests read it.
-import { CARGO, MINE_ESCAPE, timeLeft } from "../game/missions.js";
+import { CARGO, MINE_ESCAPE, timeLeft, cargoNote } from "../game/missions.js";
 import { formatTime } from "./format.js";
 import { RUSH, RUSH_TOTAL, bigTaken } from "../game/coinrush.js";
 
@@ -48,7 +48,7 @@ export function objectiveView(sim) {
     }
     case "cargoRun": {
       const c = sim.cargo;
-      return count("화물 운송", c?.delivered || 0, CARGO.count, { note: c?.carried.length ? `적재 ${c.carried.length}/${CARGO.capacity}` : null });
+      return count("화물 운송", c?.delivered || 0, CARGO.count, { note: cargoNote(sim) });
     }
     case "mineEscape": {
       const open = sim.escape.phase === "open" || sim.escape.phase === "escaped";

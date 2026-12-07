@@ -5,6 +5,9 @@ import { CONFIG, clamp, angleDelta } from "./config.js";
 import { RoadNavigation, distance } from "./navigation.js";
 import { resolveBuilding } from "../world/layout.js";
 import { inspectEnclosure } from "./arrest.js";
+import { passageAssist } from "./passage-assist.js";
+import { findChokepoints, chokeTraffic } from "./chokepoints.js";
+import { makePassage } from "../world/passages.js";
 import { addWreck, updateWrecks, wreckOnLevel, blastHeight } from "./wrecks.js";
 import { spawnView, inspectSpawn } from "./spawning.js";
 import { chooseExit, constrainToWorld } from "./escape.js";
@@ -100,6 +103,9 @@ export class Simulation {
       ...this.wrecks.filter((w) => w.solid && (w.level || 0) === 0),
       ...(this.city?.solids || []),
     ];
+    // (Wrecks on an elevated deck: in the way of routes up there only.)
+    this.navigation.deckWrecks = this.wrecks.filter((w) => w.solid && w.level === 1);
+    this.navigation.decks = this.overpasses || [];
     this.navigation.setSolids([
       ...this.solids,
       ...(this.city?.navObstacles || []),
@@ -210,6 +216,12 @@ export class Simulation {
       ...this.solids,
       ...(this.city?.navObstacles || []),
     ], this.layout.graph || null, this.layout.terrain ? { ...(this.layout.frame || {}), ground: (x, z) => groundHeight(this.layout.mounds || [], x, z) } : this.layout.frame || null);
+    // Chokepoints (gangways, the pier, elevated road ramps): the police
+    // take them a few at a time and spawn clear of them (chokepoints.js).
+    this.chokes = findChokepoints(this.layout, this.overpasses);
+    this.navigation.chokes = this.chokes;
+    // (Mini passages: the police cover the far mouth, police.js.)
+    this.navigation.passages = (this.layout.miniPassages || []).map((q) => (q.ends ? q : makePassage(q)));
     // Gold coins for this run (coins.js).
     resetCoins(this);
     resetRepairs(this);
@@ -442,8 +454,6 @@ export class Simulation {
     // (The DESTROYER, a heavy ram truck, ploughs through barricades and
     // shoves wrecks aside: destroyer.js.)
     if (body.isDestroyer && (b.kind === "barricade" || b.kind === "wreck")) return true;
-    // (A mini passage between two buildings: only the mini fits.)
-    if (b.kind === "minigap") return body === this.player && !!this.vehicle?.stats.slipsBarricade;
     if (b.kind !== "barricade" || body !== this.player) return false;
     const s = this.vehicle?.stats || {};
     if (s.climbs) {
@@ -870,6 +880,8 @@ export class Simulation {
       if (r.t >= 1) p.recover = null;
       return;
     }
+    // (A mini lined up with a narrow passage is eased onto its centre line.)
+    passageAssist(this, p, dt, car.radius || CONFIG.radius);
     const hitWall = this.move(p, dt, car.radius || CONFIG.radius);
     // Dirt ramps (jumps.js): up the slope, over the crest, through the air.
     updateJump(this, p, dt, car.mass || 1);
@@ -1178,6 +1190,9 @@ export class Simulation {
       updateCordon(this, dt);
     }
     p.cordonActive = !!this.cordon;
+    // Who is in each chokepoint and who is about to enter it (police.js
+    // gates the entries on it).
+    this.navigation.chokeState = this.chokes?.length ? chokeTraffic(this.chokes, this.police) : null;
     for (let i = 0; i < this.police.length; i++) {
       const c = this.police[i];
       if (c.state !== "active") {
