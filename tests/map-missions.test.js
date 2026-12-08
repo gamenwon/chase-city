@@ -26,8 +26,10 @@ const aim = (p, t) => {
 // (COIN RUSH: its own file, coinrush.test.js.)
 
 // V2.0 CARGO RUN: six packages round the port (one on the lighthouse
-// platform, five in the town), three for ship A and three for ship B, any
-// order, one at a time; a loaded package stays on the car until it is
+// platform, five in the town), each bound for ship A, ship B, lighthouse
+// A or (with a second lighthouse) lighthouse B - every one used, at most
+// three to a ship and two to a lighthouse, drawn per run; any order, one
+// at a time; a loaded package stays on the car until it is
 // unloaded (no drops); all six delivered opens the escape gate.
 const put = (s, x, z, y = 0) => Object.assign(s.player, { x, z, y, vx: 0, vz: 0, speed: 0, level: 0 });
 const quiet = (s) => {
@@ -59,10 +61,15 @@ test("CARGO RUN (port): six packages - one on the lighthouse platform, five at d
       const g = reachGrid(L, r);
       for (const q of pk) assert.ok(g.reaches(q.x, q.z, 0.5), `seed ${seed}: radius ${r} reaches ${q.place}`);
     }
-    // Three for each ship.
-    const ids = L.ships.map((sh) => sh.id);
-    assert.equal(pk.filter((q) => q.ship === ids[0]).length, 3);
-    assert.equal(pk.filter((q) => q.ship === ids[1]).length, 3);
+    // Every destination used (both ships, each lighthouse), none overused,
+    // and the platform's own package never for its own lighthouse.
+    const keys = Object.keys(s.cargo.zones);
+    assert.equal(keys.length, 2 + 1 + (L.piers?.length ? 1 : 0), `seed ${seed}: ${keys}`);
+    for (const k of keys) {
+      const n = pk.filter((q) => q.ship === k).length, d = s.cargo.dests[k];
+      assert.ok(n >= 1 && n <= (d.kind === "ship" ? 3 : 2), `seed ${seed}: ${n} for ${d.label}`);
+    }
+    assert.notEqual(onPlat[0].ship, "LA", `seed ${seed}: the lighthouse package goes elsewhere`);
     assert.equal(CARGO.time, 300);
   }
   assert.ok(kinds.size >= 6, `places used: ${[...kinds]}`);
@@ -80,7 +87,7 @@ test("CARGO RUN: pick up by contact, one at a time, any order; unloaded only in 
   assert.equal(s.cargo.carried.length, 1);
   assert.equal(pk[1].taken, false, "full: the second stays");
   const item = s.cargo.carried[0], other = Object.keys(Z).find((k) => k !== item.ship);
-  assert.equal(MISSIONS.cargoRun.guide(s).name, `${item.ship} 배 하역 구역`, "the arrow: its ship");
+  assert.equal(MISSIONS.cargoRun.guide(s).name, `DELIVER TO ${s.cargo.dests[item.ship].label}`, "the arrow: its destination");
   assert.equal(s.pickups.find((q) => q.drop && q.ship === item.ship).locked, false, "its zone shows");
   assert.equal(s.pickups.find((q) => q.drop && q.ship === other).locked, true);
   // The other ship's zone: not delivered.
@@ -110,7 +117,7 @@ test("CARGO RUN: pick up by contact, one at a time, any order; unloaded only in 
     assert.equal(q.state, "delivered");
   }
   assert.equal(s.cargo.delivered, 6);
-  assert.equal(s.pickups.filter((q) => q.delivered && !q.locked && !q.cargo).length, 6, "three crates stand on each ship");
+  assert.equal(s.pickups.filter((q) => q.delivered && !q.locked && !q.cargo).length, 6, "a crate stands in its zone for each package delivered");
   assert.equal(s.escape.phase, "open", "the gate opens");
   assert.equal(s.mission.status, "escape");
   assert.equal(s.result, null, "not done until out");

@@ -140,7 +140,7 @@ const aim = (p, t) => {
   return { left: d > 0.03, right: d < -0.03 };
 };
 for (const vehicle of ["starter", "super", "mini", "monster", "armored"]) {
-  test(`port upgrade: CARGO RUN driven in the ${vehicle}: packages picked up in the town and delivered on their own ships`, () => {
+  test(`port upgrade: CARGO RUN driven in the ${vehicle}: packages picked up in the town and delivered on their own ships or lighthouses`, () => {
     const s = make(2, vehicle);
     s.start();
     const quiet = () => {
@@ -176,8 +176,12 @@ for (const vehicle of ["starter", "super", "mini", "monster", "armored"]) {
       s.update(1 / 60, away ? {} : aim(p, t));
       if (c.delivered > before) {
         ships.add(carried.ship);
-        // (Delivered on the deck of its own ship.)
-        assert.ok((s.player.y || 0) > PORT.deckH - 1.5, `${vehicle}: delivered on deck`);
+        // (Delivered in its own place: up on its ship's deck, or round its
+        // lighthouse at ground level, inside that zone.)
+        const z = c.zones[carried.ship];
+        if (c.dests[carried.ship].kind === "ship") assert.ok((s.player.y || 0) > PORT.deckH - 1.5, `${vehicle}: delivered on deck`);
+        else assert.ok(Math.abs(s.player.y || 0) < 1, `${vehicle}: delivered at the lighthouse, on the ground`);
+        assert.ok(Math.hypot(z.x - s.player.x, z.z - s.player.z) < CARGO.dropRadius + 0.5, `${vehicle}: in its own zone`);
       }
     }
     assert.ok(s.cargo.delivered >= 2, `${vehicle}: delivered ${s.cargo.delivered}, carried ${s.cargo.carried.length}, at ${s.player.x.toFixed(0)},${s.player.z.toFixed(0)} y ${(s.player.y || 0).toFixed(1)}`);

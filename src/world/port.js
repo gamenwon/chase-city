@@ -34,6 +34,7 @@
 // new. Water: layout.water (rects); a car that ends up in it sinks and is
 // brought back (simulation.js), loose pieces and containers that fall in
 // sink (locations runtime).
+import { ACCESS, EXPLOSIVE, accessAreas, inAccess, lighthouseArea } from "./port-access.js";
 import { KIND, CITY_HALF, latticeBlocks, rasterFrame, mulberry32, randomSeed, rasterRoads, placeStreetProps, placeFlyers, kerbParking, MODULE, placeOverpasses, rampSolids, packZone, cutMiniPassages } from "./citygen.js";
 import { composition as drawComposition } from "./composition.js";
 import { playableProblems } from "./reach.js";
@@ -137,7 +138,7 @@ const PZ = 6; // (the platform's z shift from its first place)
 // (V2.0 expansion: the whole pier moved 40 m west with the quay's end.)
 const PX = -40;
 const PIER0 = Object.freeze({
-  x: -101 + PX, w: 9, z0: 52, z1: 66, // the pier strip
+  x: -101 + PX, w: ACCESS.pierW, z0: 52, z1: 66, // the pier strip
   // (Detail pass: the platform reaches east into a waterfront plaza with
   // a terrace of small shops, cafe tables and cargo.)
   plat: Object.freeze({ x0: -107 + PX, x1: -45 + PX, z0: 66, z1: 104 }), // the platform
@@ -172,7 +173,7 @@ function pierShape(R, xs) {
     // (Local frame: side +1; pierAt mirrors round the strip for -1.)
     const lx0 = x - back, lx1 = lx0 + W, lz = z0 + 6;
     return {
-      x, w: 9, z0: 52, z1: z0, side, back,
+      x, w: ACCESS.pierW, z0: 52, z1: z0, side, back,
       plat: { x0: lx0, x1: lx1, z0, z1 },
       loop: [[x, lz], [x + Lw, lz], [x + Lw, lz + Ld], [x, lz + Ld]],
       light: { x: x + Lw / 2, z: lz + Ld / 2 },
@@ -325,6 +326,31 @@ function portStructure(c, R) {
     hills: Math.max(1, Math.round(1 + c.hill * 5 + (R() - 0.5))),
     hScale: Math.round((0.85 + c.hill * 0.35) * 100) / 100,
   };
+}
+// Footprints (half extents) of the explosive breakables (hazards.js).
+const HZ_HALF = { magazine: [3.4, 1.5], powder: [3.05, 1.25], keg: [0.9, 0.9], drums: [0.9, 0.9], barrels: [1.7, 0.9], tank: [3.4, 1.5], hazmat: [3.05, 1.25], still: [1.1, 1.1], pump: [0.8, 1.7], cart: [1.2, 0.8] };
+function keepAccessClear(features, ships, piers) {
+  const areas = accessAreas(ships, piers);
+  const lh = piers.map((P) => lighthouseArea(P));
+  const inLh = (h) => lh.some((rs) => rs.some((r) => h.x > r.x0 && h.x < r.x1 && h.z > r.z0 && h.z < r.z1));
+  const kept = [], stats = { removed: 0, spaced: 0, overlap: 0 };
+  for (const f of features) {
+    if (!f.hazards?.length) continue;
+    const drop = new Set();
+    for (const h of f.hazards) {
+      if (!EXPLOSIVE.has(h.type)) continue;
+      const half = HZ_HALF[h.type] || [0.9, 0.9];
+      if (inAccess(areas, h, half)) (drop.add(h), stats.removed++);
+      else if (kept.some((k) => Math.hypot(k.x - h.x, k.z - h.z) < Math.max(half[0], half[1]) + 0.9)) (drop.add(h), stats.overlap++);
+      else if (inLh(h) && kept.some((k) => inLh(k) && Math.hypot(k.x - h.x, k.z - h.z) < ACCESS.lighthouseSpacing)) (drop.add(h), stats.spaced++);
+      else kept.push(h);
+    }
+    if (!drop.size) continue;
+    // (Their solids go with them.)
+    f.hazards = f.hazards.filter((h) => !drop.has(h)).map((h, i) => ({ ...h, id: i }));
+    f.solids = f.solids.filter((q) => !(q.kind === "hazard" && [...drop].some((h) => Math.abs(h.x - q.x) < 0.01 && Math.abs(h.z - q.z) < 0.01)));
+  }
+  return stats;
 }
 const pierOut = (pier) => ({ ...pier, map: undefined, shape: undefined, len: pier.shape.plat.z0 - PORT.quay, entrance: pier.shape.back });
 const lightOf = (pier, i) => ({ ...pier.light, idx: i, fall: { x: 0, z: pier.mz }, doorRy: Math.atan2(-(pier.loop[0][0] - pier.light.x), -(pier.loop[0][1] - pier.light.z)) });
@@ -799,6 +825,8 @@ function buildPortIn(seed, comp, plain = false, corr = "mid") {
   for (const pier of piers) {
     // (Laid out as at the south-west corner, mirrored to this run's.)
     const B = pier.shape, P = B.plat, hw = B.w / 2, wall0 = (x0, x1, z0, z1) => {
+      // (A strip flush with the platform's side leaves no wall there.)
+      if (x1 - x0 < 0.05 || z1 - z0 < 0.05) return;
       const along = x1 - x0 > z1 - z0, L = along ? x1 - x0 : z1 - z0;
       for (let a = 0; a < L - 0.1; a += 30) {
         const b = Math.min(L, a + 30);
@@ -898,7 +926,7 @@ function buildPortIn(seed, comp, plain = false, corr = "mid") {
     }
     const loop = pier.loop.map(([x, z]) => node(x, z));
     link(a, loop[0], pier.w, { pier: true });
-    for (let k = 0; k < 4; k++) link(loop[k], loop[(k + 1) % 4], 10, { pier: true, onDeck: true });
+    for (let k = 0; k < 4; k++) link(loop[k], loop[(k + 1) % 4], ACCESS.loopW, { pier: true, onDeck: true });
   }
   for (const e of exits) edges.push({ id: edges.length, kind: "exit", width: 11, pts: [{ ...e.anchor }, { x: e.anchor.x + e.dx * 18, z: e.anchor.z + e.dz * 18 }], a: null, b: null });
   // ---- street furniture, flyers, parked cars (as citygen), clear of the
@@ -1030,7 +1058,9 @@ function buildPortIn(seed, comp, plain = false, corr = "mid") {
     };
     const FLm = (kind, x, z, ry = 0, extra) => FL(kind, ...pier.map(x, z), mry(ry), extra);
     const clusterM = (x, z, ry, k) => cluster(...pier.map(x, z), mry(ry), k);
-    const S = pier.shape, P = S.plat, loopX1 = S.loop[1][0] + 5;
+    // (Everything placed clear of the loop road round the tower: 12 m
+    // wide, room to turn at its corners.)
+    const S = pier.shape, P = S.plat, loopX1 = S.loop[1][0] + ACCESS.loopW / 2 + 1;
     const sx0 = P.x1 - 0.6 - 7.2, sx1 = P.x1 - 0.6;
     // A terrace of small shops at the platform's far end (if the loop
     // leaves room for it).
@@ -1059,7 +1089,7 @@ function buildPortIn(seed, comp, plain = false, corr = "mid") {
     for (let x = P.x0 + 6; x <= P.x1 - 11; x += 4.5) clusterM(x, P.z1 - 1.6, 0, Math.round(x * 7) & 3 ? 0 : 1);
     // (A wide strip behind the loop, off the pier's own side: cargo along
     // its parapet, clear of the way in.)
-    if (S.back >= 11) for (let z = S.loop[0][1] + 3; z <= P.z1 - 5; z += 4.5) clusterM(P.x0 + 2.2, z, Math.PI / 2, Math.round(z * 5) & 3);
+    if (P.x0 + 2.2 + 2 < S.loop[0][0] - ACCESS.loopW / 2) for (let z = S.loop[0][1] + 3; z <= P.z1 - 5; z += 4.5) clusterM(P.x0 + 2.2, z, Math.PI / 2, Math.round(z * 5) & 3);
     // Explosive kegs round the tower's lawn and by the shops.
     const L0 = S.light, kegs = [[L0.x - 7, L0.z - 6], [L0.x + 7, L0.z - 6], [L0.x - 7, L0.z + 6], [L0.x + 7, L0.z + 6]];
     if (P.x1 - 9 > loopX1 + 1) kegs.push([P.x1 - 9, P.z1 - 6], [P.x1 - 9, P.z0 + 3]);
@@ -1107,6 +1137,12 @@ function buildPortIn(seed, comp, plain = false, corr = "mid") {
   // (The shipyards' timber cranes: the same breakable harbour crane.)
   const yardCranes = modCranes.map((c) => ({ kind: "harborCrane", shipyard: true, crane: { x: c.x, z: c.z, ry: 0, h: c.h, footU: c.footU, footV: c.footV }, block: { S: c.S }, items: [], flyers: [], vehicles: [], solids: [-1, 1].flatMap((su) => [-1, 1].map((sv) => ({ x: c.x + su * c.footU, z: c.z + sv * c.footV, w: 0.8, d: 0.8, kind: "craneFoot" }))) }));
   const features = [...specialFeatures, ...hs.features, ...deckFeatures, dress, pierHz, modFeature, modHz, wfHz, ...craneFeatures, ...yardCranes];
+  // Explosives off the ways every car must take (the gangways and their
+  // mouths, the deck loops, the lighthouse strips, mouths and loops) and
+  // the CARGO RUN delivery zones; round each lighthouse, none closer than
+  // 12 m to another. (Facility, deck and town placements all pass here,
+  // so overlapping placements from different passes are caught too.)
+  const accessStats = keepAccessClear(features, ships, piers);
   features.push({ kind: "street", items: [], vehicles: [], flyers, solids: [] });
   for (const f of features) obstacles.push(...f.solids);
   obstacles.push(...shipSolids, ...quaySolids, ...pierSolids);
@@ -1192,6 +1228,7 @@ function buildPortIn(seed, comp, plain = false, corr = "mid") {
     // (The door faces the way in: the loop's corner at the strip.)
     lighthouse: lightOf(pier, 0),
     lighthouses: piers.map(lightOf),
+    access: accessStats,
     dry: piers.flatMap((pier) => [{ x0: pier.x - pier.w / 2 - 0.6, x1: pier.x + pier.w / 2 + 0.6, z0: pier.mz > 0 ? QUAY - 1 : -(pier.shape.plat.z0 + 1), z1: pier.mz > 0 ? pier.shape.plat.z0 + 1 : -(QUAY - 1) }, { ...pier.plat }]),
     quays: [-QUAY, QUAY],
     quayCranes,

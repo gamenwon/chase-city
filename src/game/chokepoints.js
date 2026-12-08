@@ -36,7 +36,9 @@ export function findChokepoints(layout, overpasses = []) {
   // Narrow strips of dry ground out over the water (the lighthouse pier).
   for (const d of layout.dry || []) {
     const wx = d.x1 - d.x0, wz = d.z1 - d.z0;
-    if (Math.min(wx, wz) > 12) continue;
+    // (Up to 16 m across: the lighthouse strip is 12 m between its
+    // parapets since the access pass.)
+    if (Math.min(wx, wz) > 16) continue;
     const alongZ = wz >= wx;
     add("pier", (d.x0 + d.x1) / 2, (d.z0 + d.z1) / 2, alongZ ? 0 : 1, alongZ ? 1 : 0, (alongZ ? wz : wx) / 2, (alongZ ? wx : wz) / 2 - 0.6);
   }

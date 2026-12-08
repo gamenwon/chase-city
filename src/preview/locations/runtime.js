@@ -4,6 +4,7 @@
 // location objects and breaks them; each frame it animates what is
 // falling or burning. Everything broken stays broken until the run is
 // restarted (sim.runNumber changes). Settled pieces stop updating.
+import { policeLinked } from "../../game/attribution.js";
 import { disposeTree } from "../../render/dispose.js";
 import { groundHeight } from "../../game/jumps.js";
 import { inWater } from "../../game/water.js";
@@ -419,6 +420,14 @@ export class LocationsRuntime {
       // Every breakable and pushable piece (each test starts with a cheap
       // 6 m box reject, so far pieces cost almost nothing).
       this.touchItems(hit, radius, speed * env);
+      // A police car that is not part of the chase (attribution.js: far from
+      // the player, or not after the player) knocks small things about but
+      // sets off, wrecks and brings down nothing: no barrels on a far deck,
+      // no parked cars, no buildings going up on their own across the map.
+      if (car !== sim.player && car !== sim.target && !policeLinked(sim, car)) {
+        this.flyers.touch(sim, hit, radius, speed * env);
+        continue;
+      }
       this.vehicles.touch(sim, car, radius, car === sim.player);
       this.storefronts.touch(sim, hit, radius);
       this.big.touch(sim, car, radius, speed * env, car === sim.player);

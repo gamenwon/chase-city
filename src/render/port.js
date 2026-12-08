@@ -385,7 +385,11 @@ export class PortRenderer {
     const top = L[L.length - 1];
     for (let i = 10; i < top.length - 1; i++) {
       const [x0, y0, z0] = top[i], [x1, y1, z1] = top[i + 1];
-      if ((x0 - s.x) * dir < len - 0.5 && (x1 - s.x) * dir < len - 0.5) continue;
+      // (Only segments wholly round the bow: the outline's last point is
+      // back at midship, and the segment to it ran a 20 m forecastle wall
+      // along the quay side over the bow gangway's mouth - a wall with no
+      // collision, across the way on.)
+      if ((x0 - s.x) * dir < len - 0.5 || (x1 - s.x) * dir < len - 0.5) continue;
       const l = Math.hypot(x1 - x0, z1 - z0), g = new THREE.BoxGeometry(l + 0.1, 0.16, 0.22);
       g.rotateY(-Math.atan2(z1 - z0, x1 - x0));
       g.translate((x0 + x1) / 2, (y0 + y1) / 2 + 2.05, (z0 + z1) / 2);

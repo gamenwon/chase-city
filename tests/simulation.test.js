@@ -144,8 +144,10 @@ test("actual simulation contacts reduce durability, then explode after a second 
   s.police = pair(0);
   Object.assign(s.police[0], { vx: 9 });
   Object.assign(s.police[1], { vx: -3 });
-  s.player.x = 50;
-  s.player.z = 50;
+  // (The player 28 m off: two pursuers crashing into each other in the
+  // chase - attribution.js "pursuit" - may destroy each other.)
+  s.player.x = 20;
+  s.player.z = 20;
   tick(s, 1 / 60);
   assert.ok(s.police.every((c) => c.health > 0 && c.health < 100));
   Object.assign(s.police[0], { x: 0, z: 0, vx: 20, vz: 0, pairCooldown: 0 });
@@ -153,6 +155,21 @@ test("actual simulation contacts reduce durability, then explode after a second 
   tick(s, 1 / 60);
   assert.ok(s.police.every((c) => c.state === "wreck"));
   assert.equal(s.events.length, 2);
+});
+test("the same strong pair crash far from the chase batters both cars but blows neither up (unrelated)", () => {
+  const s = create();
+  s.police = pair(0);
+  s.player.x = 200;
+  s.player.z = 200;
+  Object.assign(s.police[0], { x: 0, z: 0, vx: 9 });
+  Object.assign(s.police[1], { x: 2, z: 0, vx: -3 });
+  tick(s, 1 / 60);
+  Object.assign(s.police[0], { x: 0, z: 0, vx: 20, vz: 0, pairCooldown: 0 });
+  Object.assign(s.police[1], { x: 2, z: 0, vx: -20, vz: 0, pairCooldown: 0 });
+  tick(s, 1 / 60);
+  assert.ok(s.police.every((c) => c.state === "active" && c.health > 0 && c.health < 100));
+  assert.equal(s.events.filter((e) => e.type === "explosion").length, 0);
+  assert.ok(s.stats.unlinkedSpared >= 1);
 });
 test("blast impulses and weakened neighbors produce bounded chain reactions (V2.5 shared blast)", () => {
   const s = create();

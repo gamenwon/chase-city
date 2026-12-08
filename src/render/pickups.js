@@ -67,13 +67,14 @@ export class PickupRenderer {
       // big ring and light, no parcel; a delivered crate sits still.)
       g.position.set(item.x, item.y || 0, item.z);
       const u = g.userData;
-      const tint = item.tint ?? (item.ship ? (item.ship === sim.cargo?.shipIds?.[1] ? 0x4f9be8 : 0xf08a3c) : null);
+      const dest = item.ship ? sim.cargo?.dests?.[item.ship] : null;
+      const tint = item.tint ?? dest?.color ?? (item.ship ? (item.ship === sim.cargo?.shipIds?.[1] ? 0x4f9be8 : 0xf08a3c) : null);
       u.parcel.material = tint == null ? this.boxMat : this.tinted(tint).box;
       u.ring.material = tint == null || !item.drop ? this.ringMat : this.tinted(tint).ring;
       // (CARGO RUN, environment pass: a package is a shipping crate in its
       // ship's colour with the ship's letter on every side and a letter
       // badge floating over it - nothing like the town's own crates.)
-      const letter = item.cargo || item.delivered ? (item.ship === sim.cargo?.shipIds?.[1] ? "B" : "A") : null;
+      const letter = item.cargo || item.delivered ? dest?.letter ?? (item.ship === sim.cargo?.shipIds?.[1] ? "B" : "A") : null;
       if (u.crate && u.crateKey !== `${letter}|${tint}`) {
         g.remove(u.crate, u.badge);
         u.crate = u.badge = null;

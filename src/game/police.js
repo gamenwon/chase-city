@@ -65,7 +65,7 @@ function spreadOverChokes(c, route, goal, navigation, avoids, elapsed) {
   }
   return route;
 }
-// No headway for 2.5 s while chasing (not waiting at a chokepoint, not
+// No headway for 2.5 s (1.5 s on a deck or platform) while chasing (not waiting at a chokepoint, not
 // holding a cordon or a roadblock, not right at the player): reverse for a
 // second, then plan again with the spot penalised for a while.
 function unstick(c, player, dt, navigation, elapsed) {
@@ -92,7 +92,9 @@ function unstick(c, player, dt, navigation, elapsed) {
     c.progressAnchor = { x: c.x, z: c.z, at: elapsed };
     return false;
   }
-  if (elapsed - a.at < 2.5) return false;
+  // (On a ship's deck or a lighthouse platform - tight, with one or two
+  // ways off - a car backs out sooner: a jam there grows fast.)
+  if (elapsed - a.at < (navigation.noSpawn?.(c) ? 1.5 : 2.5)) return false;
   const stats = chokeStats(navigation);
   stats.unsticks++;
   stats.stuckSeconds += elapsed - a.at;

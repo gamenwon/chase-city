@@ -12,7 +12,10 @@
 // from either side), soft side edges. The hill road's hills are smooth.
 // maxClimb: the steepest rise a car drives up (height per metre moved);
 // steeper (a hill street's side, its retaining wall) stops it like a wall.
-export const JUMP = Object.freeze({ gravity: 21, maxVy: 8.5, side: 1.4, land: 0.05, maxClimb: 1.0, climbStep: 0.12, climb: 0.36 });
+// sideWall: a hill street's side band is a wall (too steep to drive up from
+// beside it) only on a hill at least this high; an ordinary low hill is
+// driven onto from an alley, car park or plaza beside it like a kerb ramp.
+export const JUMP = Object.freeze({ gravity: 21, maxVy: 8.5, side: 1.4, land: 0.05, maxClimb: 1.0, climbStep: 0.12, climb: 0.36, sideWall: 2.4 });
 
 // (DESERT MINE: the whole ground as one height map, 1 m cells, bilinear.)
 export function fieldHeight(m, x, z) {
@@ -51,11 +54,12 @@ export function mountHeight(m, x, z) {
   return b <= m.w ? along : along * (1 - (b - m.w) / JUMP.side);
 }
 // On the steep side band of the highest mound there (past its top width).
+// Returns that mound, or null.
 function onSide(mounds, x, z) {
   const m = moundAt(mounds, x, z);
-  if (!m) return false;
+  if (!m) return null;
   const dx = x - m.x, dz = z - m.z;
-  return Math.abs(-dx * m.uz + dz * m.ux) > m.w;
+  return Math.abs(-dx * m.uz + dz * m.ux) > m.w ? m : null;
 }
 // The mound under a point (the highest), for its take-off speed.
 // (DESERT MINE: `over` mounds (roads, junctions, steep ramps) are the
@@ -146,7 +150,19 @@ export function updateJump(sim, body, dt, mass = 1) {
     // along the street over the hill is far gentler. (A car put down on
     // the street's surface itself, by a recovery, just settles on it.)
     const rise = h - y0, moved = Math.hypot(body.vx || 0, body.vz || 0) * dt;
-    if (rise > JUMP.climbStep && rise > JUMP.maxClimb * Math.max(moved, 0.05) && !body.recover && onSide(mounds, body.x, body.z)) {
+    // Which hill street's own surface the car is on (or last was, while it
+    // is still on that street's side band). A car that slid or was knocked
+    // off the street's edge onto the side band drives back up onto the
+    // street: the band is only a wall to cars coming at it from beside.
+    // (Without this, a car that drifted off the edge on a tall hill was
+    // bounced back by an invisible wall every step, trapped beside the
+    // kerb.)
+    const top = h > 0 ? moundAt(mounds, body.x, body.z) : null;
+    const side = top && Math.abs(-(body.x - top.x) * top.uz + (body.z - top.z) * top.ux) > top.w ? top : null;
+    const wall = side && (!side.hill || side.h >= JUMP.sideWall);
+    if (!top) body.hillStreet = null;
+    else if (!side) body.hillStreet = top;
+    if (rise > JUMP.climbStep && wall && side !== body.hillStreet && rise > JUMP.maxClimb * Math.max(moved, 0.05) && !body.recover) {
       body.x -= (body.vx || 0) * dt;
       body.z -= (body.vz || 0) * dt;
       body.vx = -(body.vx || 0) * 0.25;

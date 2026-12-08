@@ -16,6 +16,7 @@ import { PORT } from "../world/port.js";
 import { surfaceOf } from "./wrecks.js";
 import { groundHeight } from "./jumps.js";
 import { crossedExit } from "./escape.js";
+import { shipZone, lighthouseZone } from "../world/port-access.js";
 
 export const CARGO = Object.freeze({
   count: 6,
@@ -106,12 +107,43 @@ export function cargoSpots(L, rng = Math.random) {
   return out.slice(0, CARGO.count);
 }
 
-// A ship's unloading zone: on its deck, on the lane nearer the quay,
-// between its gangways.
-function zoneOf(ship) {
-  const [g0, g1] = [...ship.gangways].sort((a, b) => a - b);
-  const sd = ship.side || Math.sign(ship.z) || 1;
-  return { x: (g0 + g1) / 2, z: ship.z - sd * 7, y: ship.deckH, sd };
+// The destinations: ship A, ship B, lighthouse A and (where the harbour
+// has a second one) lighthouse B; each a colour, a letter and a zone.
+export const DESTS = Object.freeze({
+  ship: [{ letter: "A", color: 0xf08a3c }, { letter: "B", color: 0x4f9be8 }],
+  lighthouse: [{ letter: "LA", color: 0xd65db1 }, { letter: "LB", color: 0xe8c440 }],
+  cap: { ship: 3, lighthouse: 2 }, // packages to one place at most (never all six)
+});
+export function cargoDests(L) {
+  const out = [];
+  (L.ships || []).slice(0, 2).forEach((s, i) => out.push({ key: s.id, kind: "ship", label: `SHIP ${"AB"[i]}`, ...DESTS.ship[i], zone: shipZone(s) }));
+  [L.pier, ...(L.piers || [])].filter(Boolean).slice(0, 2).forEach((P, i) => out.push({ key: DESTS.lighthouse[i].letter, kind: "lighthouse", label: `LIGHTHOUSE ${"AB"[i]}`, ...DESTS.lighthouse[i], zone: lighthouseZone(P), pier: i }));
+  return out;
+}
+// Which package goes where (rng: the run's dice). Every destination gets
+// at least one; the rest at random, at most DESTS.cap to one place; the
+// package waiting on a lighthouse's platform never goes to that lighthouse.
+export function planDeliveries(spots, dests, rng = Math.random) {
+  const n = spots.length, count = Object.fromEntries(dests.map((d) => [d.key, 0]));
+  const plan = [];
+  for (const d of dests.slice(0, n)) plan.push(d.key), count[d.key]++;
+  while (plan.length < n) {
+    const open = dests.filter((d) => count[d.key] < DESTS.cap[d.kind]);
+    const d = open[Math.floor(rng() * open.length)];
+    plan.push(d.key), count[d.key]++;
+  }
+  for (let i = plan.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [plan[i], plan[j]] = [plan[j], plan[i]];
+  }
+  // (A platform's own package: swapped with one bound elsewhere.)
+  const home = (s) => (s.kind === "lighthouse" ? dests.find((d) => d.kind === "lighthouse" && d.pier === (s.pier ?? 0))?.key : null);
+  spots.forEach((s, i) => {
+    if (plan[i] !== home(s)) return;
+    const j = plan.findIndex((k, q) => q !== i && k !== home(s) && plan[i] !== home(spots[q]));
+    if (j >= 0) [plan[i], plan[j]] = [plan[j], plan[i]];
+  });
+  return plan;
 }
 
 export function setupCargo(sim) {
@@ -121,27 +153,28 @@ export function setupCargo(sim) {
     sim.cargo = { carried: [], delivered: 0, zones: {}, seen: 0, seenImpact: 0, drops: 0, relocations: 0 };
     return;
   }
-  const spots = cargoSpots(L, sim.random || Math.random);
-  // Three for each ship, mixed by the run's dice.
-  const ids = ships.slice(0, 2).map((s) => s.id);
-  const plan = [ids[0], ids[0], ids[0], ids[1], ids[1], ids[1]];
-  for (let i = plan.length - 1; i > 0; i--) {
-    const j = Math.floor((sim.random || Math.random)() * (i + 1));
-    [plan[i], plan[j]] = [plan[j], plan[i]];
-  }
+  const rng = sim.random || Math.random;
+  const spots = cargoSpots(L, rng);
+  const list = cargoDests(L), dests = Object.fromEntries(list.map((d) => [d.key, d]));
+  const plan = planDeliveries(spots, list, rng);
   spots.forEach((s, i) => {
-    const ship = plan[i];
-    sim.pickups.push({ id: sim.pickups.length, x: s.x, z: s.z, y: 0, level: 0, taken: false, cargo: true, ship, place: s.kind, tint: TINT[ship === ids[0] ? "A" : "B"], state: "waiting", home: { x: s.x, z: s.z, y: 0, level: 0 }, name: `화물 → ${ship} 배` });
+    const d = dests[plan[i]];
+    sim.pickups.push({ id: sim.pickups.length, x: s.x, z: s.z, y: 0, level: 0, taken: false, cargo: true, ship: d.key, dest: d.kind, place: s.kind, tint: d.color, state: "waiting", home: { x: s.x, z: s.z, y: 0, level: 0 }, name: `CARGO → ${d.label}` });
   });
   const zones = {};
-  for (const ship of ships.slice(0, 2)) {
-    const z = zoneOf(ship);
-    zones[ship.id] = z;
-    sim.pickups.push({ id: sim.pickups.length, x: z.x, z: z.z, y: z.y, taken: false, drop: true, locked: true, ship: ship.id, name: `${ship.id} 배 하역 구역` });
-    for (let k = 0; k < CARGO.perShip; k++) sim.pickups.push({ id: sim.pickups.length, x: z.x - 2.5 + k * 2.5, z: z.z + z.sd * 3.4, y: z.y, taken: false, delivered: true, locked: true, ship: ship.id });
+  for (const d of list) {
+    const z = { ...d.zone, label: d.label };
+    zones[d.key] = z;
+    sim.pickups.push({ id: sim.pickups.length, x: z.x, z: z.z, y: z.y, taken: false, drop: true, locked: true, ship: d.key, dest: d.kind, name: `${d.label} 하역 구역` });
+    // (A crate stands in the zone for each package delivered there.)
+    const k0 = plan.filter((k) => k === d.key).length;
+    for (let k = 0; k < k0; k++) sim.pickups.push({ id: sim.pickups.length, x: z.x - 2.5 * (k0 - 1) / 2 + k * 2.5, z: z.z + z.sd * (d.kind === "ship" ? 3.4 : 2.2), y: z.y, taken: false, delivered: true, locked: true, ship: d.key, dest: d.kind });
   }
-  sim.cargo = { carried: [], delivered: 0, zones, shipIds: ids, seen: sim.eventId || 0, seenImpact: sim.impactId || 0, drops: 0, relocations: 0, lastCheck: 0, log: [] };
+  const ids = ships.slice(0, 2).map((s) => s.id);
+  sim.cargo = { carried: [], delivered: 0, zones, dests, plan, shipIds: ids, seen: sim.eventId || 0, seenImpact: sim.impactId || 0, drops: 0, relocations: 0, lastCheck: 0, log: [] };
 }
+
+const labelOf = (sim, key) => sim.cargo?.dests?.[key]?.label ?? `SHIP ${key}`;
 
 // A free spot on the same surface as `at` (a deck, a street): not in the
 // water, not inside anything solid, at most 0.5 m off its height.
@@ -189,7 +222,7 @@ export function updateCargo(sim) {
         item.takenAt = sim.elapsed;
         c.carried.push(item);
         c.log.push({ t: sim.elapsed, type: "pickup", id: item.id, ship: item.ship });
-        note(sim, `화물 적재 · ${item.ship} 배 하역 구역으로!`);
+        note(sim, `화물 적재 · DELIVER TO ${labelOf(sim, item.ship)}`);
         sim.events.push({ id: ++sim.eventId, type: "pickup", x: item.x, z: item.z, time: sim.elapsed });
         break;
       }
@@ -205,7 +238,7 @@ export function updateCargo(sim) {
       const slot = sim.pickups.find((q) => q.delivered && q.locked && q.ship === item.ship);
       if (slot) slot.locked = false;
       c.delivered++;
-      c.log.push({ t: sim.elapsed, type: "deliver", ship: item.ship });
+      c.log.push({ t: sim.elapsed, type: "deliver", ship: item.ship, dest: item.dest });
       note(sim, `하역 완료 · ${c.delivered}/${CARGO.count}`);
       sim.events.push({ id: ++sim.eventId, type: "pickup", x: z.x, z: z.z, time: sim.elapsed, drop: true });
     }
@@ -255,7 +288,7 @@ export function cargoGuide(sim) {
   const item = c.carried[0];
   if (item) {
     const z = c.zones[item.ship];
-    return { x: z.x, z: z.z, name: `${item.ship} 배 하역 구역`, only: true, color: item.tint };
+    return { x: z.x, z: z.z, y: z.y, name: `DELIVER TO ${labelOf(sim, item.ship)}`, only: true, color: item.tint };
   }
   return null; // (the nearest package: the arrow picks it)
 }
@@ -265,6 +298,6 @@ export function cargoNote(sim) {
   const c = sim.cargo;
   if (!c) return null;
   if (c.delivered >= CARGO.count) return "탈출 게이트로!";
-  if (c.carried.length) return `${c.carried[0].ship} 배로 운송 중`;
+  if (c.carried.length) return `DELIVER TO ${labelOf(sim, c.carried[0].ship)}`;
   return "화물을 주우세요";
 }

@@ -29,7 +29,8 @@ export function badgeTexture(text, color, ring = "#ffffff") {
   g.arc(64, 64, 49, 0, Math.PI * 2);
   g.fillStyle = "#" + color.toString(16).padStart(6, "0");
   g.fill();
-  g.font = '900 78px "Arial Black", Impact, sans-serif';
+  // (Two letters - LA, LB: a lighthouse - in a smaller face.)
+  g.font = `900 ${String(text).length > 1 ? 52 : 78}px "Arial Black", Impact, sans-serif`;
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.lineWidth = 8;
@@ -118,11 +119,12 @@ export class CargoFx {
     this.confGeo = new THREE.BoxGeometry(0.3, 0.06, 0.18);
     this.stats = { bursts: 0, carriedShown: 0 };
   }
+  // (A destination: a ship or a lighthouse - cargo.js dests.)
   letterOf(sim, ship) {
-    return ship === sim.cargo?.shipIds?.[1] ? "B" : "A";
+    return sim.cargo?.dests?.[ship]?.letter ?? (ship === sim.cargo?.shipIds?.[1] ? "B" : "A");
   }
   colorOf(sim, ship) {
-    return ship === sim.cargo?.shipIds?.[1] ? 0x4f9be8 : 0xf08a3c;
+    return sim.cargo?.dests?.[ship]?.color ?? (ship === sim.cargo?.shipIds?.[1] ? 0x4f9be8 : 0xf08a3c);
   }
   // The ships' flags and deck frames, once per run.
   build(sim) {
@@ -149,14 +151,14 @@ export class CargoFx {
       const W = 13, D = 8;
       for (const [w, d, x, zz] of [[W, 0.5, 0, -D / 2], [W, 0.5, 0, D / 2], [0.5, D, -W / 2, 0], [0.5, D, W / 2, 0]]) {
         const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, d), frameMat);
-        bar.position.set(x, 0.12, zz + z.sd * 1.5);
+        bar.position.set(x, 0.12, zz + (z.frameShift ?? 0));
         g.add(bar);
       }
       // Chevrons pointing in, at both ends of the frame.
       for (const s of [-1, 1]) {
         const ch = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.6, 3), frameMat);
         ch.rotation.set(Math.PI / 2, 0, (s * Math.PI) / 2);
-        ch.position.set(s * (W / 2 + 1.5), 0.2, z.sd * 1.5);
+        ch.position.set(s * (W / 2 + 1.5), 0.2, z.frameShift ?? 0);
         ch.scale.set(1, 1, 0.15);
         g.add(ch);
       }

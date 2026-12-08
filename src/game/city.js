@@ -7,6 +7,7 @@ import { overpassHeight } from "../world/citygen.js";
 import { overpassLocal, overpassGapAt } from "./overpass.js";
 import { resolveBuilding } from "../world/layout.js";
 import { blastHeight } from "./wrecks.js";
+import { crashAttribution } from "./attribution.js";
 
 // V1.9 city life: destructible street props, pedestrians and civilian
 // traffic. Everything here is lightweight arcade physics (circles, simple
@@ -1259,7 +1260,7 @@ function blowCar(sim, city, t) {
   t.blowAt = null;
   t.burnedAt = sim.elapsed;
   city.stats.carFires = (city.stats.carFires || 0) + 1;
-  sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "traffic", x: t.x, z: t.z, ...blastHeight(sim, t), angle: t.angle, time: sim.elapsed, delay: 0, chainDepth: 1, playerX: sim.player.x, playerZ: sim.player.z });
+  sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "traffic", attr: t.attr || "chain", x: t.x, z: t.z, ...blastHeight(sim, t), angle: t.angle, time: sim.elapsed, delay: 0, chainDepth: 1, playerX: sim.player.x, playerZ: sim.player.z });
   if (sim.events.length > 64) sim.events.shift();
   sim.stats.explosions = (sim.stats.explosions || 0) + 1;
   // It hops and turns a little on its own blast.
@@ -1296,10 +1297,19 @@ function hurryBlow(sim, t) {
   const soon = sim.elapsed + CAR_FIRE.nudge[0] + rnd(sim) * (CAR_FIRE.nudge[1] - CAR_FIRE.nudge[0]);
   t.blowAt = Math.min(t.blowAt ?? Infinity, soon);
 }
-function damageTraffic(sim, city, t, closing, byPlayer = false) {
+// link: the crash's attribution (attribution.js). An unrelated crash (null:
+// traffic bumping traffic, or a police car that is not in the chase, far
+// from the player) dents the car but never wrecks, burns or blows it up.
+function damageTraffic(sim, city, t, closing, byPlayer = false, link = byPlayer ? "player" : "chain") {
   t.hitAt = sim.elapsed;
   if (t.state === "wreck") {
-    if (closing > 7) hurryBlow(sim, t);
+    if (closing > 7 && link) hurryBlow(sim, t);
+    return;
+  }
+  if (!link) {
+    const floor = Math.min(t.health, 60);
+    t.health = Math.max(floor, t.health - closing * 4.5);
+    city.stats.unlinkedSpared = (city.stats.unlinkedSpared || 0) + 1;
     return;
   }
   t.health -= closing * 4.5;
@@ -1309,6 +1319,7 @@ function damageTraffic(sim, city, t, closing, byPlayer = false) {
     t.state = "wreck";
     t.speed = 0;
     t.fireSince ??= sim.elapsed;
+    t.attr = link;
     // Critical: a hard crash, or one in a few, goes up a few seconds later.
     // The harder the crash, the likelier (never certain): about one in
     // four at a light wreck, one in two at full speed.
@@ -1324,6 +1335,7 @@ function damageTraffic(sim, city, t, closing, byPlayer = false) {
       z: t.z,
       strength: closing,
       byPlayer,
+      attr: link,
     });
   }
 }
@@ -1435,7 +1447,7 @@ function updateTraffic(sim, city, dt) {
       );
       if (closing > 3) {
         city.stats.trafficCollisions++;
-        damageTraffic(sim, city, t, closing);
+        damageTraffic(sim, city, t, closing, false, crashAttribution(sim, t.x, t.z, c, t));
         // Police take a knock but civilian traffic never wrecks them.
         if (closing > 8) c.health = Math.max(1, c.health - closing * 0.8);
         event(city, sim, {
@@ -1465,8 +1477,9 @@ function updateTraffic(sim, city, dt) {
         const shoved = [a, b].some(
           (c) => sim.elapsed - (c.playerHitAt ?? -Infinity) < 2,
         );
-        damageTraffic(sim, city, a, closing, shoved);
-        damageTraffic(sim, city, b, closing, shoved);
+        const link = shoved ? "player" : crashAttribution(sim, (a.x + b.x) / 2, (a.z + b.z) / 2, a, b);
+        damageTraffic(sim, city, a, closing, shoved, link);
+        damageTraffic(sim, city, b, closing, shoved, link);
       }
     }
   // Keep traffic out of buildings.

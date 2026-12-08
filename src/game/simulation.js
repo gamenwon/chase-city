@@ -36,6 +36,7 @@ import { createOverpasses, pillarSolids, constrainLevels, hitPillar, updateOverp
 import { createBuildingCells, cellSolids, hitWall } from "./buildings.js";
 import { updateRoadblock } from "./roadblock.js";
 import { updateCordon, cordonSealed } from "./cordon.js";
+import { gatePoliceDeath, attributionTag } from "./attribution.js";
 import { createCity, updateCity, cityBudget, standingPostsNear, PROPS } from "./city.js";
 import {
   makePolice,
@@ -221,6 +222,14 @@ export class Simulation {
     // take them a few at a time and spawn clear of them (chokepoints.js).
     this.chokes = findChokepoints(this.layout, this.overpasses);
     this.navigation.chokes = this.chokes;
+    // (PORT: no reinforcement spawns up on a ship's deck or on a
+    // lighthouse's platform - the ways there are the narrow ones.)
+    {
+      const decks = (this.layout.ships || []).map((q) => ({ x0: q.xW ?? q.x - q.len, x1: q.xE ?? q.x + q.len, z0: q.zMin ?? q.z - q.beam, z1: q.zMax ?? q.z + q.beam }));
+      const plats = [this.layout.pier, ...(this.layout.piers || [])].filter(Boolean).map((P) => ({ x0: P.plat.x0 - 4, x1: P.plat.x1 + 4, z0: P.plat.z0 - 4, z1: P.plat.z1 + 4 }));
+      const areas = [...decks, ...plats];
+      this.navigation.noSpawn = areas.length ? (n) => areas.some((r) => n.x > r.x0 && n.x < r.x1 && n.z > r.z0 && n.z < r.z1) : null;
+    }
     // (Mini passages: the police cover the far mouth, police.js.)
     this.navigation.passages = (this.layout.miniPassages || []).map((q) => (q.ends ? q : makePassage(q)));
     // Gold coins for this run (coins.js).
@@ -625,6 +634,7 @@ export class Simulation {
       id: ++this.eventId,
       type: "explosion",
       cause: c.lastDamageCause || "unknown",
+      attr: attributionTag(this, c),
       mode: c.mode || "pursuit",
       crashSpeed,
       x: c.x,
@@ -1329,7 +1339,7 @@ export class Simulation {
         }
       }
     for (const c of this.police)
-      if (c.state === "active" && c.health <= 0) this.explodePolice(c);
+      if (c.state === "active" && c.health <= 0 && gatePoliceDeath(this, c)) this.explodePolice(c);
     this.resolvePlayerPolice();
     // TARGET HUNT: the fleeing car drives, and the player can ram it.
     if (this.target) {
@@ -1382,7 +1392,7 @@ export class Simulation {
     // ended up this step (props/traffic can still nudge them).
     if (this.city) updateCity(this, dt);
     for (const c of this.police)
-      if (c.state === "active" && c.health <= 0) this.explodePolice(c);
+      if (c.state === "active" && c.health <= 0 && gatePoliceDeath(this, c)) this.explodePolice(c);
     // Anything that ended up in the water (PORT CITY; water.js).
     updateWater(this);
     // Explosions damage, shove and set off what is around them (blast.js).

@@ -13,6 +13,7 @@ import { generateCity } from "../src/world/citygen.js";
 import { createLayout } from "../src/world/layout.js";
 import { breakPillar, overpassGapAt, pillarSolids } from "../src/game/overpass.js";
 import { generatePort, PIER, PORT } from "../src/world/port.js";
+import { ACCESS } from "../src/world/port-access.js";
 import { BuildingCellsRenderer } from "../src/render/cells.js";
 import { createBuildingCells } from "../src/game/buildings.js";
 import { Cranes } from "../src/preview/locations/cranes.js";
@@ -114,7 +115,12 @@ test("harbour kit and dressing: barrels, crates, wooden railings, a capstan; mar
   assert.equal(L.buildings.filter((b) => b.pier).length, 3, "three waterfront shops");
   const onPlat = fl.filter((f) => f.x > P.x0 && f.x < P.x1 && f.z > P.z0 && f.z < P.z1);
   assert.ok(onPlat.length >= 30, `${onPlat.length} props on the lighthouse platform`);
-  assert.ok(L.features.find((f) => f.deck === "P").hazards.length >= 5, "explosive kegs on the platform");
+  // (Explosive kegs still on the platform, but spread out: since the CARGO
+  // RUN refinement no two within ACCESS.lighthouseSpacing of each other and
+  // none on the strip, the loop or a delivery zone - port-access.js.)
+  const kegs = L.features.find((f) => f.deck === "P").hazards;
+  assert.ok(kegs.length >= 2, `${kegs.length} explosive kegs on the platform`);
+  for (const a of kegs) for (const b of kegs) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= ACCESS.lighthouseSpacing, "platform kegs spread out");
   // (V2.0 expansion: the pier and its platform moved out 40 m with the
   // wider mainland, x -50 -> -90 on the south-west corner.)
   assert.equal(inWater(L, (P.x0 + P.x1) / 2, (P.z0 + P.z1) / 2), false, "the platform is dry ground");

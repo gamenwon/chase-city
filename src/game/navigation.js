@@ -447,6 +447,9 @@ export class RoadNavigation {
         // (Never on a chokepoint - a gangway, the pier, a ramp - or at
         // its mouths: a car arriving there would jam it.)
         !(this.chokes || []).some((k) => nearChoke(k, n)) &&
+        // (Nor up on a ship's deck or round a lighthouse's loop: the ways
+        // there are the narrow ones; a car arrives by them, one at a time.)
+        !this.noSpawn?.(n) &&
         d >= 45 &&
         d <= 115 &&
         forward <= -12 &&
