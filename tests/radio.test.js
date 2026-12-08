@@ -175,7 +175,10 @@ test("a real COIN RUSH run: the start call, then the police calls from what happ
   s.start();
   const d = new RadioDirector();
   const said = [];
-  for (let i = 0; i < 60 * 20 && !s.result; i++) {
+  // (One call at a time, the higher priorities first: with police cars
+  // going up early in the run, the pursuit call waits its turn. Up to 40 s,
+  // until it has been said.)
+  for (let i = 0; i < 60 * 40 && !s.result && !said.includes("pursuit"); i++) {
     s.update(1 / 60, { left: false, right: false });
     const id = d.update(s);
     if (id) said.push(id);

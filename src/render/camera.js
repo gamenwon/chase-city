@@ -33,7 +33,7 @@ export class ChaseCamera {
   // (NDC): 0 when it already does.
   safeShift(player, b, out) {
     out.set(0, 0, 0);
-    const cam = this.camera, y = (player.y || 0) + 1;
+    const cam = this.camera, y = (player.y || 0) + (player.climbY || 0) + 1;
     const c = this.ndc.set(player.x, y, player.z).project(cam);
     // (Behind the view or past its depth: bring it back to the middle.)
     const lost = !(c.z <= 1 && c.z >= -1);
@@ -86,7 +86,7 @@ export class ChaseCamera {
   }
   // Where the car is on screen (NDC -1..1, and CSS px when known).
   playerScreen(player) {
-    const c = this.ndc.set(player.x, (player.y || 0) + 1, player.z).project(this.camera);
+    const c = this.ndc.set(player.x, (player.y || 0) + (player.climbY || 0) + 1, player.z).project(this.camera);
     const px = this.safe?.px;
     return { x: c.x, y: c.y, ...(px ? { px: ((c.x + 1) / 2) * px.width, py: ((1 - c.y) / 2) * px.height } : {}) };
   }
@@ -176,7 +176,7 @@ export class ChaseCamera {
   update(player, dt) {
     // (V2.1: rises with the car on an overpass.)
     this.follow.lerp(
-      this.point.set(player.x, player.y || 0, player.z),
+      this.point.set(player.x, (player.y || 0) + (player.climbY || 0), player.z),
       1 - Math.exp(-dt * 5),
     );
     if (!this.mobile) {

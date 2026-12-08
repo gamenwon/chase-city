@@ -26,7 +26,7 @@
 // the player does not reset it by itself: only an actual way out does.
 import { wreckOnLevel } from "./wrecks.js";
 import { CONFIG } from "./config.js";
-import { bump, PROPS } from "./city.js";
+import { bump, PROPS, playerBreakAt } from "./city.js";
 
 export const PIN = Object.freeze({
   STILL_SECONDS: 2, // no real movement for this long...
@@ -99,7 +99,7 @@ export function createPin() {
 // (lamps, trees, park trees; trash cans and signs give way and are left
 // out). Posts are circles of the prop's real radius and break at the
 // prop's real break speed, as in the game (city.js hitProps): a lamp hit
-// at 9 m/s falls, a park tree never does.
+// nudged falls (city.js playerBreakAt), a park tree only to a hard hit.
 // `noWrecks`: the police wrecks are left out too (the "without the police"
 // question). Built once per probe phase.
 const POST_KINDS = new Set(["lamp", "tree", "bigTree"]);
@@ -115,7 +115,7 @@ function probeWorld(sim, { noWrecks = false } = {}) {
         Math.abs(q.x - p.x) < 16 &&
         Math.abs(q.z - p.z) < 16,
     )
-    .map((q) => ({ x: q.x, z: q.z, r: PROPS[q.kind].r, breakAt: q.breakAt ?? PROPS[q.kind].breakAt }));
+    .map((q) => ({ x: q.x, z: q.z, r: PROPS[q.kind].r, breakAt: playerBreakAt(q, sim.vehicle?.stats.env), loss: PROPS[q.kind].loss ?? 0.25 }));
   // (Without the police: their wrecks and their barricades go too.)
   w.solids = noWrecks ? sim.solids.filter((b) => b.kind !== "wreck" && b.kind !== "barricade") : sim.solids;
   // Civilian cars near the player (parked, stopped, wrecked): the car can
@@ -128,7 +128,7 @@ function probeWorld(sim, { noWrecks = false } = {}) {
 }
 // A standing post stops the car like city.js does: pushed out of the
 // circle, the speed into it taken away; hit hard enough, it falls (and is
-// gone for the rest of that run) and the car loses a quarter of its speed.
+// gone for the rest of that run) and the car loses part of the speed into it.
 function hitPosts(t, posts) {
   const p = t.player;
   for (const q of posts) {
@@ -143,9 +143,10 @@ function hitPosts(t, posts) {
       push = CONFIG.radius + q.r - d + 0.001;
     if (impact >= q.breakAt) {
       q.down = true;
-      p.vx *= 0.75;
-      p.vz *= 0.75;
-      p.speed = (p.speed ?? 0) * 0.75;
+      const cut = impact * (q.loss ?? 0.25);
+      p.vx -= nx * cut;
+      p.vz -= nz * cut;
+      p.speed = Math.max(0, (p.speed ?? 0) - cut);
       continue;
     }
     p.x -= nx * push;

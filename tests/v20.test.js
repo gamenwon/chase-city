@@ -178,7 +178,9 @@ test("destruction record from the real game: knock over a trash can and a tree",
   const tree = hit("tree", 20);
   assert.equal(can.state === "down" || can.state === "tumble", true);
   assert.equal(s.tally.counts.trash >= 1, true);
-  assert.equal(s.tally.counts.tree, 1);
+  // (V2.0 vehicle pass: the car keeps going after the first tree and may
+  // take the next one on the pavement down too.)
+  assert.ok(s.tally.counts.tree >= 1);
   // Matches the city's own counts (nothing counted twice or missed).
   assert.equal(s.tally.counts.trash, s.city.stats.trashKnocked);
   assert.equal(s.tally.counts.tree, s.city.stats.treesDown);
@@ -387,7 +389,7 @@ test("continue on timeout adds 20 seconds; success can never be continued", () =
   assert.equal(w.revive(), false);
 });
 
-test("fix: a tree falling onto a car does not lock the car inside its obstacle", () => {
+test("fix: a tree falling onto a car does not lock the car inside anything", () => {
   const s = new Simulation(layout, {
     city: true,
     mission: "parcels",
@@ -418,13 +420,13 @@ test("fix: a tree falling onto a car does not lock the car inside its obstacle",
     s.update(1 / 60);
   }
   assert.equal(prop.state, "down");
-  assert.ok(prop.solidPending, "obstacle waits while the car is on the trunk");
+  // (V2.0 vehicle pass: a felled street tree is debris to drive over, never
+  // an obstacle box - not under the car, nor once it has driven off.)
   assert.equal(s.solids.some((b) => b.propId === prop.id), false);
-  // The car drives off; then the trunk becomes an obstacle.
   Object.assign(s.player, { x: tip.x + side * 0, z: tip.z - side * 8, vx: 0, vz: 0, speed: 0 });
   s.previousPlayer = { x: s.player.x, z: s.player.z };
   s.update(1 / 60);
   s.update(1 / 60);
-  assert.equal(prop.solidPending, null);
-  assert.ok(s.solids.some((b) => b.propId === prop.id));
+  assert.equal(s.solids.some((b) => b.propId === prop.id), false);
+  assert.equal(s.city.solids.length, 0);
 });

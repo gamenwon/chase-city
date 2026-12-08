@@ -1,3 +1,4 @@
+import { canClimbCar } from "./climb.js";
 import { hurt, hurtImpact } from "./durability.js";
 import { awardCoins } from "./coins.js";
 import { CONFIG, clamp } from "./config.js";
@@ -21,19 +22,33 @@ const PARK_LANE = 4.75; // parked cars, against the kerb
 
 // How each prop reacts, by size: radius, the impact speed that breaks it,
 // and whether it blocks a car below that speed.
+// V2.0 vehicle pass, for the player's car only (police and traffic keep
+// breakAt): `give` is the closing speed (m/s) at which street furniture
+// gives way to it - a nudge knocks a sign, a lamp or a street tree over, so
+// a car is never held on the pavement by one (no `give`: a park tree still
+// needs breakAt, a large tree that blocks on purpose). `loss` is the share
+// of the speed INTO the prop the car loses knocking it over (a glancing
+// knock costs almost nothing; heavy cars lose less, vehicles.js propRetain).
 export const PROPS = {
-  trash: { r: 0.45, breakAt: 2.5, solid: false },
-  sign: { r: 0.25, breakAt: 6, solid: true },
-  lamp: { r: 0.3, breakAt: 9, solid: true },
-  tree: { r: 0.4, breakAt: 11, solid: true },
+  trash: { r: 0.45, breakAt: 2.5, solid: false, give: 1, loss: 0.03 },
+  sign: { r: 0.25, breakAt: 6, solid: true, give: 2, loss: 0.08 },
+  lamp: { r: 0.3, breakAt: 9, solid: true, give: 3, loss: 0.15 },
+  tree: { r: 0.4, breakAt: 11, solid: true, give: 3.5, loss: 0.2 },
   // (Big trees come down too, to a harder hit than a small one.)
-  bigTree: { r: 0.75, breakAt: 13, solid: true },
+  bigTree: { r: 0.75, breakAt: 13, solid: true, loss: 0.4 },
   // Fire hydrant: knocked loose by any real hit (it never stops the car);
   // a water jet then shoots up from the broken pipe until restart.
-  hydrant: { r: 0.3, breakAt: 4, solid: false },
+  hydrant: { r: 0.3, breakAt: 4, solid: false, give: 2, loss: 0.1 },
   // (DESERT MINE: a saguaro; any real hit knocks it over.)
-  cactus: { r: 0.4, breakAt: 6, solid: true },
+  cactus: { r: 0.4, breakAt: 6, solid: true, give: 2, loss: 0.1 },
 };
+// The closing speed at which a prop gives way to the player's car (`env`:
+// the car's destruction power, vehicles.js).
+export function playerBreakAt(prop, env = 1) {
+  const spec = PROPS[prop.kind];
+  const at = (prop.breakAt ?? spec.breakAt) / (env || 1);
+  return spec.give != null ? Math.min(at, spec.give) : at;
+}
 
 // Per-device budget. Phones (the main platform) get fewer actors; the frame
 // rate governor in main.js can lower `level` further at run time.
@@ -263,17 +278,8 @@ function nearbyProps(city, x, z, reach = 4) {
   return out;
 }
 
-// A fallen tree lies along its fall direction: snapped to the nearest axis
-// so it is an ordinary box obstacle for the physics and the police routes.
-function fallenTreeSolid(prop) {
-  const along =
-    Math.abs(Math.sin(prop.fallDir)) > Math.abs(Math.cos(prop.fallDir));
-  const cx = prop.x + Math.sin(prop.fallDir) * 2.2,
-    cz = prop.z + Math.cos(prop.fallDir) * 2.2;
-  return along
-    ? { x: cx, z: cz, w: 4.4, d: 0.9, kind: "fallen-tree", propId: prop.id }
-    : { x: cx, z: cz, w: 0.9, d: 4.4, kind: "fallen-tree", propId: prop.id };
-}
+// (A felled street tree lies where it fell as debris to drive over, like
+// every other broken prop: it leaves no wall behind - V2.0 vehicle pass.)
 
 function breakProp(sim, city, prop, car, impact) {
   const speed = Math.hypot(car.vx, car.vz) || 1;
@@ -401,8 +407,8 @@ export function blastCity(sim, city, x, z, R, s) {
   return wrecked;
 }
 
-// Standing props that stop a car (big trees, and posts below their break
-// speed): the player's movement treats them like walls when it looks for a
+// Standing posts and trees (a slide off a wall picks a way clear of them,
+// even those that would give way): the player's movement treats them like walls when it looks for a
 // way to slide off (simulation.js drivePlayer).
 export function standingPostsNear(city, x, z, reach = 4) {
   return nearbyProps(city, x, z, reach).filter(
@@ -446,21 +452,28 @@ export function hitProps(sim, city, car, radius, isPlayer, ram = 1) {
       sim.elapsed - car.propContact.at > 0.35;
     car.propContact = { id: prop.id, at: sim.elapsed };
     city.stats.propHits++;
-    if (impact >= (prop.breakAt ?? spec.breakAt) * ram) {
+    const breakAt = isPlayer ? playerBreakAt(prop, 1 / ram) : (prop.breakAt ?? spec.breakAt) * ram;
+    if (impact >= breakAt) {
       breakProp(sim, city, prop, car, impact);
-      // Knocking it over costs some speed: more for heavier props.
-      const keep =
-        prop.kind === "trash" ? 0.96 : prop.kind === "sign" ? 0.9 : prop.kind === "bigTree" ? 0.6 : 0.75;
       // Uprooting a big tree is still a hard knock (less than not moving it).
       if (prop.kind === "bigTree" && fresh) {
         if (isPlayer) hurtImpact(sim, "wall", impact, `tree:${prop.id}`);
         else car.health = Math.max(0, car.health - impact * 0.6);
       }
-      // Heavy machines lose much less (vehicles.js propRetain).
-      const k = isPlayer ? keep + (1 - keep) * (sim.vehicle?.stats.propRetain || 0) : keep;
-      car.vx *= k;
-      car.vz *= k;
-      if (isPlayer) car.speed = (car.speed ?? 0) * k;
+      if (isPlayer) {
+        // Knocking it over costs part of the speed into it (more for
+        // heavier props; heavy machines lose less, vehicles.js propRetain):
+        // the car keeps its line and most of its momentum.
+        const cut = impact * spec.loss * (1 - (sim.vehicle?.stats.propRetain || 0));
+        car.vx -= nx * cut;
+        car.vz -= nz * cut;
+        car.speed = Math.max(0, (car.speed ?? 0) - cut);
+      } else {
+        const keep =
+          prop.kind === "trash" ? 0.96 : prop.kind === "sign" ? 0.9 : prop.kind === "bigTree" ? 0.6 : 0.75;
+        car.vx *= keep;
+        car.vz *= keep;
+      }
       if (impact > 6)
         sim.cameraKick = Math.max(
           sim.cameraKick || 0,
@@ -502,36 +515,8 @@ export function hitProps(sim, city, car, radius, isPlayer, ram = 1) {
   }
 }
 
-// V2.0 fix: a tree that comes down on top of a car must not become a wall
-// around it (the car was locked inside the new obstacle for good). Its
-// obstacle waits until no car overlaps the trunk.
-function carsOverlap(sim, city, b) {
-  const hit = (c, r) =>
-    Math.abs(c.x - b.x) < b.w / 2 + r && Math.abs(c.z - b.z) < b.d / 2 + r;
-  return (
-    hit(sim.player, CONFIG.radius) ||
-    sim.police.some((c) => c.state === "active" && hit(c, CONFIG.policeRadius)) ||
-    city.traffic.some((c) => hit(c, 0.95))
-  );
-}
-function addTreeSolid(city, prop, solid) {
-  city.solids.push(solid);
-  prop.solidId = city.solids.length - 1;
-  prop.solidRef = solid; // (CLEAR takes this box away again)
-  prop.solidPending = null;
-}
-
 function updateProps(sim, city, dt) {
-  let solidsChanged = false;
   for (const prop of city.moving) {
-    if (prop.solidPending) {
-      if (!carsOverlap(sim, city, prop.solidPending)) {
-        addTreeSolid(city, prop, prop.solidPending);
-        solidsChanged = true;
-        city.moving.delete(prop);
-      }
-      continue;
-    }
     if (
       prop.state !== "falling" &&
       prop.state !== "tumble" &&
@@ -552,14 +537,6 @@ function updateProps(sim, city, dt) {
       prop.dirty = true;
       if (prop.fall >= 1) {
         prop.state = "down";
-        if (prop.kind === "tree") {
-          const solid = fallenTreeSolid(prop);
-          if (carsOverlap(sim, city, solid)) prop.solidPending = solid;
-          else {
-            addTreeSolid(city, prop, solid);
-            solidsChanged = true;
-          }
-        }
         event(city, sim, {
           type: "prop",
           action: "land",
@@ -602,7 +579,6 @@ function updateProps(sim, city, dt) {
         }
     }
   }
-  if (solidsChanged) sim.refreshNavigation();
 }
 
 // ----------------------------------------------------------- pedestrians --
@@ -1407,7 +1383,9 @@ function updateTraffic(sim, city, dt) {
     // The player's car is heavier the sturdier it is (a heavy car shoves
     // a civilian car further and loses less itself).
     const pm = 1.3 * (sim.vehicle?.stats.mass || 1);
-    let closing = lvl(p) === lvl(t) ? bump(p, CONFIG.radius, pm, t, 1.1, m) : 0;
+    // (Monster truck: a wrecked car is driven up over, not shoved - it
+    // stays where it lies; climb.js.)
+    let closing = lvl(p) === lvl(t) && !canClimbCar(sim, p, t) ? bump(p, CONFIG.radius, pm, t, 1.1, m) : 0;
     const vs = sim.vehicle?.stats || {};
     // Monster truck: a civilian car hit at speed is climbed over and
     // flipped (the truck barely slows).

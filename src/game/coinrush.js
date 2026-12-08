@@ -11,7 +11,7 @@ export const RUSH = Object.freeze({
   need: 10,
   timeLimit: 180,
   // The vans' top speed (all three alike): below every player car's
-  // (22.5-29.5 m/s), so a rear-end ram can reach a valid hit (5 m/s
+  // (22.5-32.5 m/s), so a rear-end ram can reach a valid hit (5 m/s
   // closing) in any of them.
   cruise: 16,
   // After each coin it lets go: a burst to 1.25x (20 m/s), still below the

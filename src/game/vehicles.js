@@ -31,6 +31,8 @@ import { CONFIG } from "./config.js";
 //   knockResist   how little a police car's hit moves it (0..1)
 //   breakBlocks   can shove a braced roadblock / cordon car a little
 //   climbs        drives up and over smaller cars (monster truck)
+//   climbsWrecks  rolls up over wrecks and low rubble in the road (climb.js;
+//                 wheelRadius, clearance: how high; wheelBase, track: pose)
 //   radius        collision circle (m); visuals may stick out further
 //   coinRadius    automatic coin pickup distance (m)
 //   roll          body roll in turns (visual), bounce: suspension (visual)
@@ -48,6 +50,11 @@ const TUNE = Object.freeze({
   mass: [0, 0.8, 1.0, 1.35, 1.8, 2.5],
   power: [0, 0.6, 0.9, 1.4, 2.0, 2.7],
 });
+// SPEED (super) tuning, V2.0 vehicle pass: from TUNE.speed[5] = 29.5 and
+// TUNE.accel[5] = 3.4.
+export const SPEED_TUNING = Object.freeze({ top: 1.1, accel: 1.1 });
+const SPEED_TOP = +(TUNE.speed[5] * SPEED_TUNING.top).toFixed(2);
+const SPEED_ACCEL = +(TUNE.accel[5] * SPEED_TUNING.accel).toFixed(2);
 function build(id, name, description, r, extra = {}) {
   const mass = TUNE.mass[r.mass];
   const stats = {
@@ -64,6 +71,7 @@ function build(id, name, description, r, extra = {}) {
     knockResist: Math.min(0.9, Math.max(0, (mass - 0.8) * 0.45)),
     breakBlocks: mass >= 2.4,
     climbs: false,
+    climbsWrecks: false,
     radius: CONFIG.radius,
     coinRadius: 2.6,
     roll: 0.045,
@@ -129,7 +137,16 @@ export const VEHICLES = Object.freeze({
   super: build("super", "슈퍼카", "최고 속도와 가속. 추격과 탈출에 강하고, 큰 충돌에서는 속도를 많이 잃는다.", { speed: 5, accel: 5, steer: 4, mass: 1, destroy: 2 , durability: 2}, {
     maxHp: 100,
     resist: { wall: 1.1 },
-    stats: { grip: 12, retain: 0, roll: 0.02, engine: { pitch: 1.25, gain: 1.1 } },
+    // V2.0 vehicle pass: +10 % top speed (29.5 -> 32.45 m/s) and +10 %
+    // acceleration (3.4 -> 3.74) over its rating-5 base. Measured in 40
+    // pursuits a map (scratch harness): the police stay ~15 % further back
+    // and are on its bumper ~20 % less of the time; it is still arrested as
+    // often when a road is blocked (its weakness: no climbing, no shoving,
+    // retain 0, wall damage x1.1). +15 % (33.9) was tried: no better in the
+    // pursuits, and its wider turning circle (speed / turn rate) ran it
+    // into the harbour's tight corners (the lighthouse pier loop failed on
+    // 3 of 10 seeds). Police speeds unchanged.
+    stats: { topSpeed: SPEED_TOP, accel: SPEED_ACCEL, grip: 12, retain: 0, roll: 0.02, engine: { pitch: 1.25, gain: 1.1 } },
   }),
   // Reserved (not playable now): the off-road map, where its advantage is
   // the terrain (unpaved roads, rough ground, shortcuts), not durability.
@@ -144,7 +161,9 @@ export const VEHICLES = Object.freeze({
     // (climbs: over small cars, barricades, and off the elevated road.)
     // (DESERT MINE: big tyres up the steep rocky ramps, no slowing on loose
     // rock and sand.)
-    stats: { climbs: true, climb: 0.85, offroad: true, impact: 3.2, env: 2.2, grip: 8, propRetain: 0.75, roll: 0.07, bounce: 0.12, turnRate: 1.3, engine: { pitch: 0.6, gain: 1.4 } },
+    // (climbsWrecks: up over wrecks and low rubble lying in the road, as
+    // high as its 0.9 m wheels and 0.88 m frame clearance take: climb.js.)
+    stats: { climbs: true, climbsWrecks: true, wheelRadius: 0.9, clearance: 0.88, wheelBase: 2.2, track: 2.6, climb: 0.85, offroad: true, impact: 3.2, env: 2.2, grip: 8, propRetain: 0.75, roll: 0.07, bounce: 0.12, turnRate: 1.3, engine: { pitch: 0.6, gain: 1.4 } },
   }),
   // Reserved: outside the roster until its environmental-destruction role
   // is evaluated.
@@ -267,7 +286,7 @@ export function vehicleSpecs(vehicle, lineup = PLAYER_LINEUP) {
   if (mine.steer >= Math.max(...all.map((a) => a.steer))) traits.push("가장 작은 회전 반경");
   if ((s.grip || 10) >= Math.max(...lineup.map((id) => getVehicle(id).stats.grip || 10))) traits.push("최고 접지력");
   if (s.slipsBarricade) traits.push("바리케이드 틈 · 미니 골목 통과");
-  if (s.climbs) traits.push("작은 차 · 바리케이드 타고 넘기");
+  if (s.climbs) traits.push(s.climbsWrecks ? "작은 차 · 바리케이드 · 잔해 타고 넘기" : "작은 차 · 바리케이드 타고 넘기");
   if (s.breakBlocks) traits.push("장애물 부수며 돌파");
   if ((s.knockResist || 0) >= 0.85) traits.push("충돌해도 거의 밀리지 않음");
   if ((s.retain || 0) >= 0.6) traits.push("충돌 후 속도 유지");

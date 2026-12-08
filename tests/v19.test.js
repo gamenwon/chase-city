@@ -6,6 +6,7 @@ import { makePolice } from "../src/game/police.js";
 import { CONFIG } from "../src/game/config.js";
 import {
   PROPS,
+  hitProps,
   BUDGETS,
   cityBudget,
   addPedestrian,
@@ -95,29 +96,54 @@ test("a trash can is knocked flying even at low speed, spills rubbish and stays 
   assert.deepEqual(s.city.litter.slice(0, 7), spilled);
 });
 
-test("reaction depends on impact speed and size: light props go at a touch, posts and trees need a hard hit, big trees never", () => {
+test("reaction depends on impact speed and size: the player's car knocks street furniture aside at a nudge; traffic needs a hard hit; big trees need a hard hit from anyone", () => {
   const at = (kind, speed) => {
     const s = citySim();
     const prop = driveInto(s, kind, speed);
     run(s, 0.25);
     return { s, prop };
   };
-  // 7 m/s: bin and sign go down, lamp and street tree only shake.
-  assert.notEqual(at("trash", 7).prop.state, "stand");
-  assert.notEqual(at("sign", 7).prop.state, "stand");
-  const lamp = at("lamp", 7);
-  assert.equal(lamp.prop.state, "stand");
-  assert.ok(lamp.prop.wobble > 0);
-  assert.equal(at("tree", 7).prop.state, "stand");
-  // A hard hit brings the lamp and the tree down.
-  assert.equal(at("lamp", 14).prop.state, "falling");
-  assert.equal(at("tree", 16).prop.state, "falling");
-  // A post the car cannot break stops it like a wall: no speed left
-  // through it (the car may then slide off sideways, as at a wall).
-  const lp = lamp.s.player, lq = lamp.prop;
+  // V2.0 vehicle pass: 7 m/s, the player's car takes bin, sign, lamp and
+  // street tree down (a pavement post never holds it).
+  for (const kind of ["trash", "sign", "lamp", "tree"]) assert.notEqual(at(kind, 7).prop.state, "stand", kind);
+  // ...and keeps most of its speed through them.
+  // (Speed the moment it goes over, before the car reaches the facade
+  // behind the pavement.)
+  {
+    const s = citySim();
+    const prop = driveInto(s, "lamp", 14);
+    for (let i = 0; i < 30 && prop.state === "stand"; i++) s.update(1 / 60, {});
+    assert.equal(prop.state, "falling");
+    assert.ok(Math.hypot(s.player.vx, s.player.vz) > 10, `${Math.hypot(s.player.vx, s.player.vz).toFixed(1)} m/s`);
+  }
+  // A civilian car still needs the hard hit (breakAt): 7 m/s only shakes a
+  // lamp or a street tree, 14 / 16 m/s fells them.
+  const civ = (kind, speed) => {
+    const s = citySim();
+    const prop = s.city.props.find((p) => p.kind === kind && p.state === "stand");
+    const car = { x: prop.x, z: prop.z + 1.3 + PROPS[kind].r - 0.05, vx: 0, vz: -speed, health: 100 };
+    hitProps(s, s.city, car, 1.3, false);
+    return { prop, car };
+  };
+  const c7 = civ("lamp", 7);
+  assert.equal(c7.prop.state, "stand");
+  assert.ok(c7.prop.wobble > 0);
+  assert.ok(c7.car.vz > -7, "stopped by it, like a post");
+  assert.equal(civ("tree", 7).prop.state, "stand");
+  assert.equal(civ("lamp", 14).prop.state, "falling");
+  assert.equal(civ("tree", 16).prop.state, "falling");
+  // A park tree the player's car cannot break stops it like a wall: no
+  // speed left through it (the car may then slide off sideways).
+  const bs = citySim();
+  const lq = bs.city.props.find((p) => p.kind === "bigTree");
+  Object.assign(bs.player, { x: lq.x, z: lq.z - (CONFIG.radius + PROPS.bigTree.r + 0.25), angle: Math.PI, vx: 0, vz: 6, speed: 6 });
+  bs.previousPlayer = { x: bs.player.x, z: bs.player.z };
+  run(bs, 0.25);
+  assert.equal(lq.state, "stand");
+  const lp = bs.player;
   const tx = lq.x - lp.x, tz = lq.z - lp.z, td = Math.hypot(tx, tz);
   assert.ok((lp.vx * tx + lp.vz * tz) / td < 1);
-  assert.ok(td > CONFIG.radius + PROPS.lamp.r - 0.05);
+  assert.ok(td > CONFIG.radius + PROPS.bigTree.r - 0.05);
 });
 
 test("a big tree comes down to a hard hit (and damages the car that hits it); a soft one leaves it standing", () => {
@@ -135,31 +161,33 @@ test("a big tree comes down to a hard hit (and damages the car that hits it); a 
   assert.equal(trees[1].state, "stand", "a soft hit does not");
 });
 
-test("a felled tree stays on the road as an obstacle the police route around", () => {
+test("a felled street tree lies where it fell for good, as debris to drive over: no wall left behind", () => {
   const s = citySim();
   const prop = driveInto(s, "tree", 18);
   run(s, 1.5);
   assert.equal(prop.state, "down");
-  assert.ok(s.city.solids.length >= 1);
-  const log = s.city.solids[0];
-  assert.equal(log.propId, prop.id);
-  assert.equal(log.kind, "fallen-tree");
-  assert.ok(s.solids.includes(log), "it is a physical obstacle");
-  // Navigation knows it: a straight line through the log is not clear.
-  const across = { x: log.x - (log.w / 2 + 2), z: log.z },
-    beyond = { x: log.x + (log.w / 2 + 2), z: log.z };
-  const along = { x: log.x, z: log.z - (log.d / 2 + 2) },
-    past = { x: log.x, z: log.z + (log.d / 2 + 2) };
-  const blocked =
-    !s.navigation.clear(across, beyond, 0.5) ||
-    !s.navigation.clear(along, past, 0.5);
-  assert.ok(blocked);
-  // Still there 30 s later.
+  // (V2.0 vehicle pass: no obstacle box, for the physics or the routes.)
+  assert.equal(s.city.solids.length, 0);
+  assert.ok(!s.solids.some((b) => b.propId === prop.id || b.kind === "fallen-tree"));
+  // Driven along the pavement over the whole trunk, stump to top: the car
+  // goes over it at speed.
+  const dx = Math.sin(prop.fallDir), dz = Math.cos(prop.fallDir), a = Math.atan2(-dx, -dz);
+  Object.assign(s.player, { x: prop.x - dx * 4, z: prop.z - dz * 4, angle: a, speed: 14, vx: dx * 14, vz: dz * 14, postEscape: null, wallStuck: null });
+  s.previousPlayer = { x: s.player.x, z: s.player.z };
+  const before = { x: s.player.x, z: s.player.z };
+  let minV = Infinity;
+  for (let i = 0; i < 40; i++) {
+    s.update(1 / 60, {});
+    minV = Math.min(minV, Math.hypot(s.player.vx, s.player.vz));
+  }
+  assert.ok((s.player.x - before.x) * dx + (s.player.z - before.z) * dz > 9, "drove on over it");
+  assert.ok(minV > 10, `kept its speed (${minV.toFixed(1)})`);
+  // Still lying there 30 s later.
+  const rest = { x: prop.x, z: prop.z, dir: prop.fallDir };
   Object.assign(s.player, { x: 0, z: 8 });
   run(s, 30);
-  assert.equal(s.city.solids[0], log);
-  assert.ok(s.solids.includes(log));
   assert.equal(prop.state, "down");
+  assert.deepEqual({ x: prop.x, z: prop.z, dir: prop.fallDir }, rest);
 });
 
 test("pedestrians each react at their own speed, get out of the way sideways and are never run over", () => {
@@ -389,12 +417,15 @@ test("a tree knocked toward a building falls along the sidewalk instead, in plai
   const prop = driveInto(s, "tree", 18);
   run(s, 1.5);
   assert.equal(prop.state, "down");
-  const log = s.city.solids[0];
-  for (const b of s.layout.buildings)
-    assert.ok(
-      Math.abs(log.x - b.x) > b.w / 2 || Math.abs(log.z - b.z) > b.d / 2,
-      "the fallen tree is not inside a building",
-    );
+  // (The trunk's middle and its top, along the way it fell.)
+  for (const k of [2.2, 3.5]) {
+    const at = { x: prop.x + Math.sin(prop.fallDir) * k, z: prop.z + Math.cos(prop.fallDir) * k };
+    for (const b of s.layout.buildings)
+      assert.ok(
+        Math.abs(at.x - b.x) > b.w / 2 || Math.abs(at.z - b.z) > b.d / 2,
+        "the fallen tree is not inside a building",
+      );
+  }
 });
 
 test("a wrecked civilian car stays where it was wrecked, even after the player leaves and comes back", () => {

@@ -12,6 +12,7 @@ import { addWreck, updateWrecks, wreckOnLevel, blastHeight } from "./wrecks.js";
 import { spawnView, inspectSpawn } from "./spawning.js";
 import { chooseExit, constrainToWorld } from "./escape.js";
 import { updateBarricades, MINI_GAP } from "./barricades.js";
+import { canClimb, updateClimb } from "./climb.js";
 import { gapFillers } from "../world/layout.js";
 import { clearSegment } from "./navigation.js";
 import { createMission, updateMission, getMission } from "./missions.js";
@@ -243,6 +244,13 @@ export class Simulation {
       steering: 0,
       slip: 0,
       wallContacts: 0,
+      // (Monster truck over a wreck, climb.js: declared here so the
+      // per-frame writes stay in place.)
+      climbY: 0,
+      climbPitch: 0,
+      climbRoll: 0,
+      climbing: false,
+      climbBase: 0,
     };
     this.health = 100;
     resetDurability(this);
@@ -404,7 +412,7 @@ export class Simulation {
         for (let pass = 0; pass < 4; pass++) {
           let contact = false;
           for (const w of this.wrecks)
-            if (w.solid && w.level === 1 && wreckOnLevel(w, body) && Math.abs(w.x - body.x) < radius + 4 && Math.abs(w.z - body.z) < radius + 4 && resolveBuilding(body, w, radius)) {
+            if (w.solid && w.level === 1 && wreckOnLevel(w, body) && !canClimb(this, body, w) && Math.abs(w.x - body.x) < radius + 4 && Math.abs(w.z - body.z) < radius + 4 && resolveBuilding(body, w, radius)) {
               if (body === this.player) (this.pushedWrecks ||= new Set()).add(w);
               contact = deckHit = true;
               body.lastObstacleKind = "wreck";
@@ -454,6 +462,9 @@ export class Simulation {
     // (The DESTROYER, a heavy ram truck, ploughs through barricades and
     // shoves wrecks aside: destroyer.js.)
     if (body.isDestroyer && (b.kind === "barricade" || b.kind === "wreck")) return true;
+    // (The monster truck rolls up over a wreck or low rubble on its own
+    // driving surface: climb.js. It stays solid for everything else.)
+    if ((b.kind === "wreck" || b.kind === "rubble") && canClimb(this, body, b)) return true;
     if (b.kind !== "barricade" || body !== this.player) return false;
     const s = this.vehicle?.stats || {};
     if (s.climbs) {
@@ -712,11 +723,13 @@ export class Simulation {
     if (!this.city || !c || this.elapsed - c.at > 0.15) return null;
     if (Math.hypot(p.vx, p.vz) > 3) return null; // stopped by it first
     const fx = -Math.sin(p.angle), fz = -Math.cos(p.angle);
+    // (The car's own size: a mini is touching a post nearer than a van.)
+    const R = this.vehicle?.stats.radius || CONFIG.radius;
     // Any standing post touching the nose (a lamp beside a tree can be the
     // last thing touched while the tree is what blocks the way).
     for (const q of standingPostsNear(this.city, p.x, p.z, 3)) {
       const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
-      if (d > CONFIG.radius + PROPS[q.kind].r + 0.6 || d < 1e-6) continue;
+      if (d > R + PROPS[q.kind].r + 0.6 || d < 1e-6) continue;
       if ((dx * fx + dz * fz) / d < 0.3) continue; // not in front
       return { prop: q, side: Math.sign(dx * -fz + dz * fx) || 1 };
     }
@@ -725,12 +738,16 @@ export class Simulation {
   // Headings (of those given) the player car could drive 4 m along from
   // here without hitting a building, wall, standing post or police car.
   clearHeadings(p, directions, reach = 8) {
-    const slideSolids = this.nearSolids(p.x, p.z, reach * 0.5 + CONFIG.radius);
-    const posts = this.city ? standingPostsNear(this.city, p.x, p.z, reach * 0.5 + CONFIG.radius) : [];
+    // (Probed at the car's own size: a mini pressed on a park tree finds
+    // the way along it that a bigger car would not fit, instead of turning
+    // right round.)
+    const R = this.vehicle?.stats.radius || CONFIG.radius;
+    const slideSolids = this.nearSolids(p.x, p.z, reach * 0.5 + R);
+    const posts = this.city ? standingPostsNear(this.city, p.x, p.z, reach * 0.5 + R) : [];
     // Police cars in the way block a slide too (one braced in a
     // roadblock does not give way).
     const cops = this.police.filter(
-      (c) => c.state === "active" && Math.hypot(c.x - p.x, c.z - p.z) < reach * 0.5 + CONFIG.radius + CONFIG.policeRadius,
+      (c) => c.state === "active" && Math.hypot(c.x - p.x, c.z - p.z) < reach * 0.5 + R + CONFIG.policeRadius,
     );
     return directions.filter((a) => {
       for (let step = 1; step <= reach; step++) {
@@ -741,17 +758,17 @@ export class Simulation {
         if (
           !this.navigation.allowed(pose) ||
           slideSolids.some((b) =>
-            resolveBuilding({ ...pose }, b, CONFIG.radius - 0.01),
+            resolveBuilding({ ...pose }, b, R - 0.01),
           ) ||
           posts.some(
             (q) =>
               Math.hypot(q.x - pose.x, q.z - pose.z) <
-              CONFIG.radius + PROPS[q.kind].r - 0.01,
+              R + PROPS[q.kind].r - 0.01,
           ) ||
           cops.some(
             (c) =>
               Math.hypot(c.x - pose.x, c.z - pose.z) <
-              CONFIG.radius + CONFIG.policeRadius - 0.3,
+              R + CONFIG.policeRadius - 0.3,
           )
         )
           return false;
@@ -885,6 +902,8 @@ export class Simulation {
     const hitWall = this.move(p, dt, car.radius || CONFIG.radius);
     // Dirt ramps (jumps.js): up the slope, over the crest, through the air.
     updateJump(this, p, dt, car.mass || 1);
+    // (Monster truck: up over a wreck in the road and down again.)
+    updateClimb(this, p, dt);
     roughGround(this, p, dt);
     // (A slope too steep for this car (DESERT MINE's rocky ramps, a hill
     // street's side) counts as a wall for getting unstuck.)
