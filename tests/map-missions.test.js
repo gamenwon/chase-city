@@ -27,8 +27,8 @@ const aim = (p, t) => {
 
 // V2.0 CARGO RUN: six packages round the port (one on the lighthouse
 // platform, five in the town), three for ship A and three for ship B, any
-// order, one at a time; hard crashes drop the package; all six delivered
-// opens the escape gate.
+// order, one at a time; a loaded package stays on the car until it is
+// unloaded (no drops); all six delivered opens the escape gate.
 const put = (s, x, z, y = 0) => Object.assign(s.player, { x, z, y, vx: 0, vz: 0, speed: 0, level: 0 });
 const quiet = (s) => {
   s.police = [];
@@ -68,7 +68,7 @@ test("CARGO RUN (port): six packages - one on the lighthouse platform, five at d
   assert.ok(kinds.size >= 6, `places used: ${[...kinds]}`);
 });
 
-test("CARGO RUN: pick up by contact, one at a time, any order; unloaded only in its own ship's zone; the harbour sends it back; six delivered opens the gate, through it = success", () => {
+test("CARGO RUN: pick up by contact, one at a time, any order; unloaded only in its own ship's zone; the harbour does not take it off the car; six delivered opens the gate, through it = success", () => {
   const s = make("cargoRun", 3);
   quiet(s);
   const pk = s.pickups.filter((q) => q.cargo), Z = s.cargo.zones;
@@ -88,15 +88,19 @@ test("CARGO RUN: pick up by contact, one at a time, any order; unloaded only in 
   s.update(1 / 60, {});
   assert.equal(s.cargo.delivered, 0);
   assert.equal(s.cargo.carried.length, 1);
-  // Into the water: back where it started.
+  // Into the water: it stays on the car (no drops).
   put(s, 0, 0);
   s.events.push({ id: ++s.eventId, type: "splash", who: "player", x: 0, z: 60, time: s.elapsed });
   s.update(1 / 60, {});
-  assert.equal(s.cargo.carried.length, 0);
-  assert.equal(item.state, "waiting");
-  assert.deepEqual([item.x, item.z], [item.home.x, item.home.z]);
-  // All six, in reverse order.
+  assert.equal(s.cargo.carried[0], item);
+  assert.equal(item.state, "carried");
+  // Unloaded at its own ship, then the other five in reverse order.
+  put(s, Z[item.ship].x, Z[item.ship].z, Z[item.ship].y);
+  s.update(1 / 60, {});
+  assert.equal(item.state, "delivered");
+  assert.equal(s.cargo.delivered, 1);
   for (const q of [...pk].reverse()) {
+    if (q === item) continue;
     put(s, q.x, q.z, q.y);
     s.update(1 / 60, {});
     assert.equal(s.cargo.carried[0], q);
@@ -120,37 +124,71 @@ test("CARGO RUN: pick up by contact, one at a time, any order; unloaded only in 
   assert.equal(s.result, "success");
 });
 
-test("CARGO RUN: a hard crash drops the package (on the surface the car is on, a deck included), a light knock does not; dropped ones are picked up again; one a wreck lands on is moved clear", () => {
+test("CARGO RUN: a loaded package never drops - hard crashes, police rams, explosions, a splash in the harbour - it stays on the car until unloaded, counted once; one a wreck lands on is moved clear", () => {
   const s = make("cargoRun", 2);
   quiet(s);
   const pk = s.pickups.filter((q) => q.cargo);
-  const load = (q) => {
-    put(s, q.x, q.z, q.y);
-    s.update(1 / 60, {});
+  const q = pk[0];
+  put(s, q.x, q.z, q.y);
+  s.update(1 / 60, {});
+  assert.equal(s.cargo.carried[0], q);
+  const held = (why) => {
+    assert.equal(s.cargo.carried.length, 1, `still loaded after ${why}`);
     assert.equal(s.cargo.carried[0], q);
+    assert.equal(q.state, "carried");
+    assert.equal(q.taken, true);
   };
-  const knock = (strength, kind = "player-wall") => {
+  const knock = (strength, kind) => {
     s.impacts.push({ id: ++s.impactId, type: "collision", x: s.player.x, z: s.player.z, strength, kind, time: s.elapsed });
     s.update(1 / 60, {});
   };
-  const q = pk[0];
-  load(q);
-  knock(9); // a scrape
-  assert.equal(s.cargo.carried.length, 1, "a light knock keeps it");
-  // On ship A's deck, a hard crash: it lies on the deck.
+  // Crashes of every kind, far past the old drop threshold, on the street
+  // and on ship A's deck.
+  for (const [strength, kind] of [[9, "player-wall"], [40, "player-wall"], [60, "player-police"], [55, "player-traffic"], [70, "player-destroyer"]]) {
+    knock(strength, kind);
+    held(`${kind} ${strength}`);
+  }
   const ship = s.layout.ships[0];
   put(s, ship.x - 10, ship.z, ship.deckH);
   Object.assign(s.player, { vx: 20, vz: 0 });
-  knock(30, "player-police");
-  assert.equal(s.cargo.carried.length, 0, "dropped");
-  assert.equal(q.state, "dropped");
-  assert.ok(Math.abs(q.y - ship.deckH) < 0.6, `on the deck (y ${q.y})`);
-  assert.equal(MISSIONS.cargoRun.hud(s).includes("떨어진 화물 1"), true);
-  // Picked up again (after a moment).
-  for (let f = 0; f < 70; f++) s.update(1 / 60, {});
-  put(s, q.x, q.z, q.y);
+  knock(80, "player-police");
+  held("a police ram on the deck");
+  // Explosions right on top of the car.
+  put(s, q.home.x, q.home.z);
+  for (let k = 0; k < 3; k++) {
+    s.events.push({ id: ++s.eventId, type: "explosion", x: s.player.x + 1, z: s.player.z, strength: 3, time: s.elapsed, major: true });
+    for (let f = 0; f < 10; f++) s.update(1 / 60, {});
+    held(`explosion ${k + 1}`);
+  }
+  assert.ok(s.stats.blasts >= 3, "the blasts went off");
+  // Into the harbour and back.
+  const sea = s.layout.water[0];
+  const wx = sea.x0 + 25, wz = (sea.z0 + sea.z1) / 2;
+  put(s, wx, wz);
+  for (let f = 0; f < 240 && !s.player.sunk; f++) s.update(1 / 60, {});
+  for (let f = 0; f < 400 && s.player.sunk; f++) s.update(1 / 60, {});
+  assert.ok((s.stats.splashBy?.player || 0) >= 1, "splashed");
+  held("a splash");
+  assert.equal(s.cargo.drops, 0);
+  assert.equal(s.cargo.log.filter((e) => e.type === "pickup").length, 1, "loaded once");
+  assert.ok(!s.events.some((e) => e.type === "cargoLost"), "no drop events");
+  assert.equal(MISSIONS.cargoRun.hud(s).includes("떨어진"), false);
+  // Driving over other packages while loaded does not take them (one at a time).
+  put(s, pk[1].x, pk[1].z, pk[1].y);
   s.update(1 / 60, {});
-  assert.equal(s.cargo.carried[0], q, "picked up again");
+  assert.equal(pk[1].taken, false);
+  held("driving over another package");
+  // Unloaded once: delivered is counted once; the car is empty after.
+  const z = s.cargo.zones[q.ship];
+  put(s, z.x, z.z, z.y);
+  s.update(1 / 60, {});
+  assert.equal(q.state, "delivered");
+  assert.equal(s.cargo.delivered, 1);
+  for (let f = 0; f < 30; f++) s.update(1 / 60, {});
+  assert.equal(s.cargo.delivered, 1, "counted once");
+  put(s, q.home.x, q.home.z);
+  s.update(1 / 60, {});
+  assert.equal(s.cargo.carried.length, 0, "a delivered package cannot be loaded again");
   // A wreck comes down on a waiting package: it is moved clear beside it.
   const w = pk[1];
   const wreck = { x: w.x, z: w.z, w: 4, d: 4.4, kind: "wreck", solid: true, level: 0, y: 0 };

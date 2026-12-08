@@ -112,6 +112,20 @@ const HARBOUR_LAMP = [
   { geo: "box", size: [0.16, 0.12, 0.16], at: [0, 3.77, 1.1], color: 0x1f2a24 },
   { geo: "box", size: [0.1, 0.22, 0.1], at: [0, 4.5, 1.1], color: 0x1f2a24 },
 ];
+// PORT CITY's litter bin (final polish; downtown keeps its plain one): a
+// tapered cast-iron bin in harbour green on a stone foot, brass bands, a
+// lid with an overhang, a domed top and finial, the slot towards the
+// street. The same 0.62 m footprint and break rules.
+const HARBOUR_BIN = [
+  { geo: "box", size: [0.72, 0.08, 0.72], at: [0, 0.04, 0], color: 0x6f6a62 },
+  { geo: "cyl", size: [0.62, 0.78, 0.62], at: [0, 0.47, 0], color: 0x24533a },
+  { geo: "cyl", size: [0.66, 0.06, 0.66], at: [0, 0.27, 0], color: 0xc9a43a },
+  { geo: "cyl", size: [0.67, 0.06, 0.67], at: [0, 0.72, 0], color: 0xc9a43a },
+  { geo: "cyl", size: [0.76, 0.08, 0.76], at: [0, 0.9, 0], color: 0x1b3d2a },
+  { geo: "ico", size: [0.3, 0.13, 0.3], at: [0, 0.95, 0], color: 0x24533a },
+  { geo: "box", size: [0.09, 0.12, 0.09], at: [0, 1.1, 0], color: 0xc9a43a },
+  { geo: "box", size: [0.32, 0.1, 0.06], at: [0, 0.8, 0.3], color: 0x111214 },
+];
 const SHIRTS = [0xe8473b, 0x2f6fd8, 0xf2b636, 0x3aa776, 0x9b59d0, 0xf07fb0];
 const SKIN = [0xf1c8a0, 0xc68a5a, 0x7d4f2f];
 const CAR_COLORS = [0x2457c5, 0xf4f4f0, 0xd62f2a, 0x3a3940, 0x2fa36b, 0xf5c01a, 0xf0781e, 0x1f6e6a];
@@ -195,7 +209,7 @@ export class CityLifeRenderer {
     for (const [kind, parts0] of Object.entries(PROP_PARTS)) {
       const props = city.props.filter((p) => p.kind === kind);
       if (!props.length) continue;
-      const parts = kind === "lamp" && props[0].harbour ? HARBOUR_LAMP : parts0;
+      const parts = !props[0].harbour ? parts0 : kind === "lamp" ? HARBOUR_LAMP : kind === "trash" ? HARBOUR_BIN : parts0;
       const meshes = parts.map((part) => ({
         part,
         mesh: this.instanced(

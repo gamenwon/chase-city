@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { overpassHeight, overpassBase, OVERPASS } from "../world/citygen.js";
 import { makePath, pointAt } from "../game/citygraph.js";
 import { overpassLocal } from "../game/overpass.js";
+import { PORT_THEME } from "../world/port.js";
 
 // The driving surface (deck and both ramps) is the same asphalt and the
 // same markings as the streets (world.js: theme.road, a white dashed
@@ -20,7 +21,7 @@ const ASPHALT = 0x37363b;
 // PORT CITY's viaduct (op.style "stone"): warm sandstone, cobbled deck, a
 // row of arches hanging under each side between the piers (drawn only:
 // the clearance under it is the elevated road's own).
-const STONE = Object.freeze({ road: 0x6f6459, side: 0xc2a47e, parapet: 0xd9c6a0, under: 0x9a8466, column: 0xb59a74, cap: 0xc9b28a, foot: 0x8a7558, arch: 6, archDepth: 1.6, ring: 0xd8c29a, coping: 0xe6d6b2, gutter: 0x5a5048, iron: 0x2e2c2a });
+const STONE = Object.freeze({ road: PORT_THEME.road, side: 0xc2a47e, parapet: 0xd9c6a0, under: 0x9a8466, column: 0xb59a74, cap: 0xc9b28a, foot: 0x8a7558, arch: 6, archDepth: 1.6, ring: 0xd8c29a, coping: 0xe6d6b2, gutter: 0x5a5048, iron: 0x2e2c2a });
 // (Masonry and setts in vertex colour: a shade per block, no textures.)
 const tint = (hex, f) => new THREE.Color(hex).multiplyScalar(f).getHex();
 const JIT = [1.0, 0.9, 1.06, 0.95, 1.03, 0.88, 0.98];

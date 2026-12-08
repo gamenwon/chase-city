@@ -8,6 +8,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { groundHeight } from "../game/jumps.js";
+import { PORT, PORT_THEME } from "../world/port.js";
+import { GARDEN } from "../world/port-gardens.js";
 
 const C = {
   water: 0x2e88b8,
@@ -112,6 +114,81 @@ function box(list, x, y, z, w, h, d, hex, ry = 0) {
   list.push(paint(g, hex));
 }
 
+// A park's or square's decor (world/port-gardens.js), at its ground
+// height gd.y: decals a hair above it, beds and edging knee-high at most.
+function buildGarden(list, gd) {
+  const Y = gd.y, F = GARDEN.flowers;
+  const flat = (x, z, w, d, hex, ry = 0, dy = 0.012) => box(list, x, Y + dy / 2, z, w, dy, d, hex, ry);
+  const annulus = (x, z, r0, r1, hex, n = 40, rx = 1, rz = 1, y = Y + 0.014) => {
+    const a = [], b = [];
+    for (let k = 0; k < n; k++) {
+      const t = (k / n) * Math.PI * 2;
+      a.push([x + Math.cos(t) * r1 * rx, y, z + Math.sin(t) * r1 * rz]);
+      b.push([x + Math.cos(t) * r0 * rx, y, z + Math.sin(t) * r0 * rz]);
+    }
+    loft(list, a, b, hex);
+  };
+  const discAt = (x, z, r, hex, y = Y + 0.012, n = 28) => {
+    const ring = [];
+    for (let k = 0; k < n; k++) ring.push([x + Math.cos((k / n) * Math.PI * 2) * r, y, z - Math.sin((k / n) * Math.PI * 2) * r]);
+    fan(list, ring, hex);
+  };
+  const blooms = (pts, c) => pts.forEach(([x, z], k) => box(list, x, Y + 0.33, z, 0.3, 0.14, 0.3, k % 3 === 2 ? F[2] : c));
+  for (const o of gd.decor) {
+    if (o.t === "border") {
+      const W = o.x1 - o.x0, D = o.z1 - o.z0, cx = (o.x0 + o.x1) / 2, cz = (o.z0 + o.z1) / 2;
+      box(list, cx, Y + 0.06, o.z0, W, 0.12, 0.3, GARDEN.edge);
+      box(list, cx, Y + 0.06, o.z1, W, 0.12, 0.3, GARDEN.edge);
+      box(list, o.x0, Y + 0.06, cz, 0.3, 0.12, D, GARDEN.edge);
+      box(list, o.x1, Y + 0.06, cz, 0.3, 0.12, D, GARDEN.edge);
+    } else if (o.t === "path") {
+      for (let k = 1; k < o.pts.length; k++) {
+        const a = o.pts[k - 1], b = o.pts[k], len = Math.hypot(b.x - a.x, b.z - a.z);
+        flat((a.x + b.x) / 2, (a.z + b.z) / 2, len, o.w, o.c, -Math.atan2(b.z - a.z, b.x - a.x));
+      }
+    } else if (o.t === "oval") {
+      // (The same width all round: the inner and outer ellipses offset.)
+      const a = [], b = [];
+      for (let k = 0; k < 64; k++) {
+        const t = (k / 64) * Math.PI * 2, c = Math.cos(t), sn = Math.sin(t);
+        a.push([o.x + c * (o.rx + o.w / 2), Y + 0.014, o.z + sn * (o.rz + o.w / 2)]);
+        b.push([o.x + c * (o.rx - o.w / 2), Y + 0.014, o.z + sn * (o.rz - o.w / 2)]);
+      }
+      loft(list, a, b, o.c);
+    } else if (o.t === "ring") {
+      annulus(o.x, o.z, o.r0, o.r1, o.c);
+    } else if (o.t === "disc") {
+      discAt(o.x, o.z, o.r, o.c);
+    } else if (o.t === "bed") {
+      // A raised bed: a stone kerb, soil, rows of blooms.
+      box(list, o.x, Y + 0.09, o.z, o.w + 0.3, 0.18, o.d + 0.3, GARDEN.edge, o.ry);
+      box(list, o.x, Y + 0.13, o.z, o.w, 0.2, o.d, GARDEN.soil, o.ry);
+      const c = Math.cos(o.ry), sn = Math.sin(o.ry), pts = [];
+      for (let u = -o.w / 2 + 0.4; u <= o.w / 2 - 0.3; u += 0.75)
+        for (let v = -o.d / 2 + 0.35; v <= o.d / 2 - 0.3; v += 0.6) pts.push([o.x + u * c + v * sn, o.z - u * sn + v * c]);
+      blooms(pts, o.c);
+    } else if (o.t === "round") {
+      annulus(o.x, o.z, o.r, o.r + 0.25, GARDEN.edge, 24, 1, 1, Y + 0.12);
+      discAt(o.x, o.z, o.r, GARDEN.soil, Y + 0.2, 24);
+      const pts = [];
+      for (const [rr, n] of [[o.r * 0.75, Math.max(6, Math.round(o.r * 6))], [o.r * 0.35, 5]])
+        for (let k = 0; k < n; k++) pts.push([o.x + Math.cos((k / n) * Math.PI * 2) * rr, o.z + Math.sin((k / n) * Math.PI * 2) * rr]);
+      blooms(pts, o.c);
+      if (o.ring) box(list, o.x, Y + 0.45, o.z, 0.7, 0.5, 0.7, 0x2e7d3a, Math.PI / 4); // (a clipped box bush)
+    } else if (o.t === "rose") {
+      // A compass rose in two stones round the fountain.
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2, r = k % 2 ? o.r * 0.62 : o.r, w = 0.55;
+        const tip = [o.x + Math.cos(a) * r, Y + 0.013, o.z + Math.sin(a) * r];
+        const l = [o.x + Math.cos(a + Math.PI / 2) * w * 2, Y + 0.013, o.z + Math.sin(a + Math.PI / 2) * w * 2];
+        const rt = [o.x + Math.cos(a - Math.PI / 2) * w * 2, Y + 0.013, o.z + Math.sin(a - Math.PI / 2) * w * 2];
+        fan(list, [l, tip, rt, [o.x, Y + 0.013, o.z]], k % 2 ? o.c2 : o.c);
+      }
+      annulus(o.x, o.z, o.r + 0.3, o.r + 0.75, o.c, 48);
+    }
+  }
+}
+
 export class PortRenderer {
   constructor(scene) {
     this.scene = scene;
@@ -195,6 +272,9 @@ export class PortRenderer {
     // (The harbour cranes are breakable now: locations runtime, cranes.js.)
     // (Environment pass: one or two lighthouse piers.)
     if (layout.pier) [layout.pier, ...(layout.piers || [])].forEach((P, i) => this.buildPier(parts, layout, P, (layout.lighthouses || [layout.lighthouse])[i] || layout.lighthouse, i === 0));
+    // (Final polish: the parks' and squares' walks, beds, edging and
+    // paving rings - world/port-gardens.js; flat or knee-high, drivable.)
+    for (const gd of layout.gardens || []) buildGarden(parts, gd);
     const g = mergeGeometries(parts);
     parts.forEach((p) => p.dispose());
     const mesh = new THREE.Mesh(g, this.material);
@@ -372,6 +452,17 @@ export class PortRenderer {
           const span = along ? o.w : o.d;
           for (let k = -span / 2 + 0.4; k <= span / 2 - 0.3; k += 1.6) box(list, o.x + (along ? k : 0), H + 2.15, o.z + (along ? 0 : k), 0.1, 0.7, 0.1, TRIM);
           box(list, o.x, H + 2.5, o.z, along ? o.w : 0.12, 0.1, along ? 0.12 : o.d, TRIM);
+          // (Final polish: where the bulwark opens for a gangway, its cut
+          // end is closed by a gate post - planked, capped - instead of a
+          // bare box end; inside the bulwark's own footprint.)
+          if (along)
+            for (const ex of [o.x - o.w / 2, o.x + o.w / 2]) {
+              if (!(s.gangways || []).some((g) => Math.abs(Math.abs(ex - g) - (PORT.gangwayW + 0.4)) < 0.05)) continue;
+              const ix = ex + (ex < o.x ? 0.25 : -0.25);
+              box(list, ix, H + 1.3, o.z, 0.5, 2.6, o.d + 0.3, OAK);
+              box(list, ix, H + 2.66, o.z, 0.62, 0.14, o.d + 0.42, TRIM);
+              box(list, ix, H + 1.15, o.z + sgn * (o.d / 2 + 0.16), 0.52, 0.45, 0.04, BAND);
+            }
         }
       }
       if (o.kind === "quarterdeck") {
@@ -447,13 +538,19 @@ export class PortRenderer {
   // A boarding ramp (detail pass): oak planks across it with dark seams,
   // a wooden railing each side (posts, top rail, mid rail). The surface
   // follows the mound height exactly (the same ramp to drive).
+  // (Final polish: the railings run only quay edge to deck edge - the
+  // mound reaches 0.6 m past each end so a car rolls on without a hop,
+  // and railings drawn along all of it ran through the bulwark's end on
+  // deck - with a capped newel post at each end, clear of the bulwark.)
   buildGangway(list, m, mounds) {
     const n = 28, len = m.len * 2, w = m.w * 2;
     const z0 = m.z - m.len, x = m.x;
+    const r0 = z0 + 0.6, r1 = z0 + len - 0.6; // (quay edge .. deck edge)
+    const yAt = (z) => groundHeight(mounds, x, z) - 0.02;
     const pos = [];
     for (let k = 0; k < n; k++) {
       const za = z0 + (len * k) / n, zb = z0 + (len * (k + 1)) / n;
-      const ya = groundHeight(mounds, x, za) - 0.02, yb = groundHeight(mounds, x, zb) - 0.02;
+      const ya = yAt(za), yb = yAt(zb);
       const L = x - w / 2, R = x + w / 2;
       pos.push(L, ya, za, R, ya, za, R, yb, zb, L, ya, za, R, yb, zb, L, yb, zb);
       // Underside and sides (a slab 0.5 m thick).
@@ -463,21 +560,29 @@ export class PortRenderer {
         const y = ya + ((yb - ya) * (z - za)) / (zb - za);
         box(list, x, y + 0.012, z, w - 0.2, 0.012, 0.07, 0x5a3a22);
       }
-      // Wooden railing: a post every other step, top and mid rails.
-      for (const sx of [L - 0.3, R + 0.3]) {
-        if (k % 2 === 0) {
-          const g = new THREE.BoxGeometry(0.18, 1.15, 0.18);
-          g.translate(sx, ya + 0.57, za);
-          list.push(paint(g, 0x5a3a22));
-        }
+      // Wooden railing: top and mid rails, only over the ramp proper.
+      const ca = Math.max(za, r0), cb = Math.min(zb, r1);
+      if (cb - ca < 0.01) continue;
+      const yca = yAt(ca), ycb = yAt(cb);
+      for (const sx of [L - 0.3, R + 0.3])
         for (const [h, t] of [[1.1, 0.14], [0.55, 0.09]]) {
-          const bar = new THREE.BoxGeometry(t, t, Math.hypot(zb - za, yb - ya) + 0.02);
-          bar.rotateX(-Math.atan2(yb - ya, zb - za));
-          bar.translate(sx, (ya + yb) / 2 + h, (za + zb) / 2);
+          const bar = new THREE.BoxGeometry(t, t, Math.hypot(cb - ca, ycb - yca) + 0.02);
+          bar.rotateX(-Math.atan2(ycb - yca, cb - ca));
+          bar.translate(sx, (yca + ycb) / 2 + h, (ca + cb) / 2);
           list.push(paint(bar, 0x7a5232));
         }
-      }
     }
+    // Posts evenly along the ramp, a heavier capped newel at each end.
+    const posts = Math.max(2, Math.round((r1 - r0) / 1.6));
+    for (const sx of [x - w / 2 - 0.3, x + w / 2 + 0.3])
+      for (let k = 0; k <= posts; k++) {
+        const z = r0 + ((r1 - r0) * k) / posts, y = yAt(z), end = k === 0 || k === posts;
+        const zz = z + (k === 0 ? 0.14 : k === posts ? -0.14 : 0); // (ends: just inside the ramp)
+        if (end) {
+          box(list, sx, y + 0.75, zz, 0.28, 1.5, 0.28, 0x4a3020);
+          box(list, sx, y + 1.54, zz, 0.38, 0.1, 0.38, 0xe6c46a);
+        } else box(list, sx, y + 0.57, zz, 0.18, 1.15, 0.18, 0x5a3a22);
+      }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();
@@ -486,7 +591,7 @@ export class PortRenderer {
   // The lighthouse pier: a stone body from the sea bed up, a cobbled top
   // level with the quay, the parapets (the layout's solids), lamps.
   buildPier(list, L, P = L.pier, light = L.lighthouse, walls = true) {
-    const hw = P.w / 2, STONE = 0xa89a84, TOP = 0x6f6459, CAP = 0xd9c6a0;
+    const hw = P.w / 2, STONE = 0xa89a84, TOP = PORT_THEME.dock, CAP = 0xd9c6a0;
     const slab = (x0, x1, z0, z1) => {
       box(list, (x0 + x1) / 2, -1.6, (z0 + z1) / 2, x1 - x0, 3.3, z1 - z0, STONE);
       box(list, (x0 + x1) / 2, 0.08, (z0 + z1) / 2, x1 - x0 - 0.2, 0.06, z1 - z0 - 0.2, TOP);

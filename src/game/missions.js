@@ -197,7 +197,7 @@ export const MISSIONS = Object.freeze({
     type: "carry",
     mapMission: true,
     title: "화물 운송",
-    objective: "항구 곳곳의 화물 6개(등대 1개 포함)를 A 배에 3개, B 배에 3개 실어 나르세요. 한 번에 1개씩, 순서는 자유입니다. 세게 부딪히면 화물을 떨어뜨립니다. 6개를 모두 옮기면 탈출 게이트가 열립니다.",
+    objective: "항구 곳곳의 화물 6개(등대 1개 포함)를 A 배에 3개, B 배에 3개 실어 나르세요. 한 번에 1개씩, 순서는 자유입니다. 실은 화물은 하역할 때까지 떨어지지 않습니다. 6개를 모두 옮기면 탈출 게이트가 열립니다.",
     mapId: "port",
     durationClass: "challenge",
     timeLimit: CARGO.time,
@@ -216,7 +216,7 @@ export const MISSIONS = Object.freeze({
       cargoMissionUpdate(sim, completeMission);
     },
     // The arrow: to the carried package's ship zone, to the gate once all
-    // six are across, otherwise to the nearest package (waiting or dropped).
+    // six are across, otherwise to the nearest package (a waiting one).
     guide: (sim) => cargoGuide(sim),
     hud: (sim) => `운송 ${sim.cargo?.delivered || 0} / ${CARGO.count} · ${cargoNote(sim) || ""} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
   }),

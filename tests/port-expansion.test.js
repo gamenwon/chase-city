@@ -45,7 +45,11 @@ test("expansion: a wide outer ring road on both town edges, joined to the quay r
     const ring = L.graph.edges.filter((e) => e.kind === "road" && e.width >= PORT_FRAME.ringWidth - 0.01 && e.pts.every((p) => Math.abs(Math.abs(p.x) - PORT_FRAME.ring) < 0.5));
     for (const side of [-1, 1]) {
       const zs = ring.filter((e) => Math.sign(e.pts[0].x) === side).flatMap((e) => e.pts.map((p) => p.z));
-      assert.ok(zs.length && Math.max(...zs) - Math.min(...zs) >= 2 * PORT.quayRoad - 1, `seed ${seed}: ring road x=${side * PORT_FRAME.ring} runs quay to quay`);
+      // (Quay to quay: from one quay road to the other - a quay road that
+      // carries the viaduct sits 3 m inland, its outer kerb unmoved.)
+      const qz = L.graph.edges.filter((e) => e.quay).map((e) => e.pts[0].z);
+      assert.ok(Math.min(...qz) <= -PORT.quayRoad + 3 && Math.max(...qz) >= PORT.quayRoad - 3, `seed ${seed}: quay roads ${Math.min(...qz)}..${Math.max(...qz)}`);
+      assert.ok(zs.length && Math.min(...zs) <= Math.min(...qz) + 0.5 && Math.max(...zs) >= Math.max(...qz) - 0.5, `seed ${seed}: ring road x=${side * PORT_FRAME.ring} runs quay to quay`);
     }
     // Low obstacle density: no parked car, prop or tree on the ring's lanes.
     const lane = (q) => Math.abs(Math.abs(q.x) - PORT_FRAME.ring) < PORT_FRAME.ringWidth / 2 - 0.5 && Math.abs(q.z) < PORT.quayRoad - 8;

@@ -21,6 +21,40 @@ import { planOverlay } from "./plan.js";
 const C3 = (hex) => new THREE.Color(hex);
 const SMALL_WALLS = [0xe8dcc4, 0xd9a868, 0xb4553f, 0x7aa6c2, 0xc77a45, 0x9fb07a];
 // A box with a flat vertex colour, positioned.
+// PORT CITY's gate booth (final polish; the same 2.2 m footprint): a stone
+// plinth, white walls with a window on every side, the door and its sign
+// towards the road (fx, fz), a cornice, a thick red roof with an overhang
+// and a low hipped top in steps.
+function gateBooth(list, x, z, fx, fz) {
+  const alongX = Math.abs(fx) > 0.5, f = alongX ? Math.sign(fx) : Math.sign(fz);
+  // (u: towards the road, v: across; sizes su across u, sv across v.)
+  const at = (u, y, v, su, h, sv, c) => cbox(list, x + (alongX ? u * f : v), y, z + (alongX ? v : u * f), alongX ? su : sv, h, alongX ? sv : su, c);
+  at(0, 0.1, 0, 2.5, 0.2, 2.5, 0x9d978c);
+  at(0, 1.35, 0, 2.2, 2.3, 2.2, 0xf2efe6);
+  at(0, 0.32, 0, 2.28, 0.24, 2.28, 0xd9d2c3); // (skirting)
+  const GLASS = 0x3d5566, FRAME = 0xf8f6f0;
+  // Windows: the back and both sides wide; the front beside the door.
+  for (const s of [-1, 1]) {
+    at(0, 1.62, s * 1.11, 1.5, 0.9, 0.05, GLASS);
+    at(0, 1.13, s * 1.16, 1.7, 0.08, 0.14, FRAME);
+    at(0, 2.1, s * 1.13, 1.64, 0.08, 0.06, FRAME);
+  }
+  at(-1.11, 1.62, 0, 0.05, 0.9, 1.5, GLASS);
+  at(-1.16, 1.13, 0, 0.14, 0.08, 1.7, FRAME);
+  at(1.11, 1.62, 0.5, 0.05, 0.9, 0.8, GLASS);
+  at(1.16, 1.13, 0.5, 0.14, 0.08, 0.96, FRAME);
+  at(1.12, 1.15, -0.45, 0.06, 1.9, 0.86, 0x8a2a22); // the door
+  at(1.15, 0.85, -0.2, 0.06, 0.08, 0.08, 0xc9a43a); // (its handle)
+  at(1.14, 2.3, -0.45, 0.05, 0.26, 0.9, K.yellow); // the sign over it
+  // Cornice, fascia, the roof slab with its overhang, the hipped top.
+  at(0, 2.56, 0, 2.38, 0.12, 2.38, 0xd9d2c3);
+  at(0, 2.66, 0, 2.96, 0.08, 2.96, 0xf8f6f0);
+  at(0, 2.8, 0, 2.9, 0.22, 2.9, K.red);
+  at(0, 2.99, 0, 2.3, 0.18, 2.3, 0xb72a25);
+  at(0, 3.15, 0, 1.6, 0.16, 1.6, K.red);
+  at(0, 3.29, 0, 0.8, 0.14, 0.8, 0xb72a25);
+  at(0, 3.4, 0, 0.18, 0.12, 0.18, 0xc9a43a);
+}
 function cbox(list, x, y, z, w, h, d, color) {
   const g = new THREE.BoxGeometry(w, h, d);
   g.translate(x, y, z);
@@ -173,8 +207,11 @@ export class GeneratedWorld {
         if (L.modular) {
           // A guard booth beside the gate; the boom itself (closed until
           // the escape opens this exit) is drawn by update().
-          cbox(props, a.x + dx * 15.5 + dz * 8.6, 1.3, a.z + dz * 15.5 + dx * 8.6, 2.2, 2.6, 2.2, 0xf2efe6);
-          cbox(props, a.x + dx * 15.5 + dz * 8.6, 2.75, a.z + dz * 15.5 + dx * 8.6, 2.6, 0.3, 2.6, K.red);
+          if (L.port) gateBooth(props, a.x + dx * 15.5 + dz * 8.6, a.z + dz * 15.5 + dx * 8.6, -dz, -dx);
+          else {
+            cbox(props, a.x + dx * 15.5 + dz * 8.6, 1.3, a.z + dz * 15.5 + dx * 8.6, 2.2, 2.6, 2.2, 0xf2efe6);
+            cbox(props, a.x + dx * 15.5 + dz * 8.6, 2.75, a.z + dz * 15.5 + dx * 8.6, 2.6, 0.3, 2.6, K.red);
+          }
         }
         continue;
       }
@@ -258,12 +295,13 @@ export class GeneratedWorld {
     }
     const behind = (i) => (R.near ? R.near[i] >= 1.6 : true) && !inJunction[i];
     for (const q of rasterRects(R, (k, i) => (k === KIND.WALK || k === KIND.BUILT || k === KIND.LAND || k === KIND.LOT) && behind(i))) cbox(raised, q.x, (KERB_TOP - 0.005) / 2, q.z, q.w, KERB_TOP - 0.005, q.d, K.walk);
-    for (const q of rasterRects(R, (k, i) => k === KIND.PLAZA && behind(i))) cbox(raised, q.x, (KERB_TOP - 0.005) / 2, q.z, q.w, KERB_TOP - 0.005, q.d, K.pave);
+    for (const q of rasterRects(R, (k, i) => k === KIND.PLAZA && behind(i))) cbox(raised, q.x, (KERB_TOP - 0.005) / 2, q.z, q.w, KERB_TOP - 0.005, q.d, theme.plaza ?? K.pave);
     // Parks: lawn (below the sidewalk band, which covers its edge).
     for (const q of rasterRects(R, (k) => k === KIND.PARK)) cbox(raised, q.x, 0.19, q.z, q.w, 0.38, q.d, K.grass);
     for (const p of L.parks) for (const q of p.rects) for (let s = -q.d / 2 + 1.5; s < q.d / 2 - 1; s += 3.6) cbox(flat, q.x, 0.385, q.z + s, q.w - 0.6, 0.01, 1.6, K.grassStripe);
     // Car parks: asphalt at road level, white bay lines.
-    for (const q of rasterRects(R, (k) => k === KIND.PARKING)) cbox(flat, q.x, 0.03, q.z, q.w, 0.08, q.d, theme.road);
+    // (PORT CITY: its apron along the quays is sandstone, not street.)
+    for (const q of rasterRects(R, (k) => k === KIND.PARKING)) cbox(flat, q.x, 0.03, q.z, q.w, 0.08, q.d, theme.dock ?? theme.road);
     for (const lot of L.lots)
       for (const bay of lot.bays) {
         const along = bay.angle === 0; // car along z

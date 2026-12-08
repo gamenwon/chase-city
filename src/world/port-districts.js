@@ -114,7 +114,9 @@ export function portModule(type, b, R, out, side = 2.4) {
     out.FL("chair", x + 0.8, z, -Math.PI / 2, { color: AW[k % 4] });
     out.FL("parasol", x, z + 0.1, 0, { color: AW[(k + 1) % 4] });
   }
-  return { kind: type, x: b.cx, z: b.cz, area: [x0, x1, z0, z1] };
+  // (The open part, for its decor: port-gardens.js.)
+  const [sa0, sa1] = xr(cw, W);
+  return { kind: type, x: b.cx, z: b.cz, area: [x0, x1, z0, z1], square: { x0: sa0, x1: sa1, z0, z1, fx, fz } };
 }
 
 // The waterfront between the gangways, the cranes and the pier mouth:

@@ -47,6 +47,9 @@ export class MaterialPass {
       // (PORT CITY's cobbled streets: the paving texture, smaller.)
       uCobble: { value: new THREE.Color(PORT_THEME.road) },
       uWalk: { value: new THREE.Color(K.walk) },
+      // (PORT CITY's quayside flags and its squares' diagonal paving.)
+      uDock: { value: new THREE.Color(PORT_THEME.dock) },
+      uPlaza: { value: new THREE.Color(PORT_THEME.plaza) },
       uBrick: { value: new THREE.Color(K.brick) },
       uPlD: { value: pl.detail }, uPlN: { value: pl.normal },
       uWalls: { value: WALL_COLORS.filter((c) => c !== K.brick).map((c) => new THREE.Color(c)) },
@@ -91,7 +94,7 @@ export class MaterialPass {
 varying vec3 vPbrWorld;
 uniform float uPbr, uNormalScale;
 uniform sampler2D uAsD, uAsN, uPvD, uPvN, uBrD, uBrN, uPlD, uPlN;
-uniform vec3 uRoad, uWalk, uBrick, uGlass, uCobble;
+uniform vec3 uRoad, uWalk, uBrick, uGlass, uCobble, uDock, uPlaza;
 uniform vec3 uWalls[${WALL_COLORS.length - 1}];
 uniform float uNight;
 float pbrHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
@@ -141,6 +144,26 @@ vec3 pbrRoom(vec3 p, vec3 v, vec3 N) {
     } else if (pbrWN.y > 0.6 && distance(vc, uWalk) < 0.02) {
       vec2 uv = vPbrWorld.xz / 2.0;
       diffuseColor.rgb *= texture2D(uPvD, uv).r * 2.0;
+      pbrNM = texture2D(uPvN, uv).xyz * 2.0 - 1.0;
+      pbrKind = 2.0;
+    } else if (pbrWN.y > 0.6 && distance(vc, uDock) < 0.02) {
+      // Sandstone flags in courses (2.4 x 1.6 m, each course half a slab
+      // on), every slab a shade of its own, dark joints, a fine grain.
+      vec2 w = vPbrWorld.xz / vec2(2.4, 1.6);
+      w.x += floor(w.y) * 0.5;
+      vec2 cell = floor(w), f = fract(w);
+      float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+      float joint = smoothstep(0.025, 0.07, min(min(f.x, 1.0 - f.x) * 2.4, min(f.y, 1.0 - f.y) * 1.6));
+      diffuseColor.rgb *= mix(0.6, 1.0, joint) * (0.9 + 0.2 * h) * mix(1.0, texture2D(uPvD, vPbrWorld.xz / 4.0).r * 2.0, 0.35);
+      pbrNM = texture2D(uPvN, vPbrWorld.xz / 4.0).xyz * 2.0 - 1.0;
+      pbrKind = 2.0;
+    } else if (pbrWN.y > 0.6 && distance(vc, uPlaza) < 0.02) {
+      // A square's paving: setts on the diagonal, in large lozenges of
+      // two shades.
+      vec2 r = vec2(vPbrWorld.x + vPbrWorld.z, vPbrWorld.x - vPbrWorld.z) * 0.7071;
+      vec2 uv = r / 1.3;
+      float ch = mod(floor(r.x / 3.2) + floor(r.y / 3.2), 2.0);
+      diffuseColor.rgb *= texture2D(uPvD, uv).r * 2.0 * mix(0.9, 1.05, ch);
       pbrNM = texture2D(uPvN, uv).xyz * 2.0 - 1.0;
       pbrKind = 2.0;
     } else if (abs(pbrWN.y) < 0.35 && distance(vc, uBrick) < 0.03) {

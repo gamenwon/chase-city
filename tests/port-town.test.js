@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import { Simulation } from "../src/game/simulation.js";
 import { mapGenerator } from "../src/world/maps.js";
-import { generatePort, PIER, PORT } from "../src/world/port.js";
+import { generatePort, PIER, PORT, PORT_THEME } from "../src/world/port.js";
 import { inWater } from "../src/game/water.js";
 import { angleDelta } from "../src/game/config.js";
 import { random } from "../scripts/autoplay.js";
@@ -128,7 +128,7 @@ test("port town: hill streets roll up and down under every car (cobbled, the hou
   const hills = L.mounds.filter((m) => !m.ship);
   assert.ok(hills.length >= 1);
   assert.ok(Math.max(...hills.map((m) => m.h)) > 3, "a tall hill");
-  assert.ok(L.features.some((f) => f.kind === "hillstreet" && f.road === 0x6f6459), "cobbled hill street");
+  assert.ok(L.features.some((f) => f.kind === "hillstreet" && f.road === PORT_THEME.road), "cobbled hill street");
   assert.ok(L.buildings.some((b) => b.baseY > 0), "houses on stone bases along it");
 });
 

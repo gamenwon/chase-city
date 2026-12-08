@@ -5,9 +5,9 @@
 // class reaches by the roads (no mini passage needed). Three are for ship
 // A, three for ship B. Any order, one at a time: drive into a package to
 // load it, drive onto its ship and into the marked zone on the deck to
-// unload it. A hard crash drops the package where the car is (on the
-// surface it is on: a deck, the street); a light knock does not. A package
-// in the harbour goes back where it started. Nothing destroys a package
+// unload it. Once loaded a package stays on the car until it is unloaded:
+// no crash, police ram, blast or splash knocks it off (final polish:
+// the drop mechanic was removed). Nothing destroys a package
 // (blasts, CLEAR) and one a wreck lands on is moved clear beside it. All
 // six delivered: the escape gate opens; through it before the clock runs
 // out to finish.
@@ -24,9 +24,6 @@ export const CARGO = Object.freeze({
   time: 300, // (V2.0: 240 -> 300 s for the 39% bigger port; evaluated with automated runs)
   pickRadius: 3.4, // contact: the car's nose on the package
   dropRadius: 6, // the zone on a deck
-  dropImpact: 18, // a crash this hard (m/s straight into it) drops the package; a scrape or a knock does not
-  heavyHold: 0.12, // x the car's knock resistance (monster, armored): a heavier load bed
-  dropShare: 0.85, // ... or this share of the car's top speed, whichever is more
   clearance: 1.8, // a spot every class reaches with room to spare
   spacing: 18, // packages at least this far apart
 });
@@ -173,55 +170,18 @@ function note(sim, text) {
   sim.cargo.note = { text, at: sim.elapsed };
 }
 
-function dropCarried(sim, why) {
-  const c = sim.cargo, p = sim.player;
-  const item = c.carried.pop();
-  if (!item) return;
-  const v = Math.hypot(p.vx, p.vz) || 1, bx = -p.vx / v, bz = -p.vz / v;
-  // (Behind the car, or to either side, else right where it is.)
-  const spot = freeSpot(sim, p, [
-    { x: p.x + bx * 3.5, z: p.z + bz * 3.5 },
-    { x: p.x - bz * 3.5, z: p.z + bx * 3.5 },
-    { x: p.x + bz * 3.5, z: p.z - bx * 3.5 },
-  ]) || { x: p.x, z: p.z, ...(({ y, level }) => ({ y, level }))(surfaceOf(sim, p)) };
-  Object.assign(item, { x: spot.x, z: spot.z, y: spot.y, level: spot.level, taken: false, state: "dropped", armAt: sim.elapsed + 1, name: `떨어진 화물 → ${item.ship} 배` });
-  c.drops++;
-  c.log.push({ t: sim.elapsed, type: "drop", why, y: spot.y });
-  sim.events.push({ id: ++sim.eventId, type: "cargoLost", x: spot.x, z: spot.z, time: sim.elapsed });
-  note(sim, "충돌로 화물을 떨어뜨렸습니다 · 다시 주우세요");
-}
-
 export function updateCargo(sim) {
   const c = sim.cargo, p = sim.player;
   if (!c?.zones) return;
-  // Fell in the harbour: the package goes back where it started.
-  for (const e of sim.events) {
-    if (e.id <= c.seen) continue;
-    c.seen = e.id;
-    if (e.type === "splash" && e.who === "player" && c.carried.length) {
-      for (const item of c.carried) Object.assign(item, { ...item.home, taken: false, state: "waiting", name: `화물 → ${item.ship} 배` });
-      c.carried = [];
-      c.log.push({ t: sim.elapsed, type: "splash" });
-      sim.events.push({ id: ++sim.eventId, type: "cargoLost", x: p.x, z: p.z, time: sim.elapsed });
-      note(sim, "화물이 바다에 빠졌습니다 · 원래 자리로 돌아갑니다");
-    }
-  }
-  // A hard crash drops it; a light knock does not.
-  for (const im of sim.impacts || []) {
-    if (im.id <= c.seenImpact) continue;
-    c.seenImpact = im.id;
-    // (Strong: near head-on at near the car's top speed - at least 85% of
-    // it and never under dropImpact; a glancing scrape keeps it. A heavy
-    // truck's load bed rides a crash a little better: up to +11%.)
-    const st = sim.vehicle?.stats || {};
-    const strong = Math.max(CARGO.dropImpact, CARGO.dropShare * (st.topSpeed || 0)) * (1 + CARGO.heavyHold * (st.knockResist || 0));
-    if (c.carried.length && im.kind?.startsWith("player") && im.strength >= strong) dropCarried(sim, `${im.kind}:${im.strength.toFixed(0)}`);
-  }
+  // (Loaded stays loaded: crashes, police, blasts and the harbour leave
+  // it on the car.)
+  for (const e of sim.events) if (e.id > c.seen) c.seen = e.id;
+  for (const im of sim.impacts || []) if (im.id > c.seenImpact) c.seenImpact = im.id;
   const here = surfaceOf(sim, p);
   // Pick up by contact (same surface, room in the car).
   if (c.carried.length < CARGO.capacity)
     for (const item of sim.pickups) {
-      if (!item.cargo || item.taken || item.state === "delivered" || (item.armAt || 0) > sim.elapsed) continue;
+      if (!item.cargo || item.taken || item.state !== "waiting") continue;
       if ((item.level || 0) !== (here.level || 0) || Math.abs((item.y || 0) - here.y) > 1.5) continue;
       if (Math.hypot(item.x - p.x, item.z - p.z) < CARGO.pickRadius) {
         item.taken = true;
@@ -250,7 +210,7 @@ export function updateCargo(sim) {
       sim.events.push({ id: ++sim.eventId, type: "pickup", x: z.x, z: z.z, time: sim.elapsed, drop: true });
     }
   }
-  // Never out of reach: a waiting or dropped package something solid
+  // Never out of reach: a waiting package something solid
   // (a wreck, rubble) came down on is moved clear beside it.
   if (sim.elapsed - c.lastCheck > 0.5) {
     c.lastCheck = sim.elapsed;
@@ -306,6 +266,5 @@ export function cargoNote(sim) {
   if (!c) return null;
   if (c.delivered >= CARGO.count) return "탈출 게이트로!";
   if (c.carried.length) return `${c.carried[0].ship} 배로 운송 중`;
-  const dropped = sim.pickups.filter((q) => q.cargo && q.state === "dropped").length;
-  return dropped ? `떨어진 화물 ${dropped}` : "화물을 주우세요";
+  return "화물을 주우세요";
 }

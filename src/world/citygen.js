@@ -339,7 +339,7 @@ export const rampLength = (H) => Math.round(OVERPASS.R + (H - OVERPASS.H) * 4);
 // Elevated roads (map diversity pass): `count` of them (0-3), each its own
 // deck height, on any avenue or round any avenue crossing, never touching
 // another (decks and ramps apart).
-export function placeOverpasses(nodes, edges, R, { I, J, avX, avZ, at, count, opH, straightOnly = false, minLen = 80 }) {
+export function placeOverpasses(nodes, edges, R, { I, J, avX, avZ, at, count, opH, straightOnly = false, minLen = 80, accept = null }) {
   const made = [];
   const dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
   const apart = (c) => made.every((op) => c.pts.every((p) => polyDist(p.x, p.z, op.pts) > op.W + 8) && op.pts.every((p) => polyDist(p.x, p.z, c.pts) > op.W + 8));
@@ -356,7 +356,7 @@ export function placeOverpasses(nodes, edges, R, { I, J, avX, avZ, at, count, op
       seen.add(key);
       // (80 m at least, deck and both ramps.)
       const len = c.pts.reduce((a, p, k) => (k ? a + dist(c.pts[k - 1], p) : 0), 0);
-      return apart(c) && c.feet.every(([, seg]) => hasSeg(seg)) && dist(c.pts[0], c.pts.at(-1)) > 8 && len >= minLen;
+      return apart(c) && c.feet.every(([, seg]) => hasSeg(seg)) && dist(c.pts[0], c.pts.at(-1)) > 8 && len >= minLen && (!accept || accept(c));
     });
     if (!cands.length) break;
     const curved = straightOnly ? [] : cands.filter((c) => c.curved), straight = cands.filter((c) => !c.curved);

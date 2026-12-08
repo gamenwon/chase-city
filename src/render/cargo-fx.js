@@ -6,9 +6,6 @@
 //   - each ship's flag over its unloading zone (A orange, B blue), always
 //     up, and the zone's frame on the deck (bright and pulsing while a
 //     package for that ship is on board)
-//   - a dropped package: it flies off the car and falls to where the sim
-//     put it (deck, bridge or street height), a red "!" marker over it
-//     until it is picked up again
 //   - a delivery: a burst of coloured confetti and a rising ring at the
 //     zone
 // The packages waiting in town are drawn by pickups.js (a crate with the
@@ -113,15 +110,13 @@ export class CargoFx {
     this.carried = null;
     this.flags = [];
     this.frames = [];
-    this.falls = [];
     this.bursts = [];
-    this.marks = [];
     this.seen = 0;
     this.runKey = null;
     this.seatCache = new Map();
     this.ringGeo = new THREE.RingGeometry(1.2, 1.7, 32);
     this.confGeo = new THREE.BoxGeometry(0.3, 0.06, 0.18);
-    this.stats = { falls: 0, bursts: 0, carriedShown: 0 };
+    this.stats = { bursts: 0, carriedShown: 0 };
   }
   letterOf(sim, ship) {
     return ship === sim.cargo?.shipIds?.[1] ? "B" : "A";
@@ -174,16 +169,13 @@ export class CargoFx {
     // (Removed and freed: a new run - a RETRY, a new map - builds its own
     // flags and frames; shared crate meshes are only re-uploaded if drawn
     // again.)
-    for (const o of [...this.flags.map((f) => f.g), ...[...this.bursts, ...this.marks].map((a) => a.obj)]) {
+    for (const o of [...this.flags.map((f) => f.g), ...this.bursts.map((a) => a.obj)]) {
       this.group.remove(o);
       disposeTree(o);
     }
-    for (const a of this.falls) this.group.remove(a.obj); // (shared crate parts)
     this.flags = [];
     this.frames = [];
-    this.falls = [];
     this.bursts = [];
-    this.marks = [];
   }
   crate(sim, ship) {
     const color = this.colorOf(sim, ship), key = `${this.letterOf(sim, ship)}|${color}`;
@@ -263,55 +255,11 @@ export class CargoFx {
       f.badge.scale.set(4.2 * k, 4.2 * k, 1);
     }
     for (const fr of this.frames) fr.mat.opacity = item && item.ship === fr.ship ? 0.6 + 0.3 * Math.sin(sim.elapsed * 6) : 0.22;
-    // New events: a drop (the package falls off), a delivery (a burst).
+    // New events: a delivery (a burst).
     for (const e of sim.events) {
       if (e.id <= this.seen) continue;
       this.seen = e.id;
-      if (e.type === "cargoLost") {
-        const q = sim.pickups.find((p) => p.cargo && p.state === "dropped" && Math.hypot(p.x - e.x, p.z - e.z) < 0.5);
-        if (q) this.startFall(sim, q);
-      } else if (e.type === "pickup" && e.drop) this.burst(sim, e);
-    }
-    // Falling packages: an arc from the car down to where it lies.
-    for (let i = this.falls.length - 1; i >= 0; i--) {
-      const a = this.falls[i], t = (sim.elapsed - a.t0) / 0.7;
-      if (t >= 1 || a.item.taken) {
-        this.group.remove(a.obj); // (shared crate parts: nothing to free)
-        this.falls.splice(i, 1);
-        continue;
-      }
-      const u = Math.max(0, t);
-      a.obj.position.set(a.from.x + (a.to.x - a.from.x) * u, a.from.y + (a.to.y - a.from.y) * u + Math.sin(u * Math.PI) * 2.2, a.from.z + (a.to.z - a.from.z) * u);
-      a.obj.rotation.set(u * 5, u * 3, 0);
-    }
-    // Dropped-package markers ("!" over it, a pulsing red ring), until
-    // it is picked up again.
-    for (const q of sim.pickups) {
-      if (!q.cargo) continue;
-      let m = this.marks.find((k) => k.item === q);
-      const show = q.state === "dropped" && !q.taken;
-      if (show && !m) {
-        const obj = new THREE.Group();
-        const bang = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTexture("!", 0xe8302a), depthTest: false, transparent: true }));
-        bang.scale.set(2.4, 2.4, 1);
-        bang.position.y = 6.4;
-        bang.renderOrder = 5;
-        const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0xe8302a, transparent: true, opacity: 0.8, depthWrite: false }));
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.25;
-        obj.add(bang, ring);
-        this.group.add(obj);
-        m = { item: q, obj, ring, bang };
-        this.marks.push(m);
-      }
-      if (m) {
-        m.obj.visible = show;
-        if (show) {
-          m.obj.position.set(q.x, q.y || 0, q.z);
-          m.ring.scale.setScalar(1.6 + 0.4 * Math.sin(sim.elapsed * 7));
-          m.bang.position.y = 6.4 + 0.3 * Math.sin(sim.elapsed * 4);
-        }
-      }
+      if (e.type === "pickup" && e.drop) this.burst(sim, e);
     }
     // Delivery bursts.
     for (let i = this.bursts.length - 1; i >= 0; i--) {
@@ -330,12 +278,6 @@ export class CargoFx {
         p.m.rotation.set(t * p.s, t * p.s * 0.7, 0);
       }
     }
-  }
-  startFall(sim, q) {
-    const p = sim.player, crate = crateMesh(this.colorOf(sim, q.ship), this.letterOf(sim, q.ship));
-    this.group.add(crate);
-    this.falls.push({ item: q, obj: crate, t0: sim.elapsed, from: { x: p.x, y: (p.y || 0) + 2.2, z: p.z }, to: { x: q.x, y: (q.y || 0) + 0.6, z: q.z } });
-    this.stats.falls++;
   }
   burst(sim, e) {
     const z = Object.values(sim.cargo.zones).find((q) => Math.hypot(q.x - e.x, q.z - e.z) < 1) || { x: e.x, z: e.z, y: 0 };
