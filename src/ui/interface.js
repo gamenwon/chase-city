@@ -2,7 +2,17 @@ import { CONFIG } from "../game/config.js";
 import { tallyRows } from "../game/tally.js";
 import { formatTime } from "./format.js";
 import { objectiveView, finalSeconds } from "./objective.js";
-import { SLOT_ORDER, itemView } from "../game/items.js";
+import { SLOT_ORDER, itemView, ITEMS } from "../game/items.js";
+
+// The third slot is the car's own item: its icon, name and colour (the
+// buttons are rebuilt from this when the car changes; style.css colours).
+const SLOT_ICONS = {
+  clear: { aria: "잔해 제거 아이템", svg: '<circle cx="12" cy="12" r="2.6"/><path d="M12 5.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z" opacity=".75"/><path d="M12 1.5a10.5 10.5 0 1 1 0 21 10.5 10.5 0 0 1 0-21zm0 1.6a8.9 8.9 0 1 0 0 17.8 8.9 8.9 0 0 0 0-17.8z" opacity=".45"/>' },
+  bomb: { aria: "폭탄 아이템", svg: '<circle cx="10.5" cy="14" r="7"/><path d="M14.8 7.6l1.9-1.9 1.6 1.6-1.9 1.9z"/><path d="M17.6 5.2c.6-1.6 2-2.4 3.6-2.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="21" cy="3" r="1.3"/><circle cx="8" cy="11.5" r="1.6" fill="#fff" opacity=".55"/>' },
+  decoy: { aria: "미끼 차량 아이템", svg: '<path d="M3 15.5l1.4-4.2A2 2 0 0 1 6.3 10h6.4a2 2 0 0 1 1.9 1.3l1.4 4.2v3H3z" opacity=".45" transform="translate(-1.2 -4)"/><path d="M5 18.5l1.4-4.2A2 2 0 0 1 8.3 13h6.4a2 2 0 0 1 1.9 1.3l1.4 4.2v3H5z" transform="translate(2.6 -1)"/><circle cx="10.6" cy="21" r="1.6" fill="#000" opacity=".4"/><circle cx="17.6" cy="21" r="1.6" fill="#000" opacity=".4"/>' },
+  giant: { aria: "거대화 아이템", svg: '<path d="M4 20l5-5M4 20v-4.5M4 20h4.5M20 4l-5 5M20 4v4.5M20 4h-4.5"/><path d="M4 20l5-5M4 20v-4.5M4 20h4.5M20 4l-5 5M20 4v4.5M20 4h-4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.4" opacity=".8"/>' },
+  bulldozer: { aria: "불도저 블레이드 아이템", svg: '<path d="M2 18h9.5l1.5-3.5-1.5-3.5H2z"/><path d="M13 9h5l3 3v5h-8z" opacity=".75"/><circle cx="15.5" cy="19" r="2"/><circle cx="19.5" cy="19" r="2"/><path d="M3.2 17l2-5M6.2 17l2-5M9.2 17l1.6-4" stroke="#000" stroke-width="1.2" opacity=".55"/>' },
+};
 export { formatTime };
 const credits = (n) => `${Math.round(n).toLocaleString("ko-KR")} 코인`;
 export class Interface {
@@ -52,35 +62,63 @@ export class Interface {
   // the first one steers) or keys 1 / 2 / 3. onUse(id) -> { ok, reason }.
   bindItems(onUse) {
     if (typeof document === "undefined") return;
-    this.itemButtons = Object.fromEntries(
-      SLOT_ORDER.map((id) => [id, document.querySelector(`#items [data-item="${id}"]`)]),
-    );
-    const fire = (id) => {
+    // (By slot: the third button is the car's own item, set by items().)
+    this.slotIds = [...SLOT_ORDER];
+    this.slotButtons = SLOT_ORDER.map((id) => document.querySelector(`#items [data-item="${id}"]`));
+    this.itemButtons = Object.fromEntries(SLOT_ORDER.map((id, i) => [id, this.slotButtons[i]]));
+    const fire = (slot) => {
+      const id = this.slotIds[slot];
       const r = onUse(id) || {};
-      const b = this.itemButtons[id];
+      const b = this.slotButtons[slot];
       if (!b) return r;
       b.classList.remove("used", "refused");
       void b.offsetWidth;
       b.classList.add(r.ok ? "used" : "refused");
       return r;
     };
-    for (const [id, b] of Object.entries(this.itemButtons)) {
-      if (!b) continue;
+    this.slotButtons.forEach((b, slot) => {
+      if (!b) return;
       b.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        fire(id);
+        fire(slot);
       });
       // (Keyboard / screen reader activation; pointer taps are handled above.)
       b.addEventListener("click", (e) => {
-        if (e.detail === 0) fire(id);
+        if (e.detail === 0) fire(slot);
       });
       b.addEventListener("contextmenu", (e) => e.preventDefault());
-    }
-    window.addEventListener("keydown", (e) => {
-      const id = { Digit1: "repair", Digit2: "shield", Digit3: "clear", Numpad1: "repair", Numpad2: "shield", Numpad3: "clear" }[e.code];
-      if (id && !e.repeat && document.body.classList.contains("playing")) fire(id);
     });
+    window.addEventListener("keydown", (e) => {
+      const slot = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
+      if (slot != null && !e.repeat && document.body.classList.contains("playing")) fire(slot);
+    });
+  }
+  // The car's slots (sim.slots): the third button becomes its own item.
+  setSlots(slots) {
+    if (!this.slotButtons || slots.join() === this.slotIds.join()) return;
+    slots.forEach((id, slot) => {
+      const b = this.slotButtons[slot];
+      if (!b || b.dataset.item === id) return;
+      const icon = SLOT_ICONS[id];
+      b.dataset.item = id;
+      b.dataset.key = "";
+      if (icon) {
+        b.setAttribute("aria-label", icon.aria);
+        b.querySelector("svg").innerHTML = icon.svg;
+      }
+      b.querySelector(".tag").textContent = ITEMS[id]?.label || id.toUpperCase();
+      // (A timed item: the remaining-time ring and seconds.)
+      if (!b.querySelector(".ring")) {
+        const ring = document.createElement("i");
+        ring.className = "ring";
+        const left = document.createElement("em");
+        left.className = "left";
+        b.append(ring, left);
+      }
+    });
+    this.slotIds = [...slots];
+    this.itemButtons = Object.fromEntries(slots.map((id, i) => [id, this.slotButtons[i]]));
   }
   update(sim, escapeView = null) {
     const e = this.elements;
@@ -202,7 +240,8 @@ export class Interface {
   // Bottom centre: the three item slots (count, active time, disabled).
   items(sim) {
     if (!this.itemButtons) return;
-    for (const id of SLOT_ORDER) {
+    if (sim.slots) this.setSlots(sim.slots);
+    for (const id of this.slotIds) {
       const b = this.itemButtons[id];
       if (!b) continue;
       const v = itemView(sim, id);
@@ -213,10 +252,11 @@ export class Interface {
       b.classList.toggle("active", v.active);
       b.classList.toggle("empty", v.count <= 0 && !v.active);
       b.setAttribute("aria-disabled", String(!v.usable));
-      if (id === "shield") {
-        const left = b.querySelector(".left");
+      // (Timed: SHIELD, GIANT, BULLDOZER, DECOY; BOMB its fuse.)
+      const left = b.querySelector(".left");
+      if (left) {
         left.textContent = v.active ? v.remaining.toFixed(1) : "";
-        b.style.setProperty("--p", v.active ? (v.remaining / v.duration).toFixed(3) : "0");
+        b.style.setProperty("--p", v.active && v.duration ? Math.min(1, v.remaining / v.duration).toFixed(3) : "0");
       }
     }
   }

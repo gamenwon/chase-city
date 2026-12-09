@@ -1,6 +1,7 @@
 import { spawnView, inspectSpawn } from "../game/spawning.js";
 import { WreckRenderer, wreckPose } from "./wrecks.js";
 import { ItemEffects } from "./items.js";
+import { AbilityEffects } from "./abilities.js";
 import * as THREE from "three";
 import { RoadEventsRenderer } from "./road-events.js";
 import { ChaseCamera } from "./camera.js";
@@ -139,6 +140,9 @@ export class CityRenderer {
     this.weather = new Weather(this, { mobile, roadColor: theme.road });
     this.wreckRenderer = new WreckRenderer(this.scene);
     this.itemFx = new ItemEffects(this.scene);
+    // Vehicle-exclusive items: bomb, decoy car, giant, blade (the decoy is
+    // the same model as the player's MINI).
+    this.abilityFx = new AbilityEffects(this.scene, (id) => (this.gfx.on && this.gfx.vehicle(id)) || (PLAYER_MODELS[id] || TOON_MODELS[id] || playerCar)());
     this.roadEvents = new RoadEventsRenderer(this.scene);
     this.officers = new OfficerRenderer(this.scene);
     this.cityLife = new CityLifeRenderer(this.scene);
@@ -339,6 +343,7 @@ export class CityRenderer {
     this.gfx.set(on);
     this.gfx.setNight(this.tod === "night");
     this.playerModelId = null; // rebuilt with (or without) materials
+    this.abilityFx?.dropModels();
     // Every other car too: traffic, the coin carrier.
     this.cityLife?.setGfx(on ? this.gfx : null);
     this.targetView?.setGfx(on ? this.gfx : null);
@@ -495,6 +500,8 @@ export class CityRenderer {
     this.world?.update?.(sim, dt);
     // (Monster truck up on a wreck: lifted and tilted to its wheels, climb.js.)
     this.player.position.set(p.x, (p.y || 0) + (p.climbY || 0), p.z);
+    // (GIANT: the whole truck, wheels and all, at its current size.)
+    this.player.scale.setScalar(sim.vehicleScale || 1);
     this.player.rotation.order = "YXZ"; // yaw, then pitch and roll in the car's frame
     this.player.rotation.y = p.angle;
     // Nose up off a ramp, down for the landing (jumps.js).
@@ -647,6 +654,7 @@ export class CityRenderer {
       this.cells.removeNear(x, z, r);
       this.locations?.clearNear(x, z, r);
     });
+    this.abilityFx.update(sim, this.player);
     this.occlusion.update(this.camera.position, p, dt);
     if ((sim.timeOfDay || "day") !== this.tod) this.applyTimeOfDay(sim.timeOfDay || "day");
     if (this.tod === "night") {
@@ -767,6 +775,7 @@ export class CityRenderer {
     this.roadEvents.reset();
     this.wreckRenderer.reset();
     this.itemFx.reset();
+    this.abilityFx.reset();
     this.officers.reset();
     this.cityLife.reset();
     this.pickups.reset();

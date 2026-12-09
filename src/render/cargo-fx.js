@@ -91,17 +91,14 @@ export function crateMesh(color, letter) {
   return g;
 }
 
-// (Per car model: where the package rides - on the load bed of the
-// trucks, on the roof of the rest - as a share of the model's own box,
-// and its size. Fitted from each model's bounding box, so a new model
-// still gets a place.)
-const SEAT = {
-  starter: { back: 0.12, scale: 1.05 },
-  super: { back: 0.18, scale: 1.0 },
-  mini: { back: 0.05, scale: 0.9 },
-  monster: { back: 0.28, scale: 1.25, bed: true },
-  armored: { back: 0.12, scale: 1.25 },
-};
+// Where the carried package rides, the same on every car: centred over
+// the car (its own bounding box, so any model gets a place), floating a
+// small gap above the highest point of its roof (nothing of the car
+// inside it), at one size for all cars. A child of the car's model, so it
+// follows its position, heading, pitch and roll on slopes, decks and the
+// elevated road; a GIANT truck's own scale is undone (same size, the gap
+// over its bigger roof).
+export const CARGO_SEAT = Object.freeze({ scale: 1.0, gap: 0.35, bob: 0.08, half: 0.55 });
 
 export class CargoFx {
   constructor(scene) {
@@ -190,30 +187,26 @@ export class CargoFx {
   // model's own bounding box, measured once per model.
   seat(model, id) {
     if (this.seatCache.has(id)) return this.seatCache.get(id);
-    const pos = model.position.clone(), rot = model.rotation.clone();
+    const pos = model.position.clone(), rot = model.rotation.clone(), sc = model.scale.clone();
     model.position.set(0, 0, 0);
     model.rotation.set(0, 0, 0);
+    model.scale.set(1, 1, 1);
     model.updateMatrixWorld(true);
     const box = new THREE.Box3();
     // (The body only: no shadow planes, no x-ray copies, no sprites.)
     model.traverse((o) => {
-      if (!o.isMesh || o.userData?.xray || o.material?.transparent) return;
+      if (!o.isMesh || o.userData?.xray || o.material?.transparent || o.userData?.bladePart || o.userData?.cargo) return;
       o.geometry.computeBoundingBox?.();
       const b = o.geometry.boundingBox?.clone().applyMatrix4(o.matrixWorld);
       if (b) box.union(b);
     });
     model.position.copy(pos);
     model.rotation.copy(rot);
+    model.scale.copy(sc);
     model.updateMatrixWorld(true);
-    const s = SEAT[id] || { back: 0.1, scale: 0.85 };
-    const size = box.getSize(new THREE.Vector3());
-    // The car's long axis is its local z; "back" is toward -z (the car
-    // drives toward +z in its own frame).
-    const long = size.z >= size.x ? "z" : "x";
-    const len = long === "z" ? size.z : size.x;
-    const back = s.back * len;
-    const top = s.bed ? box.min.y + size.y * 0.62 : box.max.y;
-    const seat = { x: long === "x" ? -back : 0, z: long === "z" ? -back : 0, y: top + 0.55 * s.scale, scale: s.scale };
+    const c = box.getCenter(new THREE.Vector3());
+    // (top: the roof's highest point in the model's own frame.)
+    const seat = { x: c.x, z: c.z, top: box.max.y, scale: CARGO_SEAT.scale };
     this.seatCache.set(id, seat);
     return seat;
   }
@@ -242,10 +235,16 @@ export class CargoFx {
         this.carried = crate;
       }
       if (crate.parent !== model) model.add(crate);
-      const s = this.seat(model, modelId);
-      crate.position.set(s.x, s.y + Math.abs(Math.sin(sim.elapsed * 6)) * 0.05, s.z);
+      crate.traverse((o) => (o.userData.cargo = true));
+      const seat = this.seat(model, modelId);
+      // (In the model's frame: the gap and the crate's size are undone by
+      // the model's own scale - a GIANT truck - so they stay the same.)
+      const k = model.scale.x || 1, S = CARGO_SEAT;
+      const s = { x: seat.x, z: seat.z, y: seat.top + (S.gap + S.half * S.scale) / k, scale: S.scale / k };
+      this.lastSeat = s;
+      crate.position.set(s.x, s.y + ((0.5 + 0.5 * Math.sin(sim.elapsed * 3.2)) * S.bob) / k, s.z);
       crate.scale.setScalar(s.scale);
-      crate.rotation.set(0, 0, 0);
+      crate.rotation.set(0, Math.sin(sim.elapsed * 1.3) * 0.06, 0);
       // (Just picked up - magnetic, game/magnet.js: it flies from where it
       // waited onto its seat on the car, on a little arc, turning once.)
       const t = item.pull ? (sim.elapsed - item.pull.at) / MAGNET.pull : 1;

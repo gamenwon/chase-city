@@ -1,5 +1,6 @@
 import { resetDurability, hurt, hurtImpact, hurtPolice, pushHitFx } from "./durability.js";
 import { resetItems, useItem } from "./items.js";
+import { updateAbilities, endAllAbilities, policeTarget, bladeFactor } from "./abilities.js";
 import { ChaseCamera } from "../render/camera.js";
 import { CONFIG, clamp, angleDelta } from "./config.js";
 import { RoadNavigation, distance } from "./navigation.js";
@@ -513,10 +514,12 @@ export class Simulation {
           nz = body.z - predicted.z,
           length = Math.hypot(nx, nz);
         if (length > 1e-8) {
-          body.lastImpact = Math.max(
-            body.lastImpact,
-            Math.max(0, -(body.vx * nx + body.vz * nz) / length),
-          );
+          const into = Math.max(0, -(body.vx * nx + body.vz * nz) / length);
+          if (into >= body.lastImpact) {
+            body.lastHitNx = -nx / length;
+            body.lastHitNz = -nz / length;
+          }
+          body.lastImpact = Math.max(body.lastImpact, into);
           if (body === this.player) {
             const ux = nx / length,
               uz = nz / length,
@@ -594,14 +597,18 @@ export class Simulation {
       this.pushedWrecks.clear();
     }
     // A hard hit on an overpass pillar damages it (V2.1).
+    // (A DECOY is a phantom: it breaks nothing.)
+    if (body.isDecoy) body.lastObstacle = null;
+    // (BULLDOZER: the blade's power on what it meets head-on.)
+    const blade = body === this.player && this.blade ? bladeFactor(this, body.lastHitNx || 0, body.lastHitNz || 0) : 1;
     if (body.lastObstacle?.kind === "pillar" && body.lastImpact > 0) {
       const s = this.vehicle.stats;
-      const mass = body === this.player ? (s.mass || 1) * (s.env || 1) : 1.2;
+      const mass = body === this.player ? (s.mass || 1) * (s.env || 1) * blade : 1.2;
       hitPillar(this, body.lastObstacle, body.lastImpact, mass);
     }
     // ...or on the wall of a low-rise building: it may break through.
     if (body.lastObstacle?.kind === "bcell" && body.lastImpact > 0) {
-      const mass = body === this.player ? (this.vehicle.stats.mass || 1) * (this.vehicle.stats.env || 1) : body.health != null && body.role ? 1.2 : 1;
+      const mass = body === this.player ? (this.vehicle.stats.mass || 1) * (this.vehicle.stats.env || 1) * blade : body.health != null && body.role ? 1.2 : 1;
       if (hitWall(this, body, body.lastObstacle, body.lastImpact, mass, v0)) hit = false;
     }
     body.lastObstacle = null;
@@ -617,7 +624,7 @@ export class Simulation {
     const depth = c.blastDepth || 0;
     this.stats.explosions++;
     // (CITY CHAOS: a car the player rammed or crushed is the player's.)
-    if (this.chaos) chaosDestroyed(this, "police", `police:${c.id}:${c.generation ?? 0}`, c.x, c.z, depth, ["rammed", "crushed"].includes(c.lastDamageCause), (c.y || 0) + 2.4);
+    if (this.chaos) chaosDestroyed(this, "police", `police:${c.id}:${c.generation ?? 0}`, c.x, c.z, depth, ["rammed", "crushed", "bomb"].includes(c.lastDamageCause), (c.y || 0) + 2.4);
     awardCoins(this, `police:${c.id}:${c.generation ?? 0}`, "police", c.x, c.z, depth, (c.y || 0) + 2.4);
     if (c.lastDamageCause === "blast") this.stats.chainExplosions++;
     const crashSpeed = Math.hypot(c.vx, c.vz);
@@ -1025,7 +1032,8 @@ export class Simulation {
         const ownHit = Math.max(0, p.vx * nx + p.vz * nz);
         // (A roadblock car parked across the road is climbed at almost any
         // speed: the monster truck goes over roadblocks.)
-        if (car.climbs && c.mode !== "contain" && c.heavy !== "armored" && (braced ? ownHit > 3 : ownHit > 12 && closing > 6) && !(c.climbedAt > this.elapsed - 1)) {
+        // (GIANT: crushed at a much lower closing speed.)
+        if (car.climbs && c.mode !== "contain" && c.heavy !== "armored" && (braced ? ownHit > 3 : ownHit > (car.crushHit ?? 12) && closing > (car.crushClosing ?? 6)) && !(c.climbedAt > this.elapsed - 1)) {
           c.climbedAt = this.elapsed;
           c.health = 0;
           c.lastDamageCause = "crushed";
@@ -1038,14 +1046,26 @@ export class Simulation {
         // any vehicle, as for the classic car: heavy cars are not immune to
         // a legitimate arrest.)
         const cordon = c.mode === "contain" || this.arrest > 0;
-        const share = braced ? (car.breakBlocks && !cordon ? 0.12 : 0) : cordon ? Math.min(0.2, 0.2 * mass) : Math.min(0.75, Math.max(0.08, 0.2 + ((mass - 1) / 1.5) * 0.5));
+        // BULLDOZER: a police car met by the blade is shoved aside (not in
+        // a cordon holding the car for an arrest: that stays one).
+        const blade = this.blade && !cordon ? bladeFactor(this, nx, nz) : 1;
+        const share = braced ? (car.breakBlocks && !cordon ? (blade > 1 ? 0.45 : 0.12) : 0) : cordon ? Math.min(0.2, 0.2 * mass) : blade > 1 ? 0.9 : Math.min(0.75, Math.max(0.08, 0.2 + ((mass - 1) / 1.5) * 0.5));
         p.x -= nx * (depth * (1 - share) + 0.001);
         p.z -= nz * (depth * (1 - share) + 0.001);
         c.x += nx * depth * share;
         c.z += nz * depth * share;
-        const keep = car.retain ?? 0;
+        const keep = blade > 1 ? Math.max(car.retain ?? 0, 0.92) : car.retain ?? 0;
         p.vx -= nx * closing * 0.9 * (1 - keep);
         p.vz -= nz * closing * 0.9 * (1 - keep);
+        if (blade > 1) {
+          // (To the side it is on, off the blade.)
+          const fx = -Math.sin(p.angle), fz = -Math.cos(p.angle);
+          const side = (c.x - p.x) * -fz + (c.z - p.z) * fx >= 0 ? 1 : -1;
+          const kick = Math.min(12, 3 + closing * 0.7) / cm;
+          c.vx += -fz * side * kick + fx * kick * 0.35;
+          c.vz += fx * side * kick + fz * kick * 0.35;
+          this.itemStats.bladeShoves = (this.itemStats.bladeShoves || 0) + 1;
+        }
         // A light car bounces back off.
         if (mass < 1) {
           p.vx -= nx * closing * 0.3 * (1 - mass);
@@ -1061,7 +1081,7 @@ export class Simulation {
         // (Only the player's own hit, not a police car ramming it.)
         if (ownHit > 8 && closing > 8 && (car.impact || 1) > 1 && c.mode !== "contain" && this.elapsed - (c.playerHitAt ?? -9) > 0.4) {
           c.playerHitAt = this.elapsed;
-          c.health -= ((Math.min(closing, ownHit) - 8) * 2.6 * Math.max(0, (car.impact || 1) - 1)) / cm;
+          c.health -= ((Math.min(closing, ownHit) - 8) * 2.6 * Math.max(0, (car.impact || 1) * blade - 1)) / cm;
           pushHitFx(this, { kind: "police", x: (p.x + c.x) / 2, z: (p.z + c.z) / 2 });
           if (c.health <= 0) c.lastDamageCause = "rammed";
         }
@@ -1082,7 +1102,7 @@ export class Simulation {
             p.vz -= nz * push * k;
           }
         }
-        p.speed = Math.max(0, p.speed - closing * 0.25 * (1 - (car.retain ?? 0)));
+        p.speed = Math.max(0, p.speed - closing * 0.25 * (1 - keep));
       }
     }
   }
@@ -1130,6 +1150,9 @@ export class Simulation {
     this.hitCooldown -= dt;
     const p = this.player;
     updateWrecks(this);
+    // Timed item effects (abilities.js): expiry, the decoy car, the
+    // bulldozer blade's sweep, the giant's size, the bombs' fuses.
+    updateAbilities(this, dt);
     // (A shoved wreck moves in place: physics sees it at once; police
     // routing keeps its clearance cache until the next real change, as a
     // full navigation refresh on every shove made a car pushing a pile of
@@ -1270,11 +1293,13 @@ export class Simulation {
       }
       c.wallCooldown = Math.max(0, (c.wallCooldown || 0) - dt);
       c.pairCooldown = Math.max(0, (c.pairCooldown || 0) - dt);
-      steerPolice(c, i, p, dt, this.navigation, this.police, this.elapsed);
+      // (Lured by a DECOY: it chases the decoy for a while instead.)
+      const goal = c.lureUntil != null ? policeTarget(this, c) : p;
+      steerPolice(c, i, goal, dt, this.navigation, this.police, this.elapsed);
       // Up a ramp only to chase the player onto the elevated road, or on a
       // route that runs over it.
-      c.noRamp = !(p.level === 1 || c.route?.some((q) => q.level === 1));
-      trafficBrake(c, this.police, p, dt);
+      c.noRamp = !(goal.level === 1 || c.route?.some((q) => q.level === 1));
+      trafficBrake(c, this.police, goal, dt);
       if (c.boostTimer > 0) this.stats.boostSeconds += dt;
       const policeHit = this.move(c, dt, CONFIG.policeRadius);
       updateJump(this, c, dt, 1.2);
@@ -1493,5 +1518,7 @@ export class Simulation {
     }
     else if (this.arrest >= CONFIG.arrestSeconds) this.result = "arrested";
     updateMission(this);
+    // The run is over: item effects stop with it.
+    if (this.result) endAllAbilities(this, this.result);
   }
 }

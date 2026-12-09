@@ -1,5 +1,8 @@
 // Usable items (shared by every map and mission): three slots on the HUD,
-// REPAIR, SHIELD and CLEAR. One system for all of them:
+// REPAIR and SHIELD for every car, the third the car's own item (BASIC
+// CLEAR, SPEED BOMB, MINI DECOY, MONSTER GIANT, ARMORED BULLDOZER; see
+// abilities.js for the exclusive effects and their shared lifecycle). One
+// system for all of them:
 //
 //   ITEMS        definitions: id, slot order, kind ("instant" or
 //                "duration"), configurable values
@@ -15,14 +18,33 @@
 // validate / apply (and, for a timed one, the effect read where it acts).
 import { heal } from "./durability.js";
 import { clearDebris } from "./clear.js";
+import { slotsFor, resetAbilities, abilityActive, abilityRemaining, dropBomb, decoyBlocked, startDecoy, giantBlocked, startGiant, startBulldozer } from "./abilities.js";
 
 export const ITEMS = Object.freeze({
   repair: Object.freeze({ id: "repair", label: "REPAIR", kind: "instant", share: 0.3 }),
   shield: Object.freeze({ id: "shield", label: "SHIELD", kind: "duration", duration: 5 }),
   clear: Object.freeze({ id: "clear", label: "CLEAR", kind: "instant", radius: 15 }),
+  // SPEED: dropped behind the car, goes off after `delay` s; police within
+  // `core` m are destroyed, further out damaged with distance up to
+  // `radius`; the boss loses `bossShare` of its full durability; the
+  // player's own car is hurt inside the radius (not under SHIELD).
+  bomb: Object.freeze({ id: "bomb", label: "BOMB", kind: "fuse", vehicle: "super", delay: 1.5, radius: 8, core: 4, bossShare: 0.3, player: 14, back: 3.2, duration: 1.5 }),
+  // MINI: a second MINI drives off for `duration` s; police within
+  // `lureRange` chase it up to `police` s, the boss up to `boss` s.
+  decoy: Object.freeze({ id: "decoy", label: "DECOY", kind: "duration", vehicle: "mini", duration: 5, police: 5, boss: 2, lureRange: 70, speed: 21, turn: 3.2, minGoal: 35, maxGoal: 90 }),
+  // MONSTER: `scale` x size (body, wheels, collision), `power` x destruction
+  // for `duration` s, growing / shrinking over `grow` s.
+  giant: Object.freeze({ id: "giant", label: "GIANT", kind: "duration", vehicle: "monster", duration: 5, scale: 1.5, power: 2, mass: 1.5, grow: 0.6, room: 0.1, climbCap: 0.85, climbBite: 0.95, crushHit: 5, crushClosing: 2 }),
+  // ARMORED: a front blade for `duration` s: `power` x destruction within
+  // `arc` degrees of straight ahead, wrecks in front pushed aside.
+  bulldozer: Object.freeze({ id: "bulldozer", label: "BULLDOZER", kind: "duration", vehicle: "armored", duration: 5, power: 3, arc: 55, deploy: 0.45, blade: 1.75, reach: 1.6, sideStep: 0.22, navEvery: 1 }),
 });
+// The BASIC car's slots (every car: REPAIR, SHIELD, then its own item:
+// slotsFor in abilities.js).
 export const SLOT_ORDER = Object.freeze(["repair", "shield", "clear"]);
-export const ITEM_CONFIG = Object.freeze({ start: Object.freeze({ repair: 1, shield: 1, clear: 1 }) });
+export { slotsFor };
+// Start quantities: one of each common item, one of the car's own.
+export const ITEM_CONFIG = Object.freeze({ start: Object.freeze({ repair: 1, shield: 1, clear: 1 }), exclusive: 1 });
 
 // What each item does. validate: null when it can be used, else why not
 // (the item is then not consumed). apply: the effect; returns details for
@@ -43,11 +65,29 @@ const EFFECTS = {
     validate: () => null,
     apply: (sim, def) => clearDebris(sim, sim.player.x, sim.player.z, def.radius),
   },
+  bomb: {
+    validate: (sim) => (sim.player.recover || sim.player.tunnel ? "busy" : null),
+    apply: (sim, def) => dropBomb(sim, def),
+  },
+  decoy: {
+    validate: (sim, def) => (abilityActive(sim, def.id) ? "active" : decoyBlocked(sim)),
+    apply: (sim, def) => startDecoy(sim, def),
+  },
+  giant: {
+    validate: (sim, def) => (abilityActive(sim, def.id) ? "active" : giantBlocked(sim, def)),
+    apply: (sim, def) => startGiant(sim, def),
+  },
+  bulldozer: {
+    validate: (sim, def) => (abilityActive(sim, def.id) ? "active" : sim.player.recover || sim.player.tunnel ? "busy" : null),
+    apply: (sim, def) => startBulldozer(sim, def),
+  },
 };
 
 export function resetItems(sim, config = sim.itemConfig || ITEM_CONFIG) {
+  resetAbilities(sim);
+  sim.slots = slotsFor(sim.vehicleId);
   sim.items = {};
-  for (const id of SLOT_ORDER) sim.items[id] = { count: config.start[id] ?? 0, used: 0, lastUsedAt: null };
+  for (const [i, id] of sim.slots.entries()) sim.items[id] = { count: config.start[id] ?? (i === 2 ? config.exclusive ?? 0 : 0), used: 0, lastUsedAt: null };
   sim.shieldUntil = -Infinity;
   sim.itemStats = { used: 0, refused: 0 };
 }
@@ -84,13 +124,17 @@ export function useItem(sim, id) {
 export function itemView(sim, id) {
   const slot = sim.items?.[id] || { count: 0 };
   const def = ITEMS[id];
-  const active = id === "shield" && shieldActive(sim);
+  // (Timed: SHIELD, the exclusive effects; BOMB counts down its fuse.)
+  const bomb = id === "bomb" && sim.bombs?.length ? sim.bombs[sim.bombs.length - 1] : null;
+  const active = id === "shield" ? shieldActive(sim) : id === "bomb" ? !!bomb : abilityActive(sim, id);
+  const remaining = !active ? 0 : id === "shield" ? Math.max(0, sim.shieldUntil - sim.elapsed) : bomb ? Math.max(0, bomb.fuseAt - sim.elapsed) : abilityRemaining(sim, id);
   return {
     id,
+    label: def?.label || id.toUpperCase(),
     count: slot.count,
     active,
-    remaining: active ? Math.max(0, sim.shieldUntil - sim.elapsed) : 0,
-    duration: def.duration || 0,
+    remaining,
+    duration: def?.duration || 0,
     usable: !itemBlocked(sim, id),
     reason: itemBlocked(sim, id),
   };

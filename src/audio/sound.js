@@ -816,6 +816,35 @@ export class SoundSystem {
               this.voice("rumble", 0.55, 200, 0);
               [880, 660, 440].forEach((hz, i) => this.voice("tone", 0.4, hz, i * 0.05));
             }
+            // Exclusive items (abilities.js).
+            else if (event.item === "bomb") {
+              if (event.phase === "defuse") continue;
+              // Dropped: a clank, then the fuse ticking faster to the blast.
+              this.voice("metal", 0.6, 200, 0);
+              const fuse = event.fuse || 1.5;
+              for (let t = 0.12, gap = 0.36; t < fuse - 0.04; t += gap, gap = Math.max(0.09, gap * 0.78))
+                this.voice("tone", 0.45, 1320 + t * 380, t);
+            } else if (event.item === "decoy") {
+              if (event.phase === "vanish") this.voice("pop", 0.5, 200, 0), this.voice("whoosh", 0.4, 200, 0.02);
+              else if (!event.phase) {
+                this.voice("whoosh", 0.7, 200, 0);
+                [660, 990, 660, 990].forEach((hz, i) => this.voice("tone", 0.35, hz, 0.04 + i * 0.06));
+              }
+            } else if (event.item === "giant") {
+              if (event.phase === "end") [330, 247, 196].forEach((hz, i) => this.voice("tone", 0.4, hz, i * 0.08));
+              else if (!event.phase) {
+                this.voice("rumble", 0.7, 200, 0);
+                this.voice("bonk", 0.6, 200, 0.02);
+                [131, 196, 262, 392].forEach((hz, i) => this.voice("tone", 0.45, hz, i * 0.09));
+              }
+            } else if (event.item === "bulldozer") {
+              if (event.phase === "end") this.voice("metal", 0.4, 200, 0);
+              else if (!event.phase) {
+                this.voice("metal", 0.7, 200, 0);
+                this.voice("thud", 0.7, 200, 0.18);
+                this.voice("buzz", 0.5, 200, 0.05);
+              }
+            }
             continue;
           }
           // CARGO RUN (environment pass): loaded - a bright two-note

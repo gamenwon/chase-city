@@ -797,11 +797,12 @@ export function policeContact(a, b) {
   let depth = Infinity,
     normal = null;
   for (const axis of [...aa, ...bb]) {
-    const project = (axes) =>
-      Math.abs(axis.x * axes[0].x + axis.z * axes[0].z) * 1.05 +
-      Math.abs(axis.x * axes[1].x + axis.z * axes[1].z) * 1.8;
+    // (A GIANT truck's box is scaled with it: abilities.js.)
+    const project = (axes, k) =>
+      (Math.abs(axis.x * axes[0].x + axis.z * axes[0].z) * 1.05 +
+        Math.abs(axis.x * axes[1].x + axis.z * axes[1].z) * 1.8) * k;
     const offset = dx * axis.x + dz * axis.z,
-      overlap = project(aa) + project(bb) - Math.abs(offset);
+      overlap = project(aa, a.giantScale || 1) + project(bb, b.giantScale || 1) - Math.abs(offset);
     if (overlap <= 0) return null;
     if (overlap < depth) {
       depth = overlap;

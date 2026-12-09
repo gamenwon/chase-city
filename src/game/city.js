@@ -8,6 +8,7 @@ import { overpassLocal, overpassGapAt } from "./overpass.js";
 import { resolveBuilding } from "../world/layout.js";
 import { blastHeight } from "./wrecks.js";
 import { crashAttribution } from "./attribution.js";
+import { bladeFactor } from "./abilities.js";
 
 // V1.9 city life: destructible street props, pedestrians and civilian
 // traffic. Everything here is lightweight arcade physics (circles, simple
@@ -453,7 +454,9 @@ export function hitProps(sim, city, car, radius, isPlayer, ram = 1) {
       sim.elapsed - car.propContact.at > 0.35;
     car.propContact = { id: prop.id, at: sim.elapsed };
     city.stats.propHits++;
-    const breakAt = isPlayer ? playerBreakAt(prop, 1 / ram) : (prop.breakAt ?? spec.breakAt) * ram;
+    // (BULLDOZER: the blade's power on what it meets head-on.)
+    const blade = isPlayer && sim.blade ? bladeFactor(sim, nx, nz) : 1;
+    const breakAt = isPlayer ? playerBreakAt(prop, blade / ram) : (prop.breakAt ?? spec.breakAt) * ram;
     if (impact >= breakAt) {
       breakProp(sim, city, prop, car, impact);
       // Uprooting a big tree is still a hard knock (less than not moving it).
@@ -671,7 +674,7 @@ function spawnPedestrian(sim, city) {
 }
 
 function vehicles(sim, city) {
-  const list = [{ car: sim.player, r: CONFIG.radius, who: "player" }];
+  const list = [{ car: sim.player, r: CONFIG.radius * (sim.vehicleScale || 1), who: "player" }];
   for (const c of sim.police)
     if (c.state === "active")
       list.push({ car: c, r: CONFIG.policeRadius, who: "police" });
@@ -1394,11 +1397,21 @@ function updateTraffic(sim, city, dt) {
     const m = t.parked || t.state === "wreck" ? 1.6 : 1;
     // The player's car is heavier the sturdier it is (a heavy car shoves
     // a civilian car further and loses less itself).
-    const pm = 1.3 * (sim.vehicle?.stats.mass || 1);
+    // (BULLDOZER: a car met head-on by the blade weighs next to nothing
+    // against it and is pushed off to the side; GIANT: a bigger body.)
+    const blade = sim.blade && lvl(p) === lvl(t) ? bladeFactor(sim, t.x - p.x, t.z - p.z) : 1;
+    const pm = 1.3 * (sim.vehicle?.stats.mass || 1) * blade;
     // (Monster truck: a wrecked car is driven up over, not shoved - it
     // stays where it lies; climb.js.)
-    let closing = lvl(p) === lvl(t) && !canClimbCar(sim, p, t) ? bump(p, CONFIG.radius, pm, t, 1.1, m) : 0;
+    let closing = lvl(p) === lvl(t) && !canClimbCar(sim, p, t) ? bump(p, CONFIG.radius * (sim.vehicleScale || 1), pm, t, 1.1, m) : 0;
     const vs = sim.vehicle?.stats || {};
+    if (closing > 0 && blade > 1) {
+      const fx = -Math.sin(p.angle), fz = -Math.cos(p.angle);
+      const side = (t.x - p.x) * -fz + (t.z - p.z) * fx >= 0 ? 1 : -1;
+      const kick = Math.min(9, 2 + closing * 0.6);
+      t.vx += -fz * side * kick;
+      t.vz += fx * side * kick;
+    }
     // Monster truck: a civilian car hit at speed is climbed over and
     // flipped (the truck barely slows).
     if (closing > 5 && vs.climbs && t.state !== "wreck") {
@@ -1408,13 +1421,13 @@ function updateTraffic(sim, city, dt) {
       p.speed = Math.max(p.speed, (vs.topSpeed || 24) * 0.8);
     }
     if (closing > 0) {
-      p.speed = Math.max(0, p.speed - closing * 0.4 * (1 - (vs.retain ?? 0)));
+      p.speed = Math.max(0, p.speed - closing * 0.4 * (1 - (blade > 1 ? Math.max(0.92, vs.retain ?? 0) : vs.retain ?? 0)));
       hurtImpact(sim, "civilian", closing, `car:${t.id}`);
       if (closing > 3) {
         city.stats.trafficCollisions++;
         t.playerHitAt = sim.elapsed;
         // A heavier, harder car wrecks it sooner (vehicle impact power).
-        damageTraffic(sim, city, t, closing * Math.sqrt(vs.impact || 1), true);
+        damageTraffic(sim, city, t, closing * Math.sqrt((vs.impact || 1) * blade), true);
         if (t.state === "drive") {
           t.state = "yield";
           t.timer = 2.5;

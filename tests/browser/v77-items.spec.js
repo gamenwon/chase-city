@@ -1,0 +1,156 @@
+import { test, expect } from "@playwright/test";
+
+// v77 vehicle exclusive items in the real game (render + sim at the
+// browser's own frame rate): each class shows REPAIR, SHIELD and its own
+// third slot in the HUD; the 3 key uses it once (a second press does
+// nothing), timed items show their remaining seconds and the effect is
+// drawn (bomb mesh, decoy MINI, GIANT scale, the blade); on PORT CARGO RUN
+// the carried package floats centred over the roof of every class at the
+// same gap and the same world size, also while GIANT or the blade is out.
+const OUT = "test-results/v77";
+const SLOT3_IN_PAGE = { monster: "giant", armored: "bulldozer" };
+const SLOT3 = { starter: "clear", super: "bomb", mini: "decoy", monster: "giant", armored: "bulldozer" };
+
+async function start(page, map, seed, veh, mission) {
+  await page.goto(`/?debug&seed=${seed}&map=${map}`);
+  await page.waitForFunction(() => window.__CHASE__);
+  await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
+  await page.evaluate(([v, m]) => { window.__CHASE__.progress.selectVehicle(v); window.__CHASE__.chooseMission(m); }, [veh, mission]);
+  await page.evaluate(() => document.querySelector("#start").click());
+  await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.started, null, { timeout: 120000 });
+  // The car parked on an open stretch of street; police far off.
+  return page.evaluate(() => {
+    const s = window.__CHASE__.sim, p = s.player;
+    s.policeEnabled = false;
+    s.police.forEach((q) => Object.assign(q, { x: 3000 + q.id * 9, z: 3000, vx: 0, vz: 0 }));
+    const clear = (x, z, r) => s.navigation.allowed({ x, z, level: 0 }) && !s.nearSolids(x, z, r + 4).some((b) => b.solid !== false && Math.abs(b.x - x) < b.w / 2 + r && Math.abs(b.z - z) < b.d / 2 + r);
+    let best = null;
+    for (const n of s.navigation.nodes || []) {
+      if ((n.level || 0) !== 0 || !clear(n.x, n.z, 9)) continue;
+      const d = Math.hypot(n.x, n.z);
+      if (!best || d < best.d) best = { x: n.x, z: n.z, d };
+    }
+    if (best) Object.assign(p, { x: best.x, z: best.z, vx: 0, vz: 0, y: s.groundHeight?.(best.x, best.z) ?? p.y });
+    return { at: best, vehicle: s.vehicleId };
+  });
+}
+
+// Frames of the game's own clock (requestAnimationFrame), not wall time.
+const frames = (page, n) => page.evaluate((n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+// Game seconds (the sim's own clock), checked once per frame: a slow
+// software-rendered frame may step the sim several times.
+const simWait = (page, secs) => page.evaluate((secs) => new Promise((r) => { const s = window.__CHASE__.sim, t0 = s.elapsed; const f = () => (s.elapsed - t0 >= secs ? r(s.elapsed - t0) : requestAnimationFrame(f)); requestAnimationFrame(f); }), secs);
+
+for (const [veh, id] of Object.entries(SLOT3)) {
+  test(`HUD slot 3 and the 3 key: ${veh} → ${id}`, async ({ page }) => {
+    test.setTimeout(240000);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await start(page, "downtown", 7, veh, "cityChaos");
+    const hud = await page.evaluate(() => [...document.querySelectorAll("#items [data-item]")].map((b) => ({ id: b.dataset.item, tag: b.querySelector(".tag")?.textContent, aria: b.getAttribute("aria-label") })));
+    expect(hud.map((h) => h.id)).toEqual(["repair", "shield", id]);
+    expect(hud[2].tag).toBe(id.toUpperCase());
+    expect(hud[2].aria).toBeTruthy();
+    expect(await page.evaluate(() => window.__CHASE__.sim.slots)).toEqual(["repair", "shield", id]);
+
+    await page.keyboard.press("Digit3");
+    await simWait(page, 0.1);
+    const used = await page.evaluate((id) => {
+      const s = window.__CHASE__.sim, r = window.__CHASE__.renderer, b = document.querySelector(`#items [data-item="${id}"]`);
+      return {
+        count: s.items[id].count, used: s.items[id].used,
+        active: Object.keys(s.abilities || {}), bombs: s.bombs?.length || 0, decoy: !!s.decoy,
+        left: b.querySelector(".left")?.textContent || "", hpBefore: s.hp,
+        bombMesh: r.abilityFx.bombs.some((m) => m.g.visible && m.ring.visible),
+        decoyMesh: !!r.abilityFx.decoyModel?.visible,
+      };
+    }, id);
+    expect(used.count).toBe(0);
+    expect(used.used).toBe(1);
+    if (id === "bomb") { expect(used.bombs).toBe(1); expect(used.bombMesh).toBe(true); expect(Number(used.left)).toBeGreaterThan(0); }
+    if (id === "decoy") { expect(used.decoy).toBe(true); expect(used.decoyMesh).toBe(true); expect(used.active).toContain("decoy"); expect(Number(used.left)).toBeGreaterThan(4); }
+    if (id === "giant" || id === "bulldozer") { expect(used.active).toContain(id); expect(Number(used.left)).toBeGreaterThan(4); }
+    await simWait(page, 1.2);
+    const mid = await page.evaluate(() => {
+      const s = window.__CHASE__.sim, r = window.__CHASE__.renderer;
+      let blade = 0;
+      r.player.traverse((o) => { if (o.userData?.bladePart && o.visible) blade++; });
+      return { scale: r.player.scale.x, vehicleScale: s.vehicleScale || 1, blade, deployed: s.blade?.deployed ?? 0 };
+    });
+    if (id === "giant") { expect(mid.vehicleScale).toBeGreaterThan(1.3); expect(mid.scale).toBeCloseTo(mid.vehicleScale, 2); }
+    if (id === "bulldozer") { expect(mid.deployed).toBeGreaterThan(0.5); expect(mid.blade).toBeGreaterThan(0); }
+    await page.screenshot({ path: `${OUT}/${veh}-${id}.png` });
+    // Once per run: pressing again changes nothing.
+    await page.keyboard.press("Digit3");
+    await frames(page, 4);
+    expect(await page.evaluate((id) => window.__CHASE__.sim.items[id].used, id)).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
+
+// The carried package's world box against the car's own body box.
+async function seatOf(page) {
+  return page.evaluate(async () => {
+    const T = await import("/node_modules/three/build/three.module.js");
+    const r = window.__CHASE__.renderer, m = r.player;
+    m.updateMatrixWorld(true);
+    const body = new T.Box3(), crate = new T.Box3();
+    m.traverse((o) => {
+      if (!o.isMesh || !o.visible) return;
+      const ok = (q) => { for (; q && q !== m; q = q.parent) if (!q.visible) return false; return true; };
+      if (!ok(o)) return;
+      o.geometry.computeBoundingBox?.();
+      const b = o.geometry.boundingBox?.clone().applyMatrix4(o.matrixWorld);
+      if (!b) return;
+      if (o.userData?.cargo) crate.union(b);
+      else if (!o.userData?.xray && !o.material?.transparent && !o.userData?.bladePart) body.union(b);
+    });
+    const bc = body.getCenter(new T.Vector3()), cc = crate.getCenter(new T.Vector3()), cs = crate.getSize(new T.Vector3());
+    return { gap: crate.min.y - body.max.y, dx: cc.x - bc.x, dz: cc.z - bc.z, size: Math.max(cs.x, cs.z), height: cs.y, empty: crate.isEmpty() };
+  });
+}
+
+test("cargo rides centred over all five roofs, same gap and size, also GIANT and BULLDOZER", async ({ page }) => {
+  test.setTimeout(900000);
+  const all = {};
+  for (const veh of Object.keys(SLOT3)) {
+    await start(page, "port", 3, veh, "cargoRun");
+    await page.evaluate(() => {
+      const s = window.__CHASE__.sim, item = s.pickups.find((q) => q.cargo);
+      Object.assign(item, { taken: true, state: "carried", takenAt: s.elapsed - 5, pull: undefined });
+      s.cargo.carried = [item];
+    });
+    await frames(page, 20);
+    const st = await seatOf(page);
+    all[veh] = { base: st };
+    await page.screenshot({ path: `${OUT}/cargo-${veh}.png` });
+    if (veh === "monster" || veh === "armored") {
+      await page.keyboard.press("Digit3");
+      await simWait(page, 1.2);
+      const act = await page.evaluate(() => { const s = window.__CHASE__.sim; return { active: Object.keys(s.abilities), used: s.items[s.slots[2]].used }; });
+      expect(act.used, veh).toBe(1);
+      expect(act.active, veh).toContain(SLOT3_IN_PAGE[veh]);
+      const on = await seatOf(page);
+      all[veh].item = on;
+      all[veh].scale = await page.evaluate(() => window.__CHASE__.renderer.player.scale.x);
+      await page.screenshot({ path: `${OUT}/cargo-${veh}-${SLOT3[veh]}.png` });
+    }
+  }
+  console.log(JSON.stringify(all));
+  const sizes = [];
+  for (const [veh, v] of Object.entries(all)) {
+    for (const st of [v.base, v.item].filter(Boolean)) {
+      expect(st.empty, veh).toBe(false);
+      // Above the roof with a gap (0.35 m, plus a bob of at most 0.08 m).
+      expect(st.gap, veh).toBeGreaterThan(0.3);
+      expect(st.gap, veh).toBeLessThan(0.5);
+      // Centred on the body (the car may be turned: world x/z both).
+      expect(Math.hypot(st.dx, st.dz), veh).toBeLessThan(0.25);
+      sizes.push(st.height);
+    }
+  }
+  expect(all.monster.scale).toBeGreaterThan(1.4);
+  // The same world size on every car and during GIANT (crate height).
+  const lo = Math.min(...sizes), hi = Math.max(...sizes);
+  expect(hi / lo).toBeLessThan(1.05);
+});

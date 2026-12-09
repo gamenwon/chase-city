@@ -85,7 +85,8 @@ export function gatePoliceDeath(sim, c) {
 
 export function attributionTag(sim, c) {
   if (c?.lastDamageCause === "blast") return "chain";
-  if (["rammed", "crushed", "player"].includes(c?.lastDamageCause) || playerTouched(sim, c)) return "player";
+  // (The SPEED car's BOMB is the player's own.)
+  if (["rammed", "crushed", "player", "bomb"].includes(c?.lastDamageCause) || playerTouched(sim, c)) return "player";
   if (policeLinked(sim, c)) return "pursuit";
   return nearPlayer(sim, c.x, c.z) ? "near" : "chain";
 }

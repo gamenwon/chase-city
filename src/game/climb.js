@@ -184,16 +184,17 @@ export function updateClimb(sim, p, dt) {
   p.climbPitch = (p.climbPitch || 0) + (pitch - (p.climbPitch || 0)) * k;
   p.climbRoll = (p.climbRoll || 0) + (roll - (p.climbRoll || 0)) * k;
   const up = Math.max(fl, fr, rl, rr, belly) > 0.05;
-  const cap = (s.topSpeed || 20) * CLIMB.speedCap;
+  // (GIANT: its own, gentler caps: abilities.js.)
+  const cap = (s.topSpeed || 20) * (s.climbCap ?? CLIMB.speedCap), bite = s.climbBite ?? CLIMB.bite;
   if (up && !p.climbing && !p.air) {
     // The front wheels meet it: a bite of speed (down to the climbing
     // pace), a crunch, counted once.
-    const v = Math.hypot(p.vx || 0, p.vz || 0), to = Math.min(v * CLIMB.bite, cap);
+    const v = Math.hypot(p.vx || 0, p.vz || 0), to = Math.min(v * bite, cap);
     if (v > to) {
       p.vx *= to / v;
       p.vz *= to / v;
     }
-    p.speed = Math.min((p.speed || 0) * CLIMB.bite, cap);
+    p.speed = Math.min((p.speed || 0) * bite, cap);
     sim.stats.wreckClimbs = (sim.stats.wreckClimbs || 0) + 1;
     sim.city?.events.push({ id: ++sim.city.eventId, type: "impact", x: p.x + fx * hb, z: p.z + fz * hb, strength: 5, sound: "thud" });
   }

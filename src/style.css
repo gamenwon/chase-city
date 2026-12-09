@@ -1498,6 +1498,10 @@ body.in-menu .hud-layer { visibility: hidden; }
 }
 #items .item[data-item="shield"] { --c: #5fd4ff; }
 #items .item[data-item="clear"] { --c: #ffc93a; }
+#items .item[data-item="bomb"] { --c: #ff5a3c; }
+#items .item[data-item="decoy"] { --c: #6ff3ff; }
+#items .item[data-item="giant"] { --c: #ff9a2a; }
+#items .item[data-item="bulldozer"] { --c: #f6c21a; }
 #items .item svg { width: 27px; height: 27px; fill: currentColor; position: relative; z-index: 1; }
 #items .item .tag { font: 700 8px/1 ui-monospace, monospace; letter-spacing: 0.8px; color: #fff8e7cc; position: relative; z-index: 1; }
 #items .item .qty {

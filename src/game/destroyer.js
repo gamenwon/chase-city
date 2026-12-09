@@ -26,6 +26,7 @@ import { updateJump } from "./jumps.js";
 import { chaosReward } from "./chaos.js";
 import { hitProps } from "./city.js";
 import { spillCoins } from "./coins.js";
+import { bossLure } from "./abilities.js";
 import { avoidPoint, watchStuck, recovering, avoidSpot, recoveredNow, clearFor } from "./npcnav.js";
 
 export const DESTROYER = Object.freeze({
@@ -221,7 +222,9 @@ export function updateDestroyer(sim, dt) {
   // The police are closing in for an arrest: it holds off (no charging),
   // so a cordon and a ram never land together.
   const arresting = sim.arrest > 0 || p.contained || sim.pin?.trapped;
-  const strike = !arresting && inStrikeRange(sim, d);
+  // (Lured by a DECOY for a moment: it goes for the decoy, no charging.)
+  const lure = bossLure(sim, d);
+  const strike = !arresting && !lure && inStrikeRange(sim, d);
   if (d.state === "chase" || d.state === "charge") {
     if (strike) {
       if (d.state === "chase") {
@@ -258,7 +261,7 @@ export function updateDestroyer(sim, dt) {
     const close = dist(d, p);
     // Charging: it holds close (a little ahead of where the player goes),
     // matching its pace; chasing: full speed toward the intercept point.
-    const goal = interceptPoint(sim, d, d.state === "charge" ? 0.45 : D.lead);
+    const goal = lure ? { x: lure.x, z: lure.z, level: lure.level || 0, op: lure.op } : interceptPoint(sim, d, d.state === "charge" ? 0.45 : D.lead);
     let t = steerPoint(sim, d, goal);
     let want = d.state === "charge" ? clamp(pv + (close - 4.5) * 1.6, 0, D.topSpeed) : D.topSpeed;
     // Look ahead: something solid right in front (a corner it is cutting,
@@ -488,10 +491,11 @@ export function blastDestroyer(sim, e, R, s, policeDamage) {
   if (d.blasts.has(e)) return;
   d.blasts.add(e);
   const k = 1 - dd / R;
-  const dmg = policeDamage * k * s * DESTROYER.resist.blast;
+  // (The SPEED car's BOMB: a set share of its full durability.)
+  const dmg = e.bossShare ? DESTROYER.health * e.bossShare : policeDamage * k * s * DESTROYER.resist.blast;
   d.health -= dmg;
   if (dmg >= 4) pushHitFx(sim, { kind: "destroyer", hp: dmg, env: true, x: d.x, z: d.z });
-  d.lastCause = "blast";
+  d.lastCause = e.bomb ? "bomb" : "blast";
   const push = (9 * k * Math.sqrt(s)) / DESTROYER.mass;
   d.vx += ((d.x - e.x) / (dd || 1)) * push;
   d.vz += ((d.z - e.z) / (dd || 1)) * push;
@@ -523,7 +527,7 @@ export function wreckDestroyer(sim, d) {
   const S = sim.destroyerStats;
   S.kills++;
   const p = sim.player;
-  const byPlayer = d.lastCause === "rammed" || Math.hypot(p.x - d.x, p.z - d.z) < 45;
+  const byPlayer = d.lastCause === "rammed" || d.lastCause === "bomb" || Math.hypot(p.x - d.x, p.z - d.z) < 45;
   // (Its burnt-out shell lies where it went up: deck, slope or street.)
   d.wreckY = addWreck(sim, d, 0).y;
   sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "destroyer", boss: true, strength: 2.6, byPlayerCar: d.lastCause === "rammed", x: d.x, z: d.z, ...blastHeight(sim, d), angle: d.angle, time: sim.elapsed, delay: 0, chainDepth: 1, playerX: p.x, playerZ: p.z });

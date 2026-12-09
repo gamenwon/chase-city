@@ -19,6 +19,7 @@ import { awardCoins } from "./coins.js";
 import { blastPillars } from "./overpass.js";
 import { blastWalls } from "./buildings.js";
 import { blastHeight } from "./wrecks.js";
+import { onBlastLayer } from "./abilities.js";
 
 export const BLAST = Object.freeze({
   radius: 8, // metres at strength 1 (x sqrt(strength))
@@ -70,12 +71,16 @@ export function applyBlast(sim, e, later) {
   const s = blastStrength(e), R = blastRadius(s);
   sim.stats.blasts = (sim.stats.blasts || 0) + 1;
   const depth = (e.chainDepth || 0) + 1;
+  // (A BOMB (abilities.js) acts on its own driving surface only: nothing on
+  // the deck above or the street below, nothing on another terrace.)
+  const layer = e.layer ? (o) => onBlastLayer(e, o) : () => true;
+  const ground = !e.layer || e.layer.level === 0;
   // Police cars: damaged by distance and strength, shoved away; one
   // destroyed by it goes up a moment later (a chain).
   for (const c of sim.police) {
     if (c.state !== "active" || c.doomed) continue;
     const dx = c.x - e.x, dz = c.z - e.z, d = Math.hypot(dx, dz);
-    if (d >= R) continue;
+    if (d >= R || !layer(c)) continue;
     const k = 1 - d / R;
     // A cordon holding the player right next to him is braced (as before):
     // it takes a knock, it is not wiped out by one blast.
@@ -84,13 +89,15 @@ export function applyBlast(sim, e, later) {
       Math.hypot(c.vx, c.vz) <= 8 &&
       Math.hypot(c.x - sim.player.x, c.z - sim.player.z) < 12;
     c.health -= BLAST.police * k * s * (braced ? 0.25 : 1);
+    // (A bomb's core destroys an ordinary police car outright.)
+    if (e.core && d < e.core && !c.heavy) c.health = 0;
     const push = BLAST.shove * k * Math.sqrt(s) * (braced ? 0.15 : 1);
     c.vx += (d ? dx / d : 1) * push;
     c.vz += (d ? dz / d : 0) * push;
     if (c.health <= 0) {
       c.health = 0;
       c.doomed = true;
-      c.lastDamageCause = "blast";
+      c.lastDamageCause = e.bomb ? "bomb" : "blast";
       c.blastDepth = depth;
       later(jitter(sim), () => {
         c.doomed = false;
@@ -99,11 +106,20 @@ export function applyBlast(sim, e, later) {
     }
   }
   // The DESTROYER: like a police car, sturdier (destroyer.js).
-  blastDestroyer(sim, e, R, s, BLAST.police);
+  if (layer(sim.destroyer)) blastDestroyer(sim, e, R, s, BLAST.police);
   // The player: a shove and some damage when close.
   const p = sim.player;
   const pd = Math.hypot(p.x - e.x, p.z - e.z);
-  if (pd < R * 0.75 && !e.byPlayerCar) {
+  if (e.bomb) {
+    // The player's own bomb: hurts the car anywhere inside its radius
+    // (SHIELD blocks it, as all damage), and shoves it.
+    if (pd < R && layer(p)) {
+      const k = 1 - pd / R;
+      hurt(sim, "blast", (e.playerDamage || 12) * (0.35 + 0.65 * k), `blast:${e.id}`);
+      p.vx += ((p.x - e.x) / (pd || 1)) * 7 * k;
+      p.vz += ((p.z - e.z) / (pd || 1)) * 7 * k;
+    }
+  } else if (pd < R * 0.75 && !e.byPlayerCar) {
     const k = 1 - pd / (R * 0.75);
     // A major blast close by: 5-10 HP (once per explosion event; the
     // damage window caps overlapping chain blasts).
@@ -113,13 +129,13 @@ export function applyBlast(sim, e, later) {
   }
   // TARGET HUNT: the fleeing target caught in a blast.
   const t = sim.target;
-  if (t?.state === "fleeing" && e.cause !== "target") {
+  if (t?.state === "fleeing" && e.cause !== "target" && layer(t)) {
     const td = Math.hypot(t.x - e.x, t.z - e.z);
     if (td < R) t.health = Math.max(1, t.health - BLAST.target * (1 - td / R) * s);
   }
   // City: street props thrown or broken, civilian cars damaged and shoved;
   // a civilian car destroyed close to the blast goes up too.
-  if (sim.city) {
+  if (sim.city && ground) {
     const wrecked = blastCity(sim, sim.city, e.x, e.z, R, s);
     for (const c of wrecked) {
       if (c.exploded || Math.hypot(c.x - e.x, c.z - e.z) > R * 0.8) continue;
@@ -136,10 +152,10 @@ export function applyBlast(sim, e, later) {
     }
   }
   // Overpass pillars (V2.1).
-  if (sim.overpasses?.length) blastPillars(sim, e, R, s);
+  if (sim.overpasses?.length && ground) blastPillars(sim, e, R, s);
   // Low-rise walls (V2.1).
-  if (sim.buildingCells?.cells.length) blastWalls(sim, e, R, s);
+  if (sim.buildingCells?.cells.length && ground) blastWalls(sim, e, R, s);
   // Everything else that listens (preview locations: parked cars, loose
   // furniture, breakable props, fuel pumps, gantries, shop windows).
-  for (const fn of sim.blastListeners || []) fn(sim, e, R, s, later, depth);
+  if (ground) for (const fn of sim.blastListeners || []) fn(sim, e, R, s, later, depth);
 }
