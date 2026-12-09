@@ -20,7 +20,7 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a CHAOS run
   test.setTimeout(600000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/?debug&seed=3&map=downtown");
+  await page.goto("/?debug&seed=3&map=downtown&lockchaos");
   await page.waitForFunction(() => window.__CHASE__);
   await page.evaluate(() => localStorage.removeItem("chase-city-progress"));
   await page.reload();

@@ -9,7 +9,13 @@
 //                   turns it on for development and QA.
 //   unlockChaos     CHAOS MODE open on every map without the GOLD trophy
 //                   (?unlockchaos; developers and QA only). Release: false.
+//   testBuild       the current build is a test build: the game page opens
+//                   CHAOS MODE on every map at start (unlockChaos on), so
+//                   testers can play it without earning GOLD first. Add
+//                   ?lockchaos to the URL to test the real GOLD lock.
+//                   Release value: false (CHAOS locked until GOLD).
 export const DEV_CONFIG = {
   unlimitedItems: false,
   unlockChaos: false,
+  testBuild: true,
 };

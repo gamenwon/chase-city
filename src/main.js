@@ -38,10 +38,12 @@ const playable = [...order, ...STANDARD_MODES.map((m) => m.mission), CHAOS_MISSI
 // normal game keeps its random cities.
 const params = new URLSearchParams(location.search);
 // (Development / QA: ?unlimited never uses items up; ?limited forces the
-// normal 3 / 3 / 3; ?unlockchaos opens CHAOS MODE on every map.)
+// normal 3 / 3 / 3; ?unlockchaos opens CHAOS MODE on every map, which a
+// test build does by default; ?lockchaos keeps the GOLD lock.)
 if (params.has("unlimited")) DEV_CONFIG.unlimitedItems = true;
 if (params.has("limited")) DEV_CONFIG.unlimitedItems = false;
-if (params.has("unlockchaos")) DEV_CONFIG.unlockChaos = true;
+if (params.has("unlockchaos") || DEV_CONFIG.testBuild) DEV_CONFIG.unlockChaos = true;
+if (params.has("lockchaos")) DEV_CONFIG.unlockChaos = false;
 const evalMode = params.has("eval");
 // (?mission=<id>: the first mission when none was played yet, e.g. for
 // tests and links; the last one played still comes back after a reload.)
