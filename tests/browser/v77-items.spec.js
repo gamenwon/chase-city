@@ -12,7 +12,7 @@ const SLOT3_IN_PAGE = { monster: "giant", armored: "bulldozer" };
 const SLOT3 = { starter: "clear", super: "bomb", mini: "decoy", monster: "giant", armored: "bulldozer" };
 
 async function start(page, map, seed, veh, mission) {
-  await page.goto(`/?debug&seed=${seed}&map=${map}`);
+  await page.goto(`/?debug&limited&seed=${seed}&map=${map}`);
   await page.waitForFunction(() => window.__CHASE__);
   await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
   await page.evaluate(([v, m]) => { window.__CHASE__.progress.selectVehicle(v); window.__CHASE__.chooseMission(m); }, [veh, mission]);

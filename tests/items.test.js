@@ -12,6 +12,11 @@ import { hurt, hurtImpact } from "../src/game/durability.js";
 import { ITEMS, ITEM_CONFIG, SLOT_ORDER, resetItems, itemView, shieldActive } from "../src/game/items.js";
 import { addWreck, updateWrecks } from "../src/game/wrecks.js";
 import { objectiveView } from "../src/ui/objective.js";
+import { DEV_CONFIG } from "../src/game/dev-config.js";
+
+// (The normal one-a-game inventory: the development / QA unlimited-items
+// switch is off for these tests.)
+DEV_CONFIG.unlimitedItems = false;
 
 const make = (mission = "coinRush", map = "downtown", seed = 3, extra = {}) =>
   new Simulation(mapGenerator(seed, map), { mission, city: map === "downtown", cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, ...extra });

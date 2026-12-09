@@ -182,12 +182,40 @@ export function sameSurfacePoint(sim, p, x, z, r) {
 // BOMB
 export function dropBomb(sim, def) {
   const p = sim.player, f = fwdOf(p.angle);
-  const spot = sameSurfacePoint(sim, p, p.x - f.x * def.back, p.z - f.z * def.back, 0.45) ||
+  // Straight back, or toward the closest pursuer right behind (within
+  // `aimCone` degrees of straight back, `aimRange` m): a little farther
+  // back toward it, so it meets the car that is on the player's tail.
+  let ux = -f.x, uz = -f.z, back = def.back;
+  let near = null, nd = def.aimRange;
+  const cos = Math.cos((def.aimCone * Math.PI) / 180);
+  const chasers = sim.police.filter((c) => c.state === "active");
+  if (sim.destroyer && sim.destroyer.state !== "wrecked") chasers.push(sim.destroyer);
+  for (const c of chasers) {
+    if ((c.level || 0) !== (p.level || 0) || Math.abs((c.y || 0) - (p.y || 0)) > 1.5) continue;
+    const dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz);
+    if (d < nd && d > 0.5 && -(dx * f.x + dz * f.z) / d >= cos) (near = c), (nd = d);
+  }
+  if (near) {
+    ux = (near.x - p.x) / nd;
+    uz = (near.z - p.z) / nd;
+    back = clamp(nd * 0.55, def.back, def.backMax);
+  }
+  const spot = sameSurfacePoint(sim, p, p.x + ux * back, p.z + uz * back, 0.45) ||
+    sameSurfacePoint(sim, p, p.x - f.x * def.back, p.z - f.z * def.back, 0.45) ||
     sameSurfacePoint(sim, p, p.x - f.x * def.back * 0.5, p.z - f.z * def.back * 0.5, 0.45) || { x: p.x, z: p.z, y: surfaceOf(sim, p).y, level: p.level || 0, op: p.level ? p.op : null };
-  const bomb = { id: ++sim.bombId, ...spot, placedAt: sim.elapsed, fuseAt: sim.elapsed + def.delay, def };
+  const gap = Math.hypot(spot.x - p.x, spot.z - p.z);
+  const bomb = { id: ++sim.bombId, ...spot, placedAt: sim.elapsed, fuseAt: sim.elapsed + def.delay, armAt: sim.elapsed + def.arm, dropGap: gap, aimed: near ? (near === sim.destroyer ? "boss" : near.id) : null, def };
   sim.bombs.push(bomb);
   sim.itemStats.bombs = (sim.itemStats.bombs || 0) + 1;
-  return { bombId: bomb.id, x: bomb.x, z: bomb.z, y: bomb.y, level: bomb.level, fuse: def.delay };
+  return { bombId: bomb.id, x: bomb.x, z: bomb.z, y: bomb.y, level: bomb.level, fuse: def.delay, aimed: bomb.aimed };
+}
+
+// A police car or the boss on the bomb's surface within `trigger` m.
+function bombTripped(sim, b) {
+  const r = b.def.trigger, L = { layer: { level: b.level, op: b.op, y: b.y } };
+  for (const c of sim.police) if (c.state === "active" && Math.hypot(c.x - b.x, c.z - b.z) < r && onBlastLayer(L, c)) return true;
+  const d = sim.destroyer;
+  return !!(d && d.state !== "wrecked" && Math.hypot(d.x - b.x, d.z - b.z) < r + 0.5 && onBlastLayer(L, d));
 }
 
 function updateBombs(sim) {
@@ -199,9 +227,13 @@ function updateBombs(sim) {
       const at = surfaceOf(sim, b);
       if (at.level !== 1) Object.assign(b, { level: 0, op: null, y: at.y });
     }
-    if (sim.elapsed + 1e-9 < b.fuseAt) continue;
+    const tripped = sim.elapsed + 1e-9 >= (b.armAt ?? b.fuseAt) && sim.elapsed + 1e-9 < b.fuseAt && bombTripped(sim, b);
+    if (sim.elapsed + 1e-9 < b.fuseAt && !tripped) continue;
     sim.bombs.splice(sim.bombs.indexOf(b), 1);
     const d = b.def, strength = (d.radius / 8) ** 2;
+    // (The player's car: hurt only when it went back toward the bomb.)
+    const pd = Math.hypot(sim.player.x - b.x, sim.player.z - b.z);
+    const selfHarm = b.dropGap == null || pd < b.dropGap - (d.selfMargin ?? 0);
     push(sim, {
       type: "explosion",
       cause: "bomb",
@@ -210,7 +242,8 @@ function updateBombs(sim) {
       strength,
       core: d.core,
       bossShare: d.bossShare,
-      playerDamage: d.player,
+      playerDamage: selfHarm ? d.player : 0,
+      tripped,
       layer: { level: b.level, op: b.op, y: b.y },
       x: b.x,
       z: b.z,
@@ -225,6 +258,7 @@ function updateBombs(sim) {
     });
     sim.stats.explosions++;
     sim.itemStats.bombBlasts = (sim.itemStats.bombBlasts || 0) + 1;
+    if (tripped) sim.itemStats.bombTripped = (sim.itemStats.bombTripped || 0) + 1;
   }
 }
 
@@ -252,12 +286,20 @@ export function startDecoy(sim, def) {
   const R = getVehicle("mini").stats.radius;
   // A free spot beside or behind the car on its own surface, else the
   // car's own spot (the decoy never collides with the player).
+  const w = def.side ?? 3;
+  // (Right beside it first: on the side with more room, so it can run
+  // alongside; then a little behind; then straight behind.)
+  const room = (k) => [1.5, 3, 5].filter((a) => sameSurfacePoint(sim, p, p.x + r.x * k * w * 1.6 + f.x * a, p.z + r.z * k * w * 1.6 + f.z * a, R)).length;
+  const first = room(-1) > room(1) ? -1 : 1;
   const tries = [
-    [r.x * 3, r.z * 3], [-r.x * 3, -r.z * 3], [-f.x * 4, -f.z * 4],
-    [r.x * 2.4 - f.x * 2.5, r.z * 2.4 - f.z * 2.5], [-r.x * 2.4 - f.x * 2.5, -r.z * 2.4 - f.z * 2.5],
+    [r.x * w * first, r.z * w * first, first], [-r.x * w * first, -r.z * w * first, -first],
+    [r.x * 2.4 - f.x * 2.5, r.z * 2.4 - f.z * 2.5, 0], [-r.x * 2.4 - f.x * 2.5, -r.z * 2.4 - f.z * 2.5, 0], [-f.x * 4, -f.z * 4, 0],
   ];
-  let spot = null;
-  for (const [dx, dz] of tries) if ((spot = sameSurfacePoint(sim, p, p.x + dx, p.z + dz, R + 0.15))) break;
+  let spot = null, side = 0;
+  for (const [dx, dz, sd] of tries) if ((spot = sameSurfacePoint(sim, p, p.x + dx, p.z + dz, R + 0.15))) {
+    side = sd;
+    break;
+  }
   spot ||= { x: p.x, z: p.z, y: surfaceOf(sim, p).y, level: p.level || 0, op: p.level ? p.op : null };
   const sp = Math.min(Math.hypot(p.vx || 0, p.vz || 0), def.speed);
   const d = {
@@ -287,6 +329,11 @@ export function startDecoy(sim, def) {
     heliTracked: false,
     plans: 0,
     lastProgress: { x: spot.x, z: spot.z, at: sim.elapsed },
+    // Alongside the player for a moment (beside it only).
+    side,
+    sideGap: w,
+    parallelUntil: side ? sim.elapsed + (def.parallel ?? 0) : sim.elapsed,
+    split: { x: p.x, z: p.z, y: p.y || 0 },
   };
   sim.decoy = d;
   planDecoy(sim, d, def);
@@ -297,12 +344,14 @@ export function startDecoy(sim, def) {
     if (c.state !== "active" || c.blockState === "hold") continue;
     if (Math.hypot(c.x - p.x, c.z - p.z) > def.lureRange) continue;
     c.lureUntil = sim.elapsed + Math.min(def.police, def.duration);
+    c.luredAt = sim.elapsed; // (the renderer marks the turn)
     c.routeTimer = 0;
     lured++;
   }
   const boss = sim.destroyer;
   if (boss && boss.state !== "wrecked" && Math.hypot(boss.x - p.x, boss.z - p.z) <= def.lureRange * 1.3) {
     boss.lureUntil = sim.elapsed + def.boss;
+    boss.luredAt = sim.elapsed;
     boss.routeAt = -9;
   }
   startAbility(sim, def, { update: updateDecoy, end: endDecoy });
@@ -355,7 +404,14 @@ function updateDecoy(sim, a, dt) {
   // Gone off its road surface (a broken deck under it): it vanishes.
   if (d.falling) return endAbility(sim, "decoy", "lost");
   const nav = sim.navigation;
-  if (!d.route.length || Math.hypot(d.x - d.goal.x, d.z - d.goal.z) < 4) planDecoy(sim, d, def);
+  if (sim.elapsed < d.parallelUntil && runAlongside(sim, d, dt)) return;
+  if (d.parallelUntil > d.bornAt && !d.leftAt) {
+    // (Done running alongside: its own road from here.)
+    d.leftAt = sim.elapsed;
+    d.route = [];
+    planDecoy(sim, d, def);
+  }
+  if (!d.route.length || !d.goal || Math.hypot(d.x - d.goal.x, d.z - d.goal.z) < 4) planDecoy(sim, d, def);
   while (d.route.length > 1 && Math.hypot(d.x - d.route[0].x, d.z - d.route[0].z) < 3) d.route.shift();
   if (d.route.length > 1 && (d.route[1].level || 0) === (d.level || 0) && nav.clear(d, d.route[1], d.radius + 0.2)) d.route.shift();
   const t = d.route[0] || d.goal || { x: d.x - Math.sin(d.angle) * 10, z: d.z - Math.cos(d.angle) * 10 };
@@ -381,6 +437,38 @@ function updateDecoy(sim, a, dt) {
     d.lastProgress.at = sim.elapsed;
     planDecoy(sim, d, def);
   }
+}
+
+// The first moment: the decoy keeps pace beside the player, on the same
+// heading, `side` m off to the side. Only where that spot is clear road on
+// the same surface (sameSurfacePoint); the moment it is not (a wall, a
+// parked car's box, the end of the deck), or it bumps into anything, it
+// stops and takes its own road. False when it cannot run alongside.
+function runAlongside(sim, d, dt) {
+  const p = sim.player, f = fwdOf(p.angle), r = { x: -f.z, z: f.x };
+  const pv = Math.hypot(p.vx || 0, p.vz || 0);
+  const lead = Math.max(0.4, pv * dt * 3);
+  const w = d.side * d.sideGap;
+  const tx = p.x + r.x * w + f.x * lead, tz = p.z + r.z * w + f.z * lead;
+  if (!sameSurfacePoint(sim, d, tx, tz, d.radius + 0.1)) {
+    d.parallelUntil = sim.elapsed;
+    return false;
+  }
+  // Toward the spot beside the player, at the player's pace.
+  const sp = Math.max(pv, 6);
+  let vx = (tx - d.x) / Math.max(dt, 1e-3), vz = (tz - d.z) / Math.max(dt, 1e-3);
+  const v = Math.hypot(vx, vz), cap = sp * 1.25;
+  if (v > cap) (vx *= cap / v), (vz *= cap / v);
+  d.vx = vx;
+  d.vz = vz;
+  d.speed = Math.hypot(vx, vz);
+  d.angle += clamp(angleDelta(p.angle, d.angle), -6 * dt, 6 * dt);
+  const hit = sim.move(d, dt, d.radius);
+  if (!d.air && (d.level || 0) === 0) d.y = groundHeight(sim.layout?.mounds || [], d.x, d.z);
+  d.netSpeed = d.fleeSpeed = d.groundSpeed = d.effectiveEscapeSpeed = d.speed;
+  d.lastProgress = { x: d.x, z: d.z, at: sim.elapsed };
+  if (hit) d.parallelUntil = sim.elapsed;
+  return true;
 }
 
 function endDecoy(sim, a, reason) {

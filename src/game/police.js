@@ -877,8 +877,10 @@ export function collidePolice(a, b) {
         car.route = [];
       }
   let applied = 0;
+  // (Shoved by CLEAR, or about to be: knocked about, never damaged;
+  // clear.js.)
   for (const car of [a, b])
-    if ((car.pairCooldown || 0) <= 0 && damage > 0) {
+    if ((car.pairCooldown || 0) <= 0 && damage > 0 && !car.shove) {
       car.health = Math.max(0, car.health - damage);
       car.lastDamageCause = "vehicle";
       car.lastCollisionStrength = closing;

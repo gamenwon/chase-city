@@ -111,15 +111,16 @@ export function applyBlast(sim, e, later) {
   const p = sim.player;
   const pd = Math.hypot(p.x - e.x, p.z - e.z);
   if (e.bomb) {
-    // The player's own bomb: hurts the car anywhere inside its radius
-    // (SHIELD blocks it, as all damage), and shoves it.
+    // The player's own bomb: hurts the car inside its radius when it went
+    // back toward it (playerDamage 0 otherwise: abilities.js; SHIELD blocks
+    // it, as all damage), and shoves it either way.
     if (pd < R && layer(p)) {
       const k = 1 - pd / R;
-      hurt(sim, "blast", (e.playerDamage || 12) * (0.35 + 0.65 * k), `blast:${e.id}`);
+      if (e.playerDamage !== 0) hurt(sim, "blast", (e.playerDamage || 12) * (0.35 + 0.65 * k), `blast:${e.id}`);
       p.vx += ((p.x - e.x) / (pd || 1)) * 7 * k;
       p.vz += ((p.z - e.z) / (pd || 1)) * 7 * k;
     }
-  } else if (pd < R * 0.75 && !e.byPlayerCar) {
+  } else if (pd < R * 0.75 && !e.byPlayerCar && !e.byPlayerBomb) {
     const k = 1 - pd / (R * 0.75);
     // A major blast close by: 5-10 HP (once per explosion event; the
     // damage window caps overlapping chain blasts).

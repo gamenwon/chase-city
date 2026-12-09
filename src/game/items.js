@@ -6,7 +6,9 @@
 //
 //   ITEMS        definitions: id, slot order, kind ("instant" or
 //                "duration"), configurable values
-//   ITEM_CONFIG  starting quantities (test build: one of each a game)
+//   ITEM_CONFIG  starting quantities (test build: one of each a game);
+//                DEV_CONFIG.unlimitedItems (dev-config.js) makes every
+//                slot unlimited for development and QA
 //   resetItems   a new game: quantities back to the start, no effect on
 //   useItem      activation: validation (can it do anything now?), the
 //                effect, one consumed; an "item" event for the renderer
@@ -17,21 +19,34 @@
 // every effect too. A new item is one more entry in ITEMS with its
 // validate / apply (and, for a timed one, the effect read where it acts).
 import { heal } from "./durability.js";
-import { clearDebris } from "./clear.js";
+import { DEV_CONFIG } from "./dev-config.js";
+import { clearDebris, clearShove } from "./clear.js";
 import { slotsFor, resetAbilities, abilityActive, abilityRemaining, dropBomb, decoyBlocked, startDecoy, giantBlocked, startGiant, startBulldozer } from "./abilities.js";
 
 export const ITEMS = Object.freeze({
   repair: Object.freeze({ id: "repair", label: "REPAIR", kind: "instant", share: 0.3 }),
   shield: Object.freeze({ id: "shield", label: "SHIELD", kind: "duration", duration: 5 }),
-  clear: Object.freeze({ id: "clear", label: "CLEAR", kind: "instant", radius: 15 }),
-  // SPEED: dropped behind the car, goes off after `delay` s; police within
-  // `core` m are destroyed, further out damaged with distance up to
-  // `radius`; the boss loses `bossShare` of its full durability; the
-  // player's own car is hurt inside the radius (not under SHIELD).
-  bomb: Object.freeze({ id: "bomb", label: "BOMB", kind: "fuse", vehicle: "super", delay: 1.5, radius: 8, core: 4, bossShare: 0.3, player: 14, back: 3.2, duration: 1.5 }),
+  // CLEAR: the debris within `radius` m swept away; the live police within
+  // `push` m shoved straight out (to about `gap` m away, `minShove` to
+  // `maxShove` m, only as far as their own surface allows) as the ring
+  // reaches them, over `shoveTime` s, then `recover` s before they chase
+  // again; the boss `bossShare` as far, `bossRecover` s. Nothing destroyed.
+  clear: Object.freeze({ id: "clear", label: "CLEAR", kind: "instant", radius: 15, push: 12, gap: 13, minShove: 3, maxShove: 8, shoveTime: 0.4, recover: 1.1, bossShare: 0.35, bossRecover: 0.5, spin: 2.2, wave: 0.55 }),
+  // SPEED: dropped `back` m behind the car (up to `backMax` m toward a
+  // close pursuer), goes off after `delay` s, or sooner, once armed
+  // (`arm` s), the moment a police car or the boss comes within `trigger`
+  // m of it; police within `core` m are destroyed, further out damaged
+  // with distance up to `radius`; the boss loses `bossShare` of its full
+  // durability. The player's own car is hurt inside the radius (not under
+  // SHIELD) only when it went back toward the bomb (`selfMargin` m closer
+  // than where it dropped it): never for just having dropped it.
+  bomb: Object.freeze({ id: "bomb", label: "BOMB", kind: "fuse", vehicle: "super", delay: 0.4, arm: 0.1, trigger: 3.6, radius: 8, core: 4, bossShare: 0.3, player: 14, back: 4.2, backMax: 6.5, aimRange: 16, aimCone: 40, selfMargin: 0.75, duration: 0.4 }),
   // MINI: a second MINI drives off for `duration` s; police within
-  // `lureRange` chase it up to `police` s, the boss up to `boss` s.
-  decoy: Object.freeze({ id: "decoy", label: "DECOY", kind: "duration", vehicle: "mini", duration: 5, police: 5, boss: 2, lureRange: 70, speed: 21, turn: 3.2, minGoal: 35, maxGoal: 90 }),
+  // `lureRange` chase it up to `police` s, the boss up to `boss` s. It
+  // splits off `side` m beside the car and runs alongside it for
+  // `parallel` s (only while the road there is clear), then takes its own
+  // road away.
+  decoy: Object.freeze({ id: "decoy", label: "DECOY", kind: "duration", vehicle: "mini", duration: 5, police: 5, boss: 2, lureRange: 70, speed: 21, turn: 3.2, minGoal: 35, maxGoal: 90, side: 3, parallel: 0.5 }),
   // MONSTER: `scale` x size (body, wheels, collision), `power` x destruction
   // for `duration` s, growing / shrinking over `grow` s.
   giant: Object.freeze({ id: "giant", label: "GIANT", kind: "duration", vehicle: "monster", duration: 5, scale: 1.5, power: 2, mass: 1.5, grow: 0.6, room: 0.1, climbCap: 0.85, climbBite: 0.95, crushHit: 5, crushClosing: 2 }),
@@ -63,10 +78,11 @@ const EFFECTS = {
   },
   clear: {
     validate: () => null,
-    apply: (sim, def) => clearDebris(sim, sim.player.x, sim.player.z, def.radius),
+    apply: (sim, def) => ({ ...clearDebris(sim, sim.player.x, sim.player.z, def.radius), shoved: clearShove(sim, def) }),
   },
   bomb: {
-    validate: (sim) => (sim.player.recover || sim.player.tunnel ? "busy" : null),
+    // (One bomb at a time: a second waits until the first has gone off.)
+    validate: (sim) => (sim.bombs?.length ? "active" : sim.player.recover || sim.player.tunnel ? "busy" : null),
     apply: (sim, def) => dropBomb(sim, def),
   },
   decoy: {
@@ -88,6 +104,8 @@ export function resetItems(sim, config = sim.itemConfig || ITEM_CONFIG) {
   sim.slots = slotsFor(sim.vehicleId);
   sim.items = {};
   for (const [i, id] of sim.slots.entries()) sim.items[id] = { count: config.start[id] ?? (i === 2 ? config.exclusive ?? 0 : 0), used: 0, lastUsedAt: null };
+  // (Development / QA: nothing is used up; see dev-config.js.)
+  sim.itemsUnlimited = !!(config.unlimited ?? DEV_CONFIG.unlimitedItems);
   sim.shieldUntil = -Infinity;
   sim.itemStats = { used: 0, refused: 0 };
 }
@@ -99,7 +117,7 @@ export function itemBlocked(sim, id) {
   const def = ITEMS[id], slot = sim.items?.[id];
   if (!def || !slot) return "unknown";
   if (!sim.started || sim.result) return "not-running";
-  if (slot.count <= 0) return "empty";
+  if (slot.count <= 0 && !sim.itemsUnlimited) return "empty";
   return EFFECTS[id].validate(sim, def);
 }
 
@@ -111,7 +129,7 @@ export function useItem(sim, id) {
   }
   const def = ITEMS[id], slot = sim.items[id];
   const detail = EFFECTS[id].apply(sim, def) || {};
-  slot.count--;
+  if (!sim.itemsUnlimited) slot.count--;
   slot.used++;
   slot.lastUsedAt = sim.elapsed;
   sim.itemStats.used++;
@@ -132,6 +150,7 @@ export function itemView(sim, id) {
     id,
     label: def?.label || id.toUpperCase(),
     count: slot.count,
+    unlimited: !!sim.itemsUnlimited,
     active,
     remaining,
     duration: def?.duration || 0,

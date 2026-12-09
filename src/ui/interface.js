@@ -245,12 +245,14 @@ export class Interface {
       const b = this.itemButtons[id];
       if (!b) continue;
       const v = itemView(sim, id);
-      const key = `${v.count}|${v.active ? Math.ceil(v.remaining * 10) : ""}|${v.usable}`;
+      const key = `${v.unlimited ? "inf" : v.count}|${v.active ? Math.ceil(v.remaining * 10) : ""}|${v.usable}`;
       if (b.dataset.key === key) continue;
       b.dataset.key = key;
-      b.querySelector(".qty").textContent = String(v.count);
+      // (Development / QA unlimited items: an infinity sign.)
+      b.querySelector(".qty").textContent = v.unlimited ? "\u221e" : String(v.count);
+      b.classList.toggle("unlimited", v.unlimited);
       b.classList.toggle("active", v.active);
-      b.classList.toggle("empty", v.count <= 0 && !v.active);
+      b.classList.toggle("empty", !v.unlimited && v.count <= 0 && !v.active);
       b.setAttribute("aria-disabled", String(!v.usable));
       // (Timed: SHIELD, GIANT, BULLDOZER, DECOY; BOMB its fuse.)
       const left = b.querySelector(".left");
@@ -259,6 +261,30 @@ export class Interface {
         b.style.setProperty("--p", v.active && v.duration ? Math.min(1, v.remaining / v.duration).toFixed(3) : "0");
       }
     }
+  }
+  // DECOY off screen: one marker on the screen edge (the decoy's ghost
+  // MINI icon and an arrow toward it, its distance), gone when the decoy
+  // is on screen or has vanished.
+  decoyHud(mark) {
+    if (!this.decoyEl) {
+      const m = document.createElement("div");
+      m.id = "decoy-mark";
+      m.setAttribute("aria-hidden", "true");
+      m.innerHTML = "<i></i><span>DECOY</span><b></b>";
+      m.hidden = true;
+      document.body.append(m);
+      this.decoyEl = m;
+    }
+    const m = this.decoyEl;
+    m.hidden = !mark;
+    if (!mark) return;
+    const W = innerWidth, H = innerHeight;
+    const x = Math.min(0.94, Math.max(0.06, mark.sx)) * W, y = Math.min(0.88, Math.max(0.24, mark.sy)) * H;
+    m.style.left = `${x.toFixed(0)}px`;
+    m.style.top = `${y.toFixed(0)}px`;
+    m.firstChild.style.transform = `rotate(${mark.angle.toFixed(0)}deg)`;
+    const label = `${mark.distance}m`;
+    if (m.lastChild.textContent !== label) m.lastChild.textContent = label;
   }
   // CITY CHAOS: a short combo / callout line under the score, and the
   // screen-edge markers. (Wanted level: no panel; the police show it.)

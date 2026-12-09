@@ -2,6 +2,7 @@ import "./style.css";
 import { SoundSystem } from "./audio/sound.js";
 const audio = new SoundSystem();
 import { Simulation } from "./game/simulation.js";
+import { DEV_CONFIG } from "./game/dev-config.js";
 import { getMission } from "./game/missions.js";
 import { rushScore, bigTaken, RUSH_TOTAL } from "./game/coinrush.js";
 import { missionOrder, nextMission, TRAINING_ORDER } from "./game/catalog.js";
@@ -33,6 +34,8 @@ const playable = [...order, ...TRAINING_ORDER];
 // level so heavy police and the helicopter show up in a short demo. The
 // normal game keeps its random cities.
 const params = new URLSearchParams(location.search);
+// (Development / QA: ?limited plays with the normal one-a-game items.)
+if (params.has("limited")) DEV_CONFIG.unlimitedItems = false;
 const evalMode = params.has("eval");
 // (?mission=<id>: the first mission when none was played yet, e.g. for
 // tests and links; the last one played still comes back after a reload.)
@@ -729,6 +732,7 @@ function frame(ms) {
   } else frame.taken = 0;
   ui.update(sim, renderer?.guidanceView);
   ui.chaosHud(sim, renderer?.chaosMarks);
+  ui.decoyHud(renderer?.decoyMark);
   if (state === "running" || state === "ready") renderer?.locations?.render(state === "running" ? dt : 0, sim);
   renderer?.render(
     sim,
@@ -742,6 +746,7 @@ requestAnimationFrame(frame);
 if (import.meta.env.DEV && new URLSearchParams(location.search).has("debug"))
   window.__CHASE__ = {
     sim,
+    devConfig: DEV_CONFIG,
     input,
     renderer,
     audio,

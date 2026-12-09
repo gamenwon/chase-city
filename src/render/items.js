@@ -144,6 +144,16 @@ export class ItemEffects {
     this.clear = { at: e.time, x: e.x, z: e.z, y: e.y || 0, r: e.radius || 15 };
     onClear?.(e.x, e.z, e.radius || 15);
     let g = 0, p = 0;
+    // Police (and the boss) shoved out by the same ring: a burst of dust
+    // on the side the wave hits, the moment it gets there (sim: clear.js
+    // clearShove), trailing out with the slide.
+    for (const s of e.shoved || []) {
+      for (let k = 0; k < 3 && p < PUFFS; k++) {
+        const pf = this.puffs[p++];
+        const side = (k - 1) * 1.1;
+        Object.assign(pf, { live: true, at: s.at + k * 0.04, x: s.x - s.ux * 1.2 - s.uz * side, y: s.y || 0, z: s.z - s.uz * 1.2 + s.ux * side, ux: s.ux, uz: s.uz, size: s.kind === "boss" ? 1.8 : 1.35 });
+      }
+    }
     for (const d of e.cleared || []) {
       const dx = d.x - e.x, dz = d.z - e.z, l = Math.hypot(dx, dz) || 1;
       const delay = (l / (e.radius || 15)) * 0.32; // (when the wave gets there)

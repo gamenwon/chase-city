@@ -8,7 +8,8 @@ import { test, expect } from "@playwright/test";
 const OUT = "test-results/v72";
 
 async function home(page) {
-  await page.goto("/?debug&seed=3");
+  // (?limited: the normal one-a-game items, not the QA unlimited ones.)
+  await page.goto("/?debug&limited&seed=3");
   await page.waitForFunction(() => window.__CHASE__);
   await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
 }

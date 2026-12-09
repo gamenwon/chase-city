@@ -1,5 +1,6 @@
 import { resetDurability, hurt, hurtImpact, hurtPolice, pushHitFx } from "./durability.js";
 import { resetItems, useItem } from "./items.js";
+import { shoveStep } from "./clear.js";
 import { updateAbilities, endAllAbilities, policeTarget, bladeFactor } from "./abilities.js";
 import { ChaseCamera } from "../render/camera.js";
 import { CONFIG, clamp, angleDelta } from "./config.js";
@@ -337,6 +338,8 @@ export class Simulation {
     }
   }
   applyPoliceObstacleDamage(car, strength) {
+    // (Shoved by CLEAR: it may hit a wall sliding out, unharmed; clear.js.)
+    if (car.shove && this.elapsed >= car.shove.at) return;
     const kind = car.lastObstacleKind === "barricade" ? "barricade" : "wall";
     const damage = wallImpact(car, strength, kind);
     if (damage > 0) {
@@ -609,7 +612,14 @@ export class Simulation {
     // ...or on the wall of a low-rise building: it may break through.
     if (body.lastObstacle?.kind === "bcell" && body.lastImpact > 0) {
       const mass = body === this.player ? (this.vehicle.stats.mass || 1) * (this.vehicle.stats.env || 1) * blade : body.health != null && body.role ? 1.2 : 1;
-      if (hitWall(this, body, body.lastObstacle, body.lastImpact, mass, v0)) hit = false;
+      // (GIANT: a hole as wide as the grown truck, little speed lost; the
+      // BULLDOZER blade head-on: the speed kept too, and sparks.)
+      const giant = body === this.player && this.abilities?.giant;
+      const opts = body !== this.player ? {} : { wide: this.vehicleScale || 1, keep: blade > 1 ? 0.92 : giant ? 0.88 : undefined };
+      if (hitWall(this, body, body.lastObstacle, body.lastImpact, mass, v0, opts)) {
+        hit = false;
+        if (blade > 1) itemHitFx(this, "bulldozer", body.x - (body.lastHitNx || 0) * 1.6, body.z - (body.lastHitNz || 0) * 1.6, body.lastImpact);
+      }
     }
     body.lastObstacle = null;
     return hit;
@@ -643,6 +653,10 @@ export class Simulation {
       cause: c.lastDamageCause || "unknown",
       attr: attributionTag(this, c),
       mode: c.mode || "pursuit",
+      // (Destroyed by the player's own BOMB, crushed by GIANT or smashed
+      // by the BULLDOZER blade: its blast, right by the player's car, does
+      // not hurt or shove it; blast.js.)
+      ...(c.lastDamageCause === "bomb" || c.sparePlayer ? { byPlayerBomb: true } : {}),
       crashSpeed,
       x: c.x,
       z: c.z,
@@ -1037,6 +1051,12 @@ export class Simulation {
           c.climbedAt = this.elapsed;
           c.health = 0;
           c.lastDamageCause = "crushed";
+          // GIANT: the stomp throws the police cars round it back (no
+          // damage), and the crushed car's blast spares the truck.
+          if (this.abilities?.giant) {
+            c.sparePlayer = true;
+            giantStomp(this, c);
+          }
           this.stats.crushedByPlayer = (this.stats.crushedByPlayer || 0) + 1;
           if (!p.air) Object.assign(p, { air: true, vy: 4.2, y: p.y || 0, jumpFrom: { x: p.x, z: p.z, t: this.elapsed } });
           this.recordImpact(p, closing, "player-police");
@@ -1084,6 +1104,12 @@ export class Simulation {
           c.health -= ((Math.min(closing, ownHit) - 8) * 2.6 * Math.max(0, (car.impact || 1) * blade - 1)) / cm;
           pushHitFx(this, { kind: "police", x: (p.x + c.x) / 2, z: (p.z + c.z) / 2 });
           if (c.health <= 0) c.lastDamageCause = "rammed";
+          // (The blade: sparks where it strikes; a car it smashes does not
+          // blow up in the armoured truck's face.)
+          if (blade > 1) {
+            itemHitFx(this, "bulldozer", (p.x + c.x) / 2, (p.z + c.z) / 2, closing);
+            if (c.health <= 0) c.sparePlayer = true;
+          }
         }
         // Only a real hit hurts: a car pressed nose-first against a parked
         // police car (throttle on, not actually moving) takes no damage, the
@@ -1295,7 +1321,8 @@ export class Simulation {
       c.pairCooldown = Math.max(0, (c.pairCooldown || 0) - dt);
       // (Lured by a DECOY: it chases the decoy for a while instead.)
       const goal = c.lureUntil != null ? policeTarget(this, c) : p;
-      steerPolice(c, i, goal, dt, this.navigation, this.police, this.elapsed);
+      // (Shoved by CLEAR: it slides out and rolls to a stop, no steering.)
+      if (!shoveStep(this, c, dt)) steerPolice(c, i, goal, dt, this.navigation, this.police, this.elapsed);
       // Up a ramp only to chase the player onto the elevated road, or on a
       // route that runs over it.
       c.noRamp = !(goal.level === 1 || c.route?.some((q) => q.level === 1));
@@ -1521,4 +1548,30 @@ export class Simulation {
     // The run is over: item effects stop with it.
     if (this.result) endAllAbilities(this, this.result);
   }
+}
+
+// GIANT stomp: the police cars within reach of a car it crushes are
+// thrown back (a shove, no damage), and a ring for the renderer.
+function giantStomp(sim, crushed) {
+  const p = sim.player, R = 4.5 * (sim.vehicleScale || 1);
+  for (const o of sim.police) {
+    if (o === crushed || o.state !== "active" || !sameLevel(p, o)) continue;
+    const dx = o.x - crushed.x, dz = o.z - crushed.z, d = Math.hypot(dx, dz);
+    if (d > R || d < 1e-3) continue;
+    const k = 9 * (1 - d / R) + 3;
+    o.vx += (dx / d) * k;
+    o.vz += (dz / d) * k;
+    o.routeTimer = 0;
+    sim.itemStats.stomped = (sim.itemStats.stomped || 0) + 1;
+  }
+  itemHitFx(sim, "giant", crushed.x, crushed.z, R);
+}
+// A short-lived item hit for the renderer (sparks, a ring), at most one
+// every 0.12 s per item.
+function itemHitFx(sim, item, x, z, strength) {
+  const key = `${item}FxAt`;
+  if (sim.elapsed - (sim[key] ?? -9) < 0.12) return;
+  sim[key] = sim.elapsed;
+  sim.events.push({ id: ++sim.eventId, type: "item", item, phase: "hit", x, z, y: sim.player.y || 0, strength, time: sim.elapsed });
+  if (sim.events.length > 64) sim.events.shift();
 }

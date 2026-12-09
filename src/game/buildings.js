@@ -39,8 +39,11 @@ export const cellSolids = (sim) => (sim.buildingCells?.cells || []).filter((c) =
 
 // A car (body, moving at v0 before the hit) struck `cell` with `impact`
 // (closing speed into the wall). Returns true if it broke through.
-export function hitWall(sim, body, cell, impact, mass, v0) {
+// (opts.wide: the corridor widened for a bigger car, GIANT; opts.keep: the
+// speed it keeps breaking through, more for GIANT and the BULLDOZER blade.)
+export function hitWall(sim, body, cell, impact, mass, v0, opts = {}) {
   if (!cell.alive || impact < WALL.min) return false;
+  const corridor = WALL.corridor * (opts.wide || 1), keep = opts.keep ?? WALL.keep;
   const speed = Math.hypot(v0.x, v0.z) || 1;
   const ux = v0.x / speed, uz = v0.z / speed;
   let damage = (impact - WALL.min) * WALL.scale * mass;
@@ -53,7 +56,7 @@ export function hitWall(sim, body, cell, impact, mass, v0) {
       const dx = c.x - body.x, dz = c.z - body.z;
       return { c, along: dx * ux + dz * uz, side: Math.abs(dx * uz - dz * ux) };
     })
-    .filter((q) => q.along > -0.5 && q.side < WALL.corridor + Math.max(q.c.w, q.c.d) / 2)
+    .filter((q) => q.along > -0.5 && q.side < corridor + Math.max(q.c.w, q.c.d) / 2)
     .sort((a, b) => a.along - b.along);
   let broke = 0;
   // Rows across the corridor take the blow together.
@@ -84,9 +87,9 @@ export function hitWall(sim, body, cell, impact, mass, v0) {
   if (row.length) flush();
   if (broke) {
     sim.stats.wallsBroken = (sim.stats.wallsBroken || 0) + broke;
-    body.vx = v0.x * WALL.keep;
-    body.vz = v0.z * WALL.keep;
-    if (body.speed != null) body.speed *= WALL.keep;
+    body.vx = v0.x * keep;
+    body.vz = v0.z * keep;
+    if (body.speed != null) body.speed *= keep;
     sim.city?.events.push({ id: ++sim.city.eventId, type: "prop", action: "break", x: cell.x, z: cell.z, strength: Math.min(15, impact), byPlayer: body === sim.player });
     sim.events.push({ id: ++sim.eventId, type: "wallBreak", x: cell.x, z: cell.z, building: cell.building, strength: impact, time: sim.elapsed });
     if (sim.events.length > 64) sim.events.shift();

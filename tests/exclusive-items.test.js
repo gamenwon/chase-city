@@ -14,6 +14,11 @@ import { DESTROYER, placeDestroyer } from "../src/game/destroyer.js";
 import { surfaceOf } from "../src/game/wrecks.js";
 import { resolveBuilding } from "../src/world/layout.js";
 import { attributionTag } from "../src/game/attribution.js";
+import { DEV_CONFIG } from "../src/game/dev-config.js";
+
+// (These tests check the normal one-a-game inventory: the development /
+// QA unlimited-items switch is off here; see the unlimited tests below.)
+DEV_CONFIG.unlimitedItems = false;
 
 const make = (vehicle, map = "downtown", seed = 3, mission = map === "port" ? "cargoRun" : "coinRush") =>
   new Simulation(mapGenerator(seed, map), { mission, city: map === "downtown", cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, vehicle });
@@ -32,7 +37,7 @@ const park = (c, x, z, angle = 0) => Object.assign(c, { x, z, y: 0, level: 0, op
 test("slots: REPAIR, SHIELD and the car's own item; BASIC keeps CLEAR; one of each; data-driven values", () => {
   assert.deepEqual({ ...EXCLUSIVE }, { starter: "clear", super: "bomb", mini: "decoy", monster: "giant", armored: "bulldozer" });
   assert.deepEqual([...SLOT_ORDER], ["repair", "shield", "clear"]);
-  assert.equal(ITEMS.bomb.delay, 1.5);
+  assert.equal(ITEMS.bomb.delay, 0.4);
   assert.equal(ITEMS.bomb.radius, 8);
   assert.equal(ITEMS.bomb.bossShare, 0.3);
   assert.equal(ITEMS.decoy.duration, 5);
@@ -87,7 +92,7 @@ test("one use per game; a timed item is refused while active (not consumed); res
   }
 });
 
-test("BOMB: dropped behind the car on its surface, 1.5 s fuse, police core destroyed, boss -30 %, player hurt in range unless shielded, credited to the player once", () => {
+test("BOMB: dropped behind the car on its surface, goes off once armed when a car reaches it, police core destroyed, boss -30 %, player hurt only when it went back toward it, unless shielded, credited to the player once", () => {
   const s = make("super", "downtown", 5);
   s.start();
   step(s, 2);
@@ -99,7 +104,7 @@ test("BOMB: dropped behind the car on its surface, 1.5 s fuse, police core destr
   const b = s.bombs[0];
   // Behind the car, on the ground it drives on.
   const back = (b.x - p.x) * f.x + (b.z - p.z) * f.z;
-  assert.ok(back < -1 && back > -3.6, `behind: ${back}`);
+  assert.ok(back < -3 && back > -4.6, `behind: ${back}`);
   assert.equal(b.level, 0);
   assert.ok(Math.abs(b.y - surfaceOf(s, b).y) < 1e-6, "on the surface, not floating");
   assert.ok(!s.nearSolids(b.x, b.z, 3).some((q) => resolveBuilding({ x: b.x, z: b.z }, q, 0.3)), "not inside anything");
@@ -113,7 +118,8 @@ test("BOMB: dropped behind the car on its surface, 1.5 s fuse, police core destr
   placeDestroyer(s, b.x - 4, b.z + 3);
   const boss = s.destroyer;
   const bossHp = boss.health;
-  // The player's car sits 3 m away (inside the radius).
+  // The player's car sits 3 m away (inside the radius): it went back
+  // toward the bomb (dropped 4.2 m behind it).
   const hp0 = s.hp;
   const hold = () => {
     for (const c of [c1, c2, c3]) if (c.state === "active") Object.assign(c, { vx: 0, vz: 0, speed: 0, routeTimer: 9 });
@@ -122,11 +128,12 @@ test("BOMB: dropped behind the car on its surface, 1.5 s fuse, police core destr
     p.x = b.x + f.x * 3;
     p.z = b.z + f.z * 3;
   };
-  for (let i = 0; i < 88; i++) {
+  // (Not armed yet: a police car right at it does not set it off.)
+  for (let i = 0; i < 5; i++) {
     hold();
     s.update(1 / 60, {});
   }
-  assert.equal(s.bombs.length, 1, "not yet (1.47 s)");
+  assert.equal(s.bombs.length, 1, "not yet (armed after 0.1 s)");
   assert.equal(c1.state, "active");
   // (The boss right after the bomb's own blast, before any chain: a police
   // car it destroys blows up a frame later, an ordinary blast of its own.)
@@ -139,12 +146,13 @@ test("BOMB: dropped behind the car on its surface, 1.5 s fuse, police core destr
       bossCause = boss.lastCause;
     }
   }
-  assert.equal(s.bombs.length, 0, "gone off at 1.5 s");
+  assert.equal(s.bombs.length, 0, "gone off: a police car within its trigger once armed");
   const e = s.events.find((q) => q.type === "explosion" && q.bomb);
   assert.ok(e, "an explosion of the shared system");
   assert.equal(e.attr, "player");
-  assert.ok(Math.abs(e.time - b.fuseAt) < 0.02, "after its fuse");
-  assert.equal(r.fuse, 1.5);
+  assert.equal(e.tripped, true);
+  assert.ok(Math.abs(e.time - b.armAt) < 0.02, `as soon as armed (${e.time - b.placedAt})`);
+  assert.equal(r.fuse, 0.4);
   step(s, 1.2);
   assert.notEqual(c1.state, "active", "core: destroyed");
   assert.equal(c1.lastDamageCause, "bomb");

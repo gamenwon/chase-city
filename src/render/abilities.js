@@ -3,14 +3,22 @@
 //   BOMB       a black charge with a red lamp blinking faster and faster,
 //              fuse sparks, a red danger ring on the ground showing its
 //              radius; a little drop-and-bounce when it is put down
-//   DECOY      a second MINI (the same model) driving where the decoy is;
-//              a cyan flash and rings where it splits off the car, a
-//              flicker in its last moment, a puff of smoke when it goes
+//   DECOY      a second MINI (the same model and paint) driving where the
+//              decoy is, see-through (a ghost of the player's car, about
+//              60 % opaque, with a faint cyan shimmer and no shadow): it slides
+//              out of the player's car as a solid copy and fades to the
+//              ghost (the split), with a cyan flash and rings; a flicker in
+//              its last moment, a puff of smoke when it goes. Each police
+//              car it pulls away gets a cyan arrow over it for a moment,
+//              pointing at the decoy; off screen, a HUD edge marker
+//              (decoyMark) shows where it is
 //   GIANT      the truck itself is scaled by the scene (sim.vehicleScale);
 //              here an orange shock ring and sparks as it grows, a soft
 //              glow ring under it while big, a ring as it shrinks back
 //   BULLDOZER  a black-and-yellow blade unfolding from the front armour on
-//              two arms (and folding back and away when it ends)
+//              two arms (and folding back and away when it ends); sparks
+//              and a flash ring wherever it strikes head-on
+//   (GIANT crushing a police car: a shock ring, sparks and dust)
 // Small fixed pools; models built once and reused. Timing runs on the game
 // clock, so a paused game freezes the effects.
 import * as THREE from "three";
@@ -120,6 +128,19 @@ export class AbilityEffects {
     this.group.add(this.glow);
     // The decoy's car (built on first use) and its hologram shell.
     this.decoyModel = null;
+    this.decoyMats = [];
+    // Lured police: an arrow over each, pointing at the decoy.
+    const arrowGeo = new THREE.ConeGeometry(0.75, 2, 4).rotateX(Math.PI / 2); // (points along +z)
+    const arrowMat = fade(0x6ff3ff, 0.95, { depthTest: false });
+    this.lureArrows = Array.from({ length: 10 }, () => {
+      const m = new THREE.Mesh(arrowGeo, arrowMat);
+      m.visible = false;
+      m.renderOrder = 6;
+      this.group.add(m);
+      return m;
+    });
+    this.v3 = new THREE.Vector3();
+    this.h3 = new THREE.Vector3();
     this.blades = new Map(); // player model -> blade rig
     this.stripes = null;
     this.reset();
@@ -133,6 +154,7 @@ export class AbilityEffects {
     for (const s of this.sparks) (s.live = false), (s.m.visible = false);
     this.glow.visible = false;
     if (this.decoyModel) this.decoyModel.visible = false;
+    for (const a of this.lureArrows) a.visible = false;
     for (const rig of this.blades.values()) (rig.g.visible = false), (rig.k = 0), (rig.at = null);
     this.drops = new Map();
   }
@@ -188,6 +210,16 @@ export class AbilityEffects {
         this.burst(e.time, e.x, y + 1, e.z, 0xffb347, 12, 7);
       } else if (e.item === "giant" && e.phase === "end") {
         this.ring(e.time, e.x, y + 0.15, e.z, 5, 1.2, 0xffc27a, 0.5);
+      } else if (e.item === "giant" && e.phase === "hit") {
+        // The stomp on a crushed police car: a shock ring the width of the
+        // shove and dust thrown up.
+        this.ring(e.time, e.x, y + 0.15, e.z, 1, e.strength || 6, 0xffb347, 0.45);
+        this.burst(e.time, e.x, y + 0.6, e.z, 0xffd08a, 10, 6);
+        this.smoke(e.time, e.x, y + 0.3, e.z, 4);
+      } else if (e.item === "bulldozer" && e.phase === "hit") {
+        // The blade strikes: a spray of sparks and a small flash ring.
+        this.burst(e.time, e.x, y + 0.9, e.z, 0xffe14a, 12, 7);
+        this.ring(e.time, e.x, y + 0.3, e.z, 0.4, 2.6, 0xfff1a0, 0.3);
       } else if (e.item === "bulldozer" && !e.phase) {
         this.burst(e.time, e.x, y + 0.8, e.z, 0xffd21a, 8, 4);
       }
@@ -277,28 +309,92 @@ export class AbilityEffects {
   }
   updateDecoy(sim, now) {
     const d = sim.decoy;
+    this.updateLureArrows(sim, now);
     if (!d) {
       if (this.decoyModel) this.decoyModel.visible = false;
       return;
     }
     if (!this.decoyModel) {
-      this.decoyModel = this.makeModel("mini");
-      this.decoyModel.name = "decoy-car";
-      this.scene.add(this.decoyModel);
+      // The player's MINI, with its own copies of the materials (the
+      // originals are shared with the player's car) made see-through.
+      const m = this.makeModel("mini");
+      m.name = "decoy-car";
+      const seen = new Map();
+      m.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = false;
+        const swap = (mat) => {
+          if (!mat) return mat;
+          if (!seen.has(mat)) {
+            const c = mat.clone();
+            c.transparent = true;
+            c.userData.baseOpacity = mat.transparent ? mat.opacity : 1;
+            if (c.emissive) c.userData.ghostEmissive = true;
+            seen.set(mat, c);
+          }
+          return seen.get(mat);
+        };
+        o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+      });
+      this.decoyMats = [...seen.values()];
+      this.scene.add(m);
+      this.decoyModel = m;
     }
     const m = this.decoyModel;
     m.visible = true;
-    m.position.set(d.x, d.y || 0, d.z);
+    // The split: from the player's car out to its own spot over 0.3 s, a
+    // solid copy fading to the ghost (about 58 %).
+    const age = now - (this.decoyAt ?? d.bornAt), left = (sim.abilities?.decoy?.until ?? now + 1) - now;
+    const k = ease(age / 0.3), from = d.split || d;
+    m.position.set(from.x + (d.x - from.x) * k, (from.y ?? d.y ?? 0) + ((d.y || 0) - (from.y ?? d.y ?? 0)) * k, from.z + (d.z - from.z) * k);
     m.rotation.order = "YXZ";
     m.rotation.set(0, d.angle, 0);
-    // Splitting off: it pops out to full size; its last half second it
-    // flickers (about to go up in smoke).
-    const age = now - (this.decoyAt ?? d.bornAt), left = (sim.abilities?.decoy?.until ?? now + 1) - now;
-    m.scale.setScalar(0.4 + 0.6 * ease(age / 0.25));
+    m.scale.setScalar(1);
+    const shimmer = 0.04 * Math.sin(now * 9);
+    const alpha = 1 - (1 - 0.6) * k + shimmer * k;
+    for (const mat of this.decoyMats) {
+      mat.opacity = mat.userData.baseOpacity * alpha;
+      // (A faint cyan shimmer only: the paint stays the player's.)
+      if (mat.userData.ghostEmissive) mat.emissive.setRGB(0.02 * k, 0.1 * k * (0.7 + 0.3 * Math.sin(now * 6)), 0.12 * k);
+    }
     if (left < 0.6 && Math.floor(now * 18) % 2) m.visible = false;
     for (const w of m.userData.wheels || []) {
       w.rotation.x = -now * (d.speed || 0);
     }
+  }
+  // Police (and the boss) the decoy pulled away: an arrow over each for
+  // 1.6 s from the moment it turned, pointing at the decoy.
+  updateLureArrows(sim, now) {
+    const d = sim.decoy;
+    let n = 0;
+    if (d) {
+      const cars = sim.police.filter((c) => c.state === "active" && c.lureUntil != null && now - (c.luredAt ?? -9) < 1.6);
+      if (sim.destroyer?.lureUntil != null && now - (sim.destroyer.luredAt ?? -9) < 1.6) cars.push(sim.destroyer);
+      for (const c of cars) {
+        if (n >= this.lureArrows.length) break;
+        const a = this.lureArrows[n++], t = now - c.luredAt;
+        a.visible = true;
+        a.position.set(c.x, (c.y || 0) + 3.6 + 0.3 * Math.sin(now * 8), c.z);
+        a.rotation.set(0, Math.atan2(d.x - c.x, d.z - c.z), 0);
+        a.scale.setScalar(Math.min(1, t * 6) * (c === sim.destroyer ? 1.5 : 1));
+      }
+    }
+    for (; n < this.lureArrows.length; n++) this.lureArrows[n].visible = false;
+  }
+  // The decoy off screen: where a HUD marker goes on the screen edge (0..1
+  // from the top left), the arrow's direction and the distance; null while
+  // it is on screen or there is none.
+  decoyMark(sim, camera) {
+    const d = sim.decoy, p = sim.player;
+    if (!d || !camera || sim.result) return null;
+    const v = this.v3.set(d.x, (d.y || 0) + 0.8, d.z).project(camera);
+    const behind = v.z > 1;
+    if (!behind && Math.abs(v.x) < 0.92 && Math.abs(v.y) < 0.88) return null;
+    const h = this.h3.set(p.x, (p.y || 0) + 0.8, p.z).project(camera);
+    let x = v.x - h.x, y = v.y - h.y;
+    if (behind) (x = -x), (y = -y);
+    const k = 1 / Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8, 1e-6);
+    return { sx: 0.5 + (h.x + x * k) * 0.5, sy: 0.5 - (h.y + y * k) * 0.5, angle: (Math.atan2(x, y) * 180) / Math.PI, distance: Math.round(Math.hypot(d.x - p.x, d.z - p.z)) };
   }
   updateGiant(sim, now, model) {
     const g = sim.abilities?.giant;
@@ -408,6 +504,8 @@ export class AbilityEffects {
       this.scene.remove(this.decoyModel);
       this.decoyModel = null;
     }
+    for (const m of this.decoyMats) m.dispose();
+    this.decoyMats = [];
   }
   dispose() {
     for (const rig of this.blades.values()) {
@@ -416,6 +514,7 @@ export class AbilityEffects {
     }
     this.blades.clear();
     if (this.decoyModel) this.scene.remove(this.decoyModel);
+    for (const m of this.decoyMats) m.dispose();
     this.scene.remove(this.group);
     disposeTree(this.group);
   }

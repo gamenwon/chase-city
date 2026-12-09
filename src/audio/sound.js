@@ -832,6 +832,7 @@ export class SoundSystem {
               }
             } else if (event.item === "giant") {
               if (event.phase === "end") [330, 247, 196].forEach((hz, i) => this.voice("tone", 0.4, hz, i * 0.08));
+              else if (event.phase === "hit") this.voice("rumble", 0.6, 200, 0), this.voice("bonk", 0.5, 200, 0);
               else if (!event.phase) {
                 this.voice("rumble", 0.7, 200, 0);
                 this.voice("bonk", 0.6, 200, 0.02);
@@ -839,6 +840,7 @@ export class SoundSystem {
               }
             } else if (event.item === "bulldozer") {
               if (event.phase === "end") this.voice("metal", 0.4, 200, 0);
+              else if (event.phase === "hit") this.voice("metal", 0.65, 200, 0), this.voice("thud", 0.5, 200, 0.01);
               else if (!event.phase) {
                 this.voice("metal", 0.7, 200, 0);
                 this.voice("thud", 0.7, 200, 0.18);

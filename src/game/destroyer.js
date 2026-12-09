@@ -27,6 +27,7 @@ import { chaosReward } from "./chaos.js";
 import { hitProps } from "./city.js";
 import { spillCoins } from "./coins.js";
 import { bossLure } from "./abilities.js";
+import { shoveStep } from "./clear.js";
 import { avoidPoint, watchStuck, recovering, avoidSpot, recoveredNow, clearFor } from "./npcnav.js";
 
 export const DESTROYER = Object.freeze({
@@ -250,10 +251,13 @@ export function updateDestroyer(sim, dt) {
       S.resets++;
     }
   }
-  // Driving.
+  // Driving. (Shoved by CLEAR: it slides back a little and stops a moment.)
+  const shoved = shoveStep(sim, d, dt);
   d.noRamp = !(p.level === 1 || d.route?.some((q) => q.level === 1));
   const pv = Math.hypot(p.vx || 0, p.vz || 0);
-  if (recovering(sim, d)) {
+  if (shoved) {
+    // (no steering this step)
+  } else if (recovering(sim, d)) {
     // Stuck recovery: back off, the tail swinging toward the way round,
     // then plan again (round this spot).
     drive(d, d.recovery.tx, d.recovery.tz, -7, D.accel, D.turnRate * 0.8, dt, true);
@@ -426,7 +430,8 @@ function contactOthers(sim, d, dt) {
     d.x -= nx * over * 0.3;
     d.z -= nz * over * 0.3;
     const closing = (d.vx - c.vx) * nx + (d.vz - c.vz) * nz;
-    if (closing > 5 && !(c.destroyerHitAt > sim.elapsed - 0.6)) {
+    // (Either shoved by CLEAR: they bump, no damage; clear.js.)
+    if (closing > 5 && !(c.destroyerHitAt > sim.elapsed - 0.6) && !c.shove && !d.shove) {
       c.destroyerHitAt = sim.elapsed;
       c.health -= closing * 3.2;
       c.lastDamageCause = "destroyer";

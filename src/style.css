@@ -799,6 +799,38 @@ body.busted #arrest-countdown {
 @keyframes chaos-pop { from { transform: scale(1.4); opacity: 0.3; } }
 #chaos-pop { transform-origin: left center; }
 #chaos-marks { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+/* DECOY off screen: an edge marker (interface.js decoyHud). */
+#decoy-mark {
+  position: fixed;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  background: #062a33d9;
+  border: 2px solid #6ff3ff;
+  box-shadow: 0 0 12px #6ff3ff88;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+#decoy-mark[hidden] { display: none; }
+#decoy-mark i {
+  position: absolute;
+  inset: -9px;
+  background: conic-gradient(from -14deg, #6ff3ff 0 28deg, transparent 28deg);
+  -webkit-mask: radial-gradient(circle, transparent 25px, #000 26px);
+  mask: radial-gradient(circle, transparent 25px, #000 26px);
+}
+#decoy-mark span { font: 800 8px/1 system-ui, sans-serif; letter-spacing: 0.04em; color: #bffaff; }
+#decoy-mark b {
+  position: absolute;
+  top: 100%;
+  margin-top: 2px;
+  font: 700 10px monospace;
+  color: #6ff3ff;
+  text-shadow: 0 1px 3px #000;
+}
 #chaos-marks[hidden] { display: none; }
 .cmark {
   position: absolute;
@@ -1130,6 +1162,7 @@ body.in-menu #touch,
 body.in-menu #notice,
 body.in-menu #escape-guidance,
 body.in-menu #chaos-marks,
+body.in-menu #decoy-mark,
 body.in-menu #chaos-pop,
 body.in-menu #final-countdown { visibility: hidden; }
 .menu-screen {

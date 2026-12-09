@@ -655,6 +655,7 @@ export class CityRenderer {
       this.locations?.clearNear(x, z, r);
     });
     this.abilityFx.update(sim, this.player);
+    this.lastSimForDecoy = sim;
     this.occlusion.update(this.camera.position, p, dt);
     if ((sim.timeOfDay || "day") !== this.tod) this.applyTimeOfDay(sim.timeOfDay || "day");
     if (this.tod === "night") {
@@ -680,6 +681,10 @@ export class CityRenderer {
   }
   get chaosMarks() {
     return this.chaos.marks;
+  }
+  // DECOY off screen: its HUD edge marker (render/abilities.js).
+  get decoyMark() {
+    return this.lastSimForDecoy ? this.abilityFx.decoyMark(this.lastSimForDecoy, this.camera) : null;
   }
   captureFrame(width, height) {
     const target = new THREE.WebGLRenderTarget(width, height);
