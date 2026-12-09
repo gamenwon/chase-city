@@ -11,6 +11,8 @@ import { mapGenerator } from "../src/world/maps.js";
 import { generatePort, PORT } from "../src/world/port.js";
 import { MODULE_TYPES } from "../src/world/port-districts.js";
 import { CARGO } from "../src/game/missions.js";
+import { CARGO as CARGO_RULES } from "../src/game/cargo.js";
+import { ACCESS } from "../src/world/port-access.js";
 import { angleDelta } from "../src/game/config.js";
 import { random } from "../scripts/autoplay.js";
 import { DeckHazards } from "../src/preview/locations/hazards.js";
@@ -181,7 +183,11 @@ for (const vehicle of ["starter", "super", "mini", "monster", "armored"]) {
         const z = c.zones[carried.ship];
         if (c.dests[carried.ship].kind === "ship") assert.ok((s.player.y || 0) > PORT.deckH - 1.5, `${vehicle}: delivered on deck`);
         else assert.ok(Math.abs(s.player.y || 0) < 1, `${vehicle}: delivered at the lighthouse, on the ground`);
-        assert.ok(Math.hypot(z.x - s.player.x, z.z - s.player.z) < CARGO.dropRadius + 0.5, `${vehicle}: in its own zone`);
+        // (The zone is its whole frame now, not only a circle at its middle:
+        // the car's body over the frame, or within the old centre radius.)
+        const reach = s.vehicle.stats.radius + CARGO_RULES.dropMargin + 0.05;
+        const overFrame = Math.abs(s.player.x - z.x) <= ACCESS.zone.W / 2 + reach && Math.abs(s.player.z - (z.z + (z.frameShift ?? 0))) <= ACCESS.zone.D / 2 + reach;
+        assert.ok(overFrame || Math.hypot(z.x - s.player.x, z.z - s.player.z) < CARGO_RULES.dropRadius + 0.5, `${vehicle}: in its own zone`);
       }
     }
     assert.ok(s.cargo.delivered >= 2, `${vehicle}: delivered ${s.cargo.delivered}, carried ${s.cargo.carried.length}, at ${s.player.x.toFixed(0)},${s.player.z.toFixed(0)} y ${(s.player.y || 0).toFixed(1)}`);

@@ -1,14 +1,17 @@
 // Repair toolboxes (game/repairs.js) and the player car's damage effects.
 //
 // Toolbox: a red cartoon toolbox with a handle and a white wrench badge on
-// both sides, floating and turning; picked up: it pops with green sparks
-// (and a rising chime, sound.js).
+// both sides, floating and turning; picked up (magnetic, game/magnet.js):
+// it flies to the car in MAGNET.pull s - lifting, spinning faster and
+// shrinking into it - then pops with green sparks at the car (and a rising
+// chime, sound.js). No reach circle is drawn round the car.
 // Damage (by durability): 60-31 % now and then a light puff from the bonnet;
 // 30-11 % steady grey engine smoke; 10-1 % thick dark smoke and flames.
 // The smoke drifts back from the car (away from the road ahead) and stays
 // thin enough to see the car through. Pooled instanced meshes.
 import * as THREE from "three";
 import { pieceGeometry, B } from "../preview/locations/parts.js";
+import { MAGNET } from "../game/magnet.js";
 
 function toolbox(g) {
   B(g, 0.95, 0.5, 0.48, 0xd62f2a, 0, -0.25, 0);
@@ -77,7 +80,20 @@ export class RepairRenderer {
     // Toolboxes.
     let n = 0;
     for (const r of sim.repairs || []) {
-      if (r.taken) continue;
+      if (r.taken) {
+        // (Flying in: from where it stood to the car, on a little arc.)
+        const t = r.pull ? (now - r.pull.at) / MAGNET.pull : 1;
+        if (t < 0 || t >= 1) continue;
+        const e = t * t * (3 - 2 * t), py = (p.y || 0) + 1.1;
+        const x = r.pull.x + (p.x - r.pull.x) * e, z = r.pull.z + (p.z - r.pull.z) * e;
+        const y = r.y + 0.6 + (py - r.y - 0.6) * e + Math.sin(Math.PI * t) * 1.4;
+        this.q.setFromAxisAngle(this.v.set(0, 1, 0), now * 9 + r.id);
+        this.m.compose(this.v.set(x, y, z), this.q, this.s.setScalar(2.1 * (1 - 0.55 * e)));
+        this.box.setMatrixAt(n, this.m);
+        this.m.compose(this.v.set(x, -50, z), this.q.identity(), this.s.setScalar(0.001));
+        this.ring.setMatrixAt(n++, this.m);
+        continue;
+      }
       this.q.setFromAxisAngle(this.v.set(0, 1, 0), now * 1.6 + r.id);
       this.m.compose(this.v.set(r.x, r.y + Math.sin(now * 2 + r.id) * 0.25 + 0.6, r.z), this.q, this.s.setScalar(2.1));
       this.box.setMatrixAt(n, this.m);
@@ -90,10 +106,13 @@ export class RepairRenderer {
     this.box.instanceMatrix.needsUpdate = this.ring.instanceMatrix.needsUpdate = true;
     for (const f of sim.repairFx || []) {
       if (this.seen.has(f)) continue;
+      // (The sparks once the toolbox reaches the car.)
+      if (f.from && now - f.time < MAGNET.pull) continue;
       this.seen.add(f);
+      const bx = f.from ? p.x : f.x, bz = f.from ? p.z : f.z, by = (f.from ? p.y || 0 : 0) + 1.2;
       for (let i = 0; i < 24; i++) {
         const a = (i / 24) * Math.PI * 2;
-        this.list.push({ x: f.x, y: 1.2, z: f.z, vx: Math.cos(a) * 4.5, vy: 4 + (i % 3), vz: Math.sin(a) * 4.5, life: 0.9, color: i % 2 ? 0x4cd964 : 0xffffff });
+        this.list.push({ x: bx, y: by, z: bz, vx: Math.cos(a) * 4.5, vy: 4 + (i % 3), vz: Math.sin(a) * 4.5, life: 0.9, color: i % 2 ? 0x4cd964 : 0xffffff });
       }
     }
     // Damage smoke and flames from the bonnet.

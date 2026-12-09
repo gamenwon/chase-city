@@ -37,8 +37,8 @@ export const DAMAGE = Object.freeze({
     wall: (impact) => 3 + Math.min(2, (impact - 14) / 6),
   },
   received: 0.85, // a police car ramming the player hurts this much less
-  // Repair pickups (repairs.js) and the share they restore.
-  repair: 0.25,
+  // (Repair pickups restore a share per vehicle class: vehicles.js
+  // PICKUP_TUNING.)
 });
 
 export function resetDurability(sim) {

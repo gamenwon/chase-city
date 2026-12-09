@@ -1,11 +1,16 @@
 // Repair pickups: cartoon toolboxes on ordinary streets, picked up by
-// driving through them (no button), each restoring DAMAGE.repair (25 %) of
-// the car's maximum durability, never above it, once per run. A handful
-// per city, spread over the map, on drivable road only. An undamaged car
-// drives through without using one up.
-import { DAMAGE, heal } from "./durability.js";
+// driving past them (no button): magnetic, within the class's reach
+// (vehicles.js PICKUP_TUNING healthRadius; magnet.js keeps it to the same
+// surface, with nothing solid in between), each restoring the class's share
+// (PICKUP_TUNING repair: BASIC 30 %, SPEED and MINI 50 %, MONSTER 25 %,
+// ARMORED 20 %) of the car's own maximum durability, never above it, once
+// per run. A handful per city, spread over the map, on drivable road only.
+// An undamaged car drives past without using one up.
+import { heal } from "./durability.js";
+import { pickupTuning } from "./vehicles.js";
+import { ItemGrid, attract, pull } from "./magnet.js";
 
-export const REPAIRS = Object.freeze({ count: 6, radius: 2.8, spacing: 45 });
+export const REPAIRS = Object.freeze({ count: 6, spacing: 45 });
 
 function rng(seed) {
   let s = seed >>> 0 || 1;
@@ -36,17 +41,18 @@ export function placeRepairs(sim) {
 export function resetRepairs(sim) {
   sim.repairs = sim.layout && sim.layout.repairs !== false ? placeRepairs(sim) : [];
   sim.repairFx = [];
+  sim.repairGrid = new ItemGrid();
 }
 export function updateRepairs(sim) {
-  const p = sim.player;
   if (!sim.repairs?.length || sim.result) return;
-  for (const r of sim.repairs) {
-    if (r.taken || sim.hp >= sim.maxHp) continue; // a full car leaves it for later
-    if (Math.abs(r.x - p.x) > REPAIRS.radius || Math.abs(r.z - p.z) > REPAIRS.radius) continue;
-    if (Math.hypot(r.x - p.x, r.z - p.z) > REPAIRS.radius || (p.y || 0) > 3) continue;
-    r.taken = true;
-    const restored = heal(sim, DAMAGE.repair);
-    sim.repairFx.push({ x: r.x, y: r.y, z: r.z, time: sim.elapsed, restored });
-    if (sim.repairFx.length > 10) sim.repairFx.shift();
-  }
+  if (sim.hp >= sim.maxHp) return; // a full car leaves them for later
+  const r = attract(sim, (sim.repairGrid ||= new ItemGrid()), sim.repairs, "repair", sim.previousPlayer, (q) => !q.taken);
+  if (!r) return;
+  r.taken = true;
+  pull(sim, r);
+  const restored = heal(sim, pickupTuning(sim.vehicleId).repair);
+  const p = sim.player;
+  // (The burst at the car, once the toolbox has flown in: render/repairs.js.)
+  sim.repairFx.push({ x: p.x, y: r.y, z: p.z, from: { x: r.x, z: r.z }, time: sim.elapsed, restored, id: r.id });
+  if (sim.repairFx.length > 10) sim.repairFx.shift();
 }

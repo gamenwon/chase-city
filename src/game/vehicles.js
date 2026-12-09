@@ -202,6 +202,25 @@ export const VEHICLES = Object.freeze({
 // stay configured but reserved; the muscle car and the ice-cream truck are
 // archived below (their models stay in render/toon-vehicles.js).
 export const PLAYER_LINEUP = Object.freeze(["starter", "super", "mini", "monster", "armored"]);
+// Road pickups, per class (balance values, all in one place):
+//   repair        share of the car's own maximum durability a road repair
+//                 toolbox restores (never above the maximum; the inventory
+//                 REPAIR item has its own share, items.js)
+//   healthRadius  magnetic reach for a repair toolbox, m
+//   cargoRadius   magnetic reach for a CARGO RUN package, m
+// A reach is measured from the car's body to the item's (car radius +
+// the item's half size + this), so it means the same gap for a narrow MINI
+// and a wide ARMORED. Initial tuning values: adjust here.
+export const PICKUP_TUNING = Object.freeze({
+  starter: Object.freeze({ repair: 0.3, healthRadius: 2, cargoRadius: 3 }), // BASIC
+  super: Object.freeze({ repair: 0.5, healthRadius: 4, cargoRadius: 5 }), // SPEED
+  mini: Object.freeze({ repair: 0.5, healthRadius: 4, cargoRadius: 5 }), // MINI
+  monster: Object.freeze({ repair: 0.25, healthRadius: 2, cargoRadius: 3 }), // MONSTER
+  armored: Object.freeze({ repair: 0.2, healthRadius: 2, cargoRadius: 3 }), // ARMORED
+});
+// (Any other class - reserved, archived, future: the BASIC values.)
+export const pickupTuning = (id) => PICKUP_TUNING[id] || PICKUP_TUNING.starter;
+
 export const COLLECTION = PLAYER_LINEUP;
 export const RESERVED_VEHICLES = Object.freeze({ suv: "오프로드 맵 전용 예정 · 비포장 · 험로 · 지름길 주행", dozer: "환경 파괴 역할 검토 후 결정" });
 // Archived (not active, not selectable): kept for possible reuse.

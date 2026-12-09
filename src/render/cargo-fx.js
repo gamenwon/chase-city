@@ -11,6 +11,7 @@
 // The packages waiting in town are drawn by pickups.js (a crate with the
 // letter plate and a letter badge over it).
 import * as THREE from "three";
+import { MAGNET } from "../game/magnet.js";
 import { disposeTree } from "./dispose.js";
 
 const LETTER = new Map();
@@ -118,6 +119,7 @@ export class CargoFx {
     this.ringGeo = new THREE.RingGeometry(1.2, 1.7, 32);
     this.confGeo = new THREE.BoxGeometry(0.3, 0.06, 0.18);
     this.stats = { bursts: 0, carriedShown: 0 };
+    this.tmp = new THREE.Vector3();
   }
   // (A destination: a ship or a lighthouse - cargo.js dests.)
   letterOf(sim, ship) {
@@ -244,6 +246,18 @@ export class CargoFx {
       crate.position.set(s.x, s.y + Math.abs(Math.sin(sim.elapsed * 6)) * 0.05, s.z);
       crate.scale.setScalar(s.scale);
       crate.rotation.set(0, 0, 0);
+      // (Just picked up - magnetic, game/magnet.js: it flies from where it
+      // waited onto its seat on the car, on a little arc, turning once.)
+      const t = item.pull ? (sim.elapsed - item.pull.at) / MAGNET.pull : 1;
+      if (t >= 0 && t < 1) {
+        model.updateMatrixWorld();
+        const from = model.worldToLocal(this.tmp.set(item.pull.x, item.pull.y + 0.9, item.pull.z));
+        const e = t * t * (3 - 2 * t);
+        crate.position.set(from.x + (s.x - from.x) * e, from.y + (s.y - from.y) * e + Math.sin(Math.PI * t) * 1.6, from.z + (s.z - from.z) * e);
+        crate.rotation.set(0, (1 - e) * Math.PI * 2, 0);
+        crate.scale.setScalar(s.scale * (1.25 - 0.25 * e));
+        this.stats.pulls = (this.stats.pulls || 0) + 1;
+      }
       crate.visible = true;
       this.stats.carriedShown++;
     } else if (this.carried) {

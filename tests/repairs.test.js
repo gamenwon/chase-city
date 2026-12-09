@@ -5,6 +5,7 @@ import { createLayout } from "../src/world/layout.js";
 import { Simulation } from "../src/game/simulation.js";
 import { REPAIRS } from "../src/game/repairs.js";
 import { DAMAGE, hurt } from "../src/game/durability.js";
+import { PICKUP_TUNING } from "../src/game/vehicles.js";
 
 function sim(vehicle = "starter") {
   const s = new Simulation(createLayout(), { cityGenerator: generateCity, seed: 3, vehicle, reinforcements: false, barricades: false });
@@ -21,7 +22,7 @@ test("repair toolboxes are placed on clear road, spread out, limited", () => {
   }
 });
 
-test("a toolbox restores 25 % of max HP, capped, once; a full car leaves it", () => {
+test("a toolbox restores the class share of max HP (ARMORED 20 %), capped, once; a full car leaves it", () => {
   const s = sim("armored");
   const r = s.repairs[0];
   Object.assign(s.player, { x: r.x, z: r.z, vx: 0, vz: 0, speed: 0 });
@@ -31,7 +32,8 @@ test("a toolbox restores 25 % of max HP, capped, once; a full car leaves it", ()
   s.health = (s.hp / s.maxHp) * 100;
   s.update(1 / 60);
   assert.equal(r.taken, true);
-  assert.ok(Math.abs(s.hp - (s.maxHp - 100 + s.maxHp * DAMAGE.repair)) < 1e-6);
+  assert.equal(PICKUP_TUNING.armored.repair, 0.2);
+  assert.ok(Math.abs(s.hp - (s.maxHp - 100 + s.maxHp * PICKUP_TUNING.armored.repair)) < 1e-6);
   assert.equal(s.repairFx.length, 1);
   const hp = s.hp;
   s.update(1 / 60);

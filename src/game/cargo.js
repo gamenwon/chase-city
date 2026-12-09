@@ -16,15 +16,21 @@ import { PORT } from "../world/port.js";
 import { surfaceOf } from "./wrecks.js";
 import { groundHeight } from "./jumps.js";
 import { crossedExit } from "./escape.js";
-import { shipZone, lighthouseZone } from "../world/port-access.js";
+import { shipZone, lighthouseZone, ACCESS } from "../world/port-access.js";
+import { ItemGrid, attract, pull, connected, MAGNET } from "./magnet.js";
+import { CONFIG } from "./config.js";
 
 export const CARGO = Object.freeze({
   count: 6,
   perShip: 3,
   capacity: 1,
   time: 300, // (V2.0: 240 -> 300 s for the 39% bigger port; evaluated with automated runs)
-  pickRadius: 3.4, // contact: the car's nose on the package
-  dropRadius: 6, // the zone on a deck
+  // (Picking up: magnetic, the class's reach - vehicles.js
+  // PICKUP_TUNING cargoRadius, magnet.js.)
+  dropRadius: 6, // round the zone's centre
+  // Unloading: anywhere the car's body is over the zone's frame (13 x 8 m)
+  // or this close to its edge - no lining up on the marker.
+  dropMargin: 1,
   clearance: 1.8, // a spot every class reaches with room to spare
   spacing: 18, // packages at least this far apart
 });
@@ -203,6 +209,24 @@ function note(sim, text) {
   sim.cargo.note = { text, at: sim.elapsed };
 }
 
+// Is the car (on `here`) in a delivery zone? Its body over the zone's
+// frame (13 x 8 m along the lane) or near its edge, or within dropRadius of
+// its centre; on the zone's own surface (a ship's deck, not the quay below
+// it; level ground round a lighthouse, not the water or another level) and
+// with nothing solid between the car and the frame.
+export function inZone(sim, z, here = surfaceOf(sim, sim.player)) {
+  if (!z) return false;
+  const p = sim.player, r = (sim.vehicle?.stats?.radius ?? CONFIG.radius) + CARGO.dropMargin;
+  const hw = ACCESS.zone.W / 2, hd = ACCESS.zone.D / 2, cz = z.z + (z.frameShift ?? 0);
+  const dx = Math.abs(p.x - z.x), dz = Math.abs(p.z - cz);
+  const over = dx <= hw + r && dz <= hd + r;
+  if (!over && Math.hypot(z.x - p.x, z.z - p.z) >= CARGO.dropRadius) return false;
+  if ((here.level || 0) !== 0 || Math.abs(here.y - (z.y || 0)) > MAGNET.maxRise) return false;
+  // (The nearest point of the frame: the car reaches it on the same ground.)
+  const q = { x: Math.max(z.x - hw, Math.min(z.x + hw, p.x)), z: Math.max(cz - hd, Math.min(cz + hd, p.z)), level: 0 };
+  return Math.hypot(q.x - p.x, q.z - p.z) < 0.05 || connected(sim, p, here, q);
+}
+
 export function updateCargo(sim) {
   const c = sim.cargo, p = sim.player;
   if (!c?.zones) return;
@@ -211,37 +235,38 @@ export function updateCargo(sim) {
   for (const e of sim.events) if (e.id > c.seen) c.seen = e.id;
   for (const im of sim.impacts || []) if (im.id > c.seenImpact) c.seenImpact = im.id;
   const here = surfaceOf(sim, p);
-  // Pick up by contact (same surface, room in the car).
-  if (c.carried.length < CARGO.capacity)
-    for (const item of sim.pickups) {
-      if (!item.cargo || item.taken || item.state !== "waiting") continue;
-      if ((item.level || 0) !== (here.level || 0) || Math.abs((item.y || 0) - here.y) > 1.5) continue;
-      if (Math.hypot(item.x - p.x, item.z - p.z) < CARGO.pickRadius) {
-        item.taken = true;
-        item.state = "carried";
-        item.takenAt = sim.elapsed;
-        c.carried.push(item);
-        c.log.push({ t: sim.elapsed, type: "pickup", id: item.id, ship: item.ship });
-        note(sim, `화물 적재 · DELIVER TO ${labelOf(sim, item.ship)}`);
-        sim.events.push({ id: ++sim.eventId, type: "pickup", x: item.x, z: item.z, time: sim.elapsed });
-        break;
-      }
+  // Pick up: magnetic, within the class's reach, on the same surface with
+  // nothing solid between (magnet.js); swept over the stretch driven this
+  // step, so a fast car does not skip it. One at a time: nothing more is
+  // picked up while a package is on board.
+  if (c.carried.length < CARGO.capacity) {
+    c.items ||= sim.pickups.filter((q) => q.cargo);
+    const item = attract(sim, (c.grid ||= new ItemGrid()), c.items, "cargo", sim.previousPlayer, (q) => !q.taken && q.state === "waiting");
+    if (item) {
+      item.taken = true;
+      item.state = "carried";
+      item.takenAt = sim.elapsed;
+      pull(sim, item);
+      c.carried.push(item);
+      c.log.push({ t: sim.elapsed, type: "pickup", id: item.id, ship: item.ship });
+      note(sim, `화물 적재 · DELIVER TO ${labelOf(sim, item.ship)}`);
+      sim.events.push({ id: ++sim.eventId, type: "pickup", x: item.x, z: item.z, time: sim.elapsed });
     }
-  // Unload in the carried package's ship zone (up on that deck).
+  }
+  // Unload in the carried package's zone (up on that deck, round that
+  // lighthouse) as soon as the car is over its frame.
   const item = c.carried[0];
   for (const q of sim.pickups) if (q.drop) q.locked = !item || item.ship !== q.ship;
-  if (item) {
+  if (item && inZone(sim, c.zones[item.ship], here)) {
     const z = c.zones[item.ship];
-    if ((p.y || 0) > z.y - 1.5 && Math.hypot(z.x - p.x, z.z - p.z) < CARGO.dropRadius) {
-      c.carried = [];
-      item.state = "delivered";
-      const slot = sim.pickups.find((q) => q.delivered && q.locked && q.ship === item.ship);
-      if (slot) slot.locked = false;
-      c.delivered++;
-      c.log.push({ t: sim.elapsed, type: "deliver", ship: item.ship, dest: item.dest });
-      note(sim, `하역 완료 · ${c.delivered}/${CARGO.count}`);
-      sim.events.push({ id: ++sim.eventId, type: "pickup", x: z.x, z: z.z, time: sim.elapsed, drop: true });
-    }
+    c.carried = [];
+    item.state = "delivered";
+    const slot = sim.pickups.find((q) => q.delivered && q.locked && q.ship === item.ship);
+    if (slot) slot.locked = false;
+    c.delivered++;
+    c.log.push({ t: sim.elapsed, type: "deliver", ship: item.ship, dest: item.dest });
+    note(sim, `하역 완료 · ${c.delivered}/${CARGO.count}`);
+    sim.events.push({ id: ++sim.eventId, type: "pickup", x: z.x, z: z.z, time: sim.elapsed, drop: true });
   }
   // Never out of reach: a waiting package something solid
   // (a wreck, rubble) came down on is moved clear beside it.
@@ -254,6 +279,7 @@ export function updateCargo(sim) {
       const s = freeSpot(sim, q);
       if (s) {
         Object.assign(q, { x: s.x, z: s.z, y: s.y, level: s.level });
+        c.grid?.touch();
         c.relocations++;
       }
     }
