@@ -21,6 +21,8 @@ async function start(page, map, seed, veh, mission = "cityChaos") {
     await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.started, null, { timeout: 120000 });
     if (await page.evaluate((id) => window.__CHASE__.sim.slots[2] === id, SLOT3[veh])) break;
   }
+  // The HUD rebuilds its slots on the next frame.
+  await page.waitForSelector(`#items [data-item="${SLOT3[veh]}"]`, { timeout: 20000 });
   return page.evaluate(() => {
     const s = window.__CHASE__.sim, p = s.player;
     s.policeEnabled = false;

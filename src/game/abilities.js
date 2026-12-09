@@ -411,7 +411,12 @@ function updateDecoy(sim, a, dt) {
     d.route = [];
     planDecoy(sim, d, def);
   }
-  if (!d.route.length || !d.goal || Math.hypot(d.x - d.goal.x, d.z - d.goal.z) < 4) planDecoy(sim, d, def);
+  // (A plan that found no road is retried every half second, not every
+  // step: meanwhile it keeps its heading.)
+  if ((!d.route.length || !d.goal || Math.hypot(d.x - d.goal.x, d.z - d.goal.z) < 4) && sim.elapsed >= (d.retryAt ?? -9)) {
+    planDecoy(sim, d, def);
+    if (!d.route.length) d.retryAt = sim.elapsed + 0.5;
+  }
   while (d.route.length > 1 && Math.hypot(d.x - d.route[0].x, d.z - d.route[0].z) < 3) d.route.shift();
   if (d.route.length > 1 && (d.route[1].level || 0) === (d.level || 0) && nav.clear(d, d.route[1], d.radius + 0.2)) d.route.shift();
   const t = d.route[0] || d.goal || { x: d.x - Math.sin(d.angle) * 10, z: d.z - Math.cos(d.angle) * 10 };

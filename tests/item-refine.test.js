@@ -149,6 +149,8 @@ test("CLEAR escape: police boxing the car in are shoved straight out with the ri
     const hold = () => Object.assign(s.player, { x: at.x, z: at.z, vx: 0, vz: 0, speed: 0 });
     const r = s.useItem("clear");
     assert.equal(r.ok, true);
+    const bossEnd = boss.shove?.recoverUntil;
+    assert.ok(bossEnd > s.elapsed, "boss pushed too");
     assert.equal(r.shoved.filter((q) => q.kind === "police").length, ring.length, `${map}: every car round it`);
     // Starts when the ring gets there.
     for (const q of r.shoved) assert.ok(Math.abs(q.at - s.elapsed - waveArrival(Math.hypot(q.x - at.x, q.z - at.z), ITEMS.clear.radius, ITEMS.clear.wave)) < 1e-6);
@@ -161,7 +163,11 @@ test("CLEAR escape: police boxing the car in are shoved straight out with the ri
       assert.ok(!inSolid(s, c), "not inside anything");
     }
     // Still out of the way a second later (the recovery), then chasing.
-    step(s, 36, hold);
+    // The boss's push and recovery end inside this second: CLEAR did it no
+    // harm (later, once everyone chases again, ordinary contact may).
+    let bossDone = null;
+    step(s, 36, () => { hold(); if (bossDone == null && s.elapsed >= bossEnd) bossDone = boss.health; });
+    assert.equal(bossDone, bossHp, "boss not damaged by the push");
     assert.ok(Math.min(...ring.map((c) => Math.hypot(c.x - at.x, c.z - at.z))) > 6.5, `${map}: not straight back`);
     step(s, 60, hold);
     assert.ok(ring.every((c) => !c.shove), "recovered");
@@ -170,7 +176,6 @@ test("CLEAR escape: police boxing the car in are shoved straight out with the ri
     const bq = r.shoved.find((q) => q.kind === "boss");
     assert.ok(bq && bq.dist > 0 && bq.dist <= ITEMS.clear.maxShove * ITEMS.clear.bossShare + 1e-6, `boss shove ${bq?.dist}`);
     assert.ok(bd < 6, `boss moved ${bd.toFixed(1)}`);
-    assert.equal(boss.health, bossHp);
     assert.equal(s.player.x, at.x);
   }
 });

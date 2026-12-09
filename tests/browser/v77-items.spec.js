@@ -12,12 +12,18 @@ const SLOT3_IN_PAGE = { monster: "giant", armored: "bulldozer" };
 const SLOT3 = { starter: "clear", super: "bomb", mini: "decoy", monster: "giant", armored: "bulldozer" };
 
 async function start(page, map, seed, veh, mission) {
-  await page.goto(`/?debug&limited&seed=${seed}&map=${map}`);
-  await page.waitForFunction(() => window.__CHASE__);
-  await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
-  await page.evaluate(([v, m]) => { window.__CHASE__.progress.selectVehicle(v); window.__CHASE__.chooseMission(m); }, [veh, mission]);
-  await page.evaluate(() => document.querySelector("#start").click());
-  await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.started, null, { timeout: 120000 });
+  // The home screen may still be settling its own vehicle choice: select
+  // right before START and check the run got that car (else go again).
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.goto(`/?debug&limited&seed=${seed}&map=${map}`);
+    await page.waitForFunction(() => window.__CHASE__);
+    await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
+    await page.evaluate(([v, m]) => { window.__CHASE__.progress.selectVehicle(v); window.__CHASE__.chooseMission(m); document.querySelector("#start").click(); }, [veh, mission]);
+    await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.started, null, { timeout: 120000 });
+    if (await page.evaluate((id) => window.__CHASE__.sim.slots[2] === id, SLOT3[veh])) break;
+  }
+  // The HUD rebuilds its slots on the next frame.
+  await page.waitForSelector(`#items [data-item="${SLOT3[veh]}"]`, { timeout: 20000 });
   // The car parked on an open stretch of street; police far off.
   return page.evaluate(() => {
     const s = window.__CHASE__.sim, p = s.player;

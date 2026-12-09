@@ -8,7 +8,7 @@ import { test, expect } from "@playwright/test";
 const OUT = "test-results/v71";
 
 async function play(page, mission = "coinRush") {
-  await page.goto("/?debug&seed=3");
+  await page.goto("/?debug&limited&seed=3");
   await page.waitForFunction(() => window.__CHASE__);
   await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
   await page.evaluate((m) => window.__CHASE__.chooseMission(m), mission);
