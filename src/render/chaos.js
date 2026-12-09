@@ -5,8 +5,9 @@
 // repair green when the car is hurt). The markers are plain data for the
 // HUD (ui/interface.js draws them); nothing here runs outside CITY CHAOS.
 import * as THREE from "three";
+import { chaosRunView } from "../game/chaos-run.js";
 
-const COLORS = { target: "#ff4b5c", delivery: "#3aa0ff", parcel: "#ffb347", repair: "#4cd964" };
+const COLORS = { target: "#ff4b5c", delivery: "#3aa0ff", parcel: "#ffb347", repair: "#4cd964", mission: "#ff7a1a" };
 
 export class ChaosRenderer {
   constructor(scene) {
@@ -66,11 +67,18 @@ export class ChaosRenderer {
       return;
     }
     const now = sim.elapsed;
-    const d = c.carried > 0 ? c.delivery : null;
-    this.group.visible = !!d;
+    // (CHAOS MODE: the mission's target - a building, the gas station, a
+    // pillar - gets the light column and the arrow over its top; a moving
+    // one (a police car, the boss) and a pickup's own ring do not.)
+    const run = sim.chaosRun ? chaosRunView(sim) : null;
+    const mk = run?.markers?.[0];
+    const d = run ? (mk && !mk.moving && !["CARGO", "DROP", "CHECKPOINT", "BIG COIN"].includes(mk.label) ? mk : null) : c.carried > 0 ? c.delivery : null;
+    this.group.visible = !!d && !sim.result;
     if (d) {
       this.group.position.set(d.x, 0, d.z);
-      this.arrow.position.y = 5.2 + Math.sin(now * 3) * 0.5;
+      this.arrow.position.y = (d.y ? d.y + 2.5 : 5.2) + Math.sin(now * 3) * 0.5;
+      this.beam.scale.y = d.y ? Math.max(1, (d.y + 4) / 14) : 1;
+      this.beam.position.y = d.y ? Math.max(7, (d.y + 4) / 2) : 7;
       this.arrow.rotation.y = now * 1.5;
       this.ring.scale.setScalar(1 + 0.06 * Math.sin(now * 5));
     }
@@ -102,10 +110,15 @@ export class ChaosRenderer {
       return best;
     };
     const t = sim.target;
-    if (t && t.state !== "wrecked") out.push({ kind: "target", x: t.x, z: t.z });
-    if (c.carried > 0 && c.delivery) out.push({ kind: "delivery", x: c.delivery.x, z: c.delivery.z });
-    const parcel = near(sim.pickups.filter((q) => !q.taken));
-    if (parcel) out.push({ kind: "parcel", x: parcel.x, z: parcel.z });
+    if (sim.chaosRun) {
+      // CHAOS MODE: the mission's own target(s), off screen.
+      for (const m of chaosRunView(sim)?.markers || []) out.push({ kind: "mission", x: m.x, z: m.z });
+    } else {
+      if (t && t.state !== "wrecked") out.push({ kind: "target", x: t.x, z: t.z });
+      if (c.carried > 0 && c.delivery) out.push({ kind: "delivery", x: c.delivery.x, z: c.delivery.z });
+      const parcel = near(sim.pickups.filter((q) => !q.taken));
+      if (parcel) out.push({ kind: "parcel", x: parcel.x, z: parcel.z });
+    }
     if ((sim.health ?? 100) <= 60) {
       const r = near((sim.repairs || []).filter((q) => !q.taken));
       if (r) out.push({ kind: "repair", x: r.x, z: r.z });

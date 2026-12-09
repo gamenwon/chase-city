@@ -89,6 +89,7 @@ function cellMesh(scene, geometry, material, count, cell) {
 const CHUNKS = 160;
 export class LocationsRuntime {
   constructor(scene, sim, renderer, layout = sim.layout) {
+    if (sim) sim.liveDestruction = true; // (CHAOS: destroy missions can be seen)
     // Everything this builds hangs off one group, so a new generated city
     // can drop the old locations in one go (dispose).
     this.parent = scene;
@@ -399,6 +400,7 @@ export class LocationsRuntime {
   // Called after every sim.update(1/60).
   step(sim, dt) {
     this.sim = sim;
+    sim.liveDestruction = true;
     if (sim.runNumber !== this.run) this.reset(sim);
     this.time = sim.elapsed;
     const cars = [sim.player, ...sim.police.filter((c) => c.state === "active")];

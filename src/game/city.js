@@ -7,6 +7,7 @@ import { overpassHeight } from "../world/citygen.js";
 import { overpassLocal, overpassGapAt } from "./overpass.js";
 import { resolveBuilding } from "../world/layout.js";
 import { blastHeight } from "./wrecks.js";
+import { clearAbove } from "./jumps.js";
 import { crashAttribution } from "./attribution.js";
 import { bladeFactor } from "./abilities.js";
 
@@ -1403,7 +1404,7 @@ function updateTraffic(sim, city, dt) {
     const pm = 1.3 * (sim.vehicle?.stats.mass || 1) * blade;
     // (Monster truck: a wrecked car is driven up over, not shoved - it
     // stays where it lies; climb.js.)
-    let closing = lvl(p) === lvl(t) && !canClimbCar(sim, p, t) ? bump(p, CONFIG.radius * (sim.vehicleScale || 1), pm, t, 1.1, m) : 0;
+    let closing = lvl(p) === lvl(t) && !canClimbCar(sim, p, t) && !(p.air && Math.abs(t.x - p.x) < 4 && Math.abs(t.z - p.z) < 4 && clearAbove(sim, p, t)) ? bump(p, CONFIG.radius * (sim.vehicleScale || 1), pm, t, 1.1, m) : 0;
     const vs = sim.vehicle?.stats || {};
     if (closing > 0 && blade > 1) {
       const fx = -Math.sin(p.angle), fz = -Math.cos(p.angle);

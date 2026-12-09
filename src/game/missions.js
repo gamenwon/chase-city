@@ -23,6 +23,7 @@
 import { crossedExit } from "./escape.js";
 import { createTarget, TARGET } from "./target.js";
 import { createChaos, updateChaos } from "./chaos.js";
+import { createChaosRun, updateChaosRun, chaosRunView, chaosRunGuide } from "./chaos-run.js";
 import { RUSH, RUSH_TOTAL, setupCoinRush, updateCoinRush, rushGuide, bigTaken } from "./coinrush.js";
 import { TRAINING_PLACEMENTS as TP } from "../world/training.js";
 
@@ -69,10 +70,50 @@ export const MISSIONS = Object.freeze({
     },
     hud: (sim) => `SCORE ${(sim.chaos?.score || 0).toLocaleString("en-US")}`,
   }),
+  // CHAOS MODE (V2.0, chaos-run.js): endless short missions one after
+  // another on a map whose four standard modes are cleared (GOLD); no
+  // clock, until BUSTED or WRECKED; the police grow with survival time.
+  chaosMode: Object.freeze({
+    id: "chaosMode",
+    type: "chaos",
+    title: "CHAOS MODE",
+    objective: "끝없이 이어지는 짧은 미션! 파괴·전투·수집·배달·탈출 미션을 연속으로 클리어하세요. 체포되거나 차가 부서질 때까지 계속됩니다.",
+    mapId: "downtown",
+    stageMap: true,
+    chaosMode: true,
+    durationClass: "challenge",
+    timeLimit: null,
+    target: 0,
+    reward: Object.freeze({ type: "credits", amount: 0 }),
+    rules: Object.freeze({ police: true, chaos: true }),
+    failOn: Object.freeze(["arrested", "destroyed"]),
+    continueOn: Object.freeze(["arrested", "destroyed"]),
+    progressLabel: "점수",
+    unit: "",
+    progress: (sim) => sim.chaos?.score || 0,
+    setup(sim) {
+      createChaos(sim);
+      createChaosRun(sim);
+    },
+    update(sim) {
+      updateChaos(sim, sim.lastDt || 1 / 60);
+      updateChaosRun(sim);
+    },
+    guide: (sim) => chaosRunGuide(sim),
+    hud(sim) {
+      const v = chaosRunView(sim);
+      if (!v) return "";
+      const t = Math.floor(v.elapsed), clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+      return `${v.title}${v.need > 1 ? ` ${v.have}/${v.need}` : ""} · 완료 ${v.completed} · ${clock}`;
+    },
+  }),
   // The V1.x police chase, unchanged, as one mission among others.
   survival60: Object.freeze({
     id: "survival60",
     type: "chase",
+    // (Standard mode ESCAPE on every main-stage map: modes.js.)
+    standard: "escape",
+    stageMap: true,
     title: "도시 탈출",
     objective: "60초간 버틴 뒤 외곽 탈출 도로의 최종 게이트를 통과하세요.",
     mapId: "downtown",
@@ -117,6 +158,8 @@ export const MISSIONS = Object.freeze({
   coinRush: Object.freeze({
     id: "coinRush",
     type: "collect",
+    standard: "coin",
+    stageMap: true,
     mapMission: true,
     title: "코인 러시",
     objective: "코인 차량 3대를 들이받아 BIG COIN을 빼앗으세요. 10개를 모으면 탈출 게이트가 열립니다. 게이트를 통과하면 성공!",
@@ -195,9 +238,15 @@ export const MISSIONS = Object.freeze({
   cargoRun: Object.freeze({
     id: "cargoRun",
     type: "carry",
+    standard: "cargo",
+    stageMap: true,
     mapMission: true,
     title: "화물 운송",
     objective: "항구 곳곳의 화물 6개(등대 1개 포함)를 A 배에 3개, B 배에 3개 실어 나르세요. 한 번에 1개씩, 순서는 자유입니다. 실은 화물은 하역할 때까지 떨어지지 않습니다. 6개를 모두 옮기면 탈출 게이트가 열립니다.",
+    // (Per map: what the destinations are there.)
+    objectives: Object.freeze({
+      downtown: "도시 곳곳의 화물 6개를 DEPOT A와 DEPOT B로 실어 나르세요. 한 번에 1개씩, 순서는 자유입니다. 실은 화물은 하역할 때까지 떨어지지 않습니다. 6개를 모두 옮기면 탈출 게이트가 열립니다.",
+    }),
     mapId: "port",
     durationClass: "challenge",
     timeLimit: CARGO.time,
@@ -270,6 +319,8 @@ export const MISSIONS = Object.freeze({
   targetHunt: Object.freeze({
     id: "targetHunt",
     type: "hunt",
+    standard: "target",
+    stageMap: true,
     title: "타깃 헌트",
     objective: "도망치는 타깃 차량을 추격해 들이받아 파괴하세요. 세게 부딪힐수록 큰 피해를 줍니다.",
     mapId: "downtown",

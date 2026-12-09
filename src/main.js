@@ -14,6 +14,8 @@ import { Input } from "./game/input.js";
 import { CityRenderer } from "./render/scene.js";
 import { Interface } from "./ui/interface.js";
 import { Menus, homeMaps, trainingMissions } from "./ui/menus.js";
+import { STANDARD_MODES, CHAOS_MISSION, hasModes } from "./game/modes.js";
+import { showTrophies } from "./ui/trophy.js";
 import { cityBudget } from "./game/city.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
 // the mobile budget (fewer pedestrians/cars, lighter rendering).
@@ -28,25 +30,34 @@ if (!PLAYER_LINEUP.includes(progress.selectedVehicle)) progress.selectVehicle("s
 const ads = installAdBridge(window);
 const order = missionOrder();
 // Every mission the player can pick: the main stages and Training Mode.
-const playable = [...order, ...TRAINING_ORDER];
+// (V2.0: the four standard modes and CHAOS MODE on every map built for them.)
+const playable = [...order, ...STANDARD_MODES.map((m) => m.mission), CHAOS_MISSION, ...TRAINING_ORDER];
 // Company evaluation preset (?eval): CITY CHAOS on a fixed city (seed 3
 // unless ?seed is given), ?tod=day|night allowed, and a faster wanted
 // level so heavy police and the helicopter show up in a short demo. The
 // normal game keeps its random cities.
 const params = new URLSearchParams(location.search);
-// (Development / QA: ?limited plays with the normal one-a-game items.)
+// (Development / QA: ?unlimited never uses items up; ?limited forces the
+// normal 3 / 3 / 3; ?unlockchaos opens CHAOS MODE on every map.)
+if (params.has("unlimited")) DEV_CONFIG.unlimitedItems = true;
 if (params.has("limited")) DEV_CONFIG.unlimitedItems = false;
+if (params.has("unlockchaos")) DEV_CONFIG.unlockChaos = true;
 const evalMode = params.has("eval");
 // (?mission=<id>: the first mission when none was played yet, e.g. for
 // tests and links; the last one played still comes back after a reload.)
 const missionParam = params.get("mission");
-const firstMission = evalMode
+const firstStage = [params.get("map"), progress.data.lastMap].find((m) => m && isStageMap(m)) || DEFAULT_MAP;
+let firstMission = evalMode
   ? "cityChaos"
   : playable.includes(progress.data.lastMission)
     ? progress.data.lastMission
     : missionParam && playable.includes(missionParam)
       ? missionParam
       : order[0];
+// (A map with the shared modes plays them: no CITY CHAOS card there.)
+if (!evalMode && firstMission === "cityChaos" && hasModes(firstStage)) firstMission = STANDARD_MODES[0].mission;
+// (CHAOS MODE still locked on that map: its first standard mode.)
+if (getMission(firstMission).chaosMode && !progress.chaosUnlocked(firstStage)) firstMission = STANDARD_MODES[0].mission;
 // Every map built so far is downtown; a mission on another map would need
 // its own renderer (see world/maps.js).
 const startMap = getMap(getMission(firstMission).mapId);
@@ -54,6 +65,7 @@ const ui = new Interface();
 const menus = new Menus({
   onMission: (id) => chooseMission(id),
   onMap: (id) => chooseMap(id),
+  onMapMission: (map, id) => chooseMapMission(map, id),
   onStart: () => startGame(),
   onOpenGarage: () => openGarage(),
   onConfirmVehicle: (id) => confirmVehicle(id),
@@ -70,7 +82,7 @@ const
     cityProfile: profile,
     mission: firstMission,
     // (Map management: the main-stage map last chosen, ?map=<id> for links.)
-    stageMap: [params.get("map"), progress.data.lastMap].find((m) => m && isStageMap(m)) || DEFAULT_MAP,
+    stageMap: firstStage,
     vehicle: progress.selectedVehicle,
     // Development only: ?tod=day or ?tod=night fixes the time of day.
     timeOfDay: import.meta.env.DEV || evalMode ? params.get("tod") : null,
@@ -203,7 +215,7 @@ function briefing() {
   ui.setWallet(progress.credits);
   ui.overlay.hidden = true;
   menus.showHome({
-    missions: homeMaps(sim.mission.definition.stageMap ? sim.mapId : null),
+    missions: homeMaps(sim.mission.definition.stageMap ? { map: sim.mapId, mission: sim.missionId } : null, { status: (m) => progress.standardStatus(m), chaosBest: (m) => progress.chaosRecord(m) }),
     training: trainingMissions(TRAINING_ORDER, (id) => progress.missionRecord(id)),
     current: sim.missionId,
     coins: progress.credits,
@@ -214,6 +226,9 @@ function briefing() {
 // is being played.
 function chooseMission(id) {
   if (!renderer || state === "running") return;
+  // (CHAOS MODE is locked on a map until GOLD there: its first standard
+  // mode instead.)
+  if (getMission(id).chaosMode && !progress.chaosUnlocked(sim.stageMap)) id = STANDARD_MODES[0].mission;
   newRun(id);
   progress.setLastMission(id);
   briefing();
@@ -251,7 +266,20 @@ function chooseMap(id) {
   if (!renderer || state === "running" || !isStageMap(id)) return;
   sim.stageMap = id;
   progress.setLastMap(id);
-  chooseMission("cityChaos");
+  // (A map with the shared modes: CHAOS MODE once unlocked there, else the
+  // mode in play if it is one of them, else its first one; other maps:
+  // CITY CHAOS.)
+  if (!hasModes(id)) return chooseMission("cityChaos");
+  const def = sim.mission.definition;
+  chooseMission(progress.chaosUnlocked(id) ? CHAOS_MISSION : def.standard ? sim.missionId : STANDARD_MODES[0].mission);
+}
+// A mode card: that mission on that map.
+function chooseMapMission(map, id) {
+  if (!renderer || state === "running" || !isStageMap(map)) return;
+  if (getMission(id).chaosMode && !progress.chaosUnlocked(map)) return;
+  sim.stageMap = map;
+  progress.setLastMap(map);
+  chooseMission(id);
 }
 // Fullscreen (phones): the Fullscreen API where the browser has it
 // (Android Chrome / Samsung Internet / most Android WebViews that allow it,
@@ -455,6 +483,8 @@ function resultInfo() {
     previousBest: result.previousBest,
     rush: result.rush,
     hasNext: !!nextMission(sim.missionId, order),
+    chaosBest: result.chaosBest,
+    trophies: result.trophies,
   };
 }
 // Coins picked up and earned by destruction this run go into the saved
@@ -462,6 +492,7 @@ function resultInfo() {
 // paid for this run (before a continue) is not paid again.
 let coinPaid = { run: null, amount: 0 };
 let rushRecord = { run: null, before: null };
+let chaosRecordBefore = { map: null, vehicle: null };
 function payCoins() {
   if (!sim.runCoins) return 0;
   const already = coinPaid.run === runKey() ? coinPaid.amount : 0;
@@ -502,8 +533,23 @@ function finishRun() {
     const prev = rushRecord.before;
     rush = { score, bigCoins: bigTaken(sim), total: RUSH_TOTAL, time: success ? sim.mission.completedAt ?? sim.elapsed : null, vehicle: sim.vehicle?.name || sim.vehicleId, best: Math.max(prev.bestScore || 0, score), previousBest: prev.bestScore || 0, newBest: score > (prev.bestScore || 0) && score > 0, bestTime: progress.vehicleRecord(sim.missionId, sim.vehicleId)?.bestTime ?? null, clears: progress.vehicleRecord(sim.missionId, sim.vehicleId)?.clears || 0 };
   }
+  // Shared modes: a clear on this map with this car (trophies, once).
+  const def = sim.mission.definition;
+  let trophies = [];
+  if (success && def.standard && hasModes(sim.mapId) && recordedRun !== runKey()) trophies = progress.recordStandard(sim.mapId, def.standard, sim.vehicleId).trophies;
+  // CHAOS MODE: the bests on this map and with this car.
+  let chaosBest = null;
+  if (sim.chaosRun) {
+    const c = sim.chaos, run = sim.chaosRun;
+    const entry = { score: c.score, time: Math.round(sim.elapsed), missions: run.completed, combo: c.combo.best, police: c.counts.police, buildings: c.counts.buildings || 0 };
+    const before = recordedRun !== runKey() ? progress.recordChaos(sim.mapId, sim.vehicleId, entry) : chaosRecordBefore;
+    chaosRecordBefore = before;
+    const better = (a) => (!a || entry.score > a.score ? entry : a);
+    chaosBest = { map: better(before.map), vehicle: better(before.vehicle), previous: before };
+  }
   recordedRun = runKey();
-  result = { base, earned, doubled: false, previousBest, rush };
+  result = { base, earned, doubled: false, previousBest: sim.chaosRun ? chaosBest.previous.map?.score || 0 : previousBest, rush, trophies, chaosBest };
+  if (trophies.length) showTrophies(sim.mapId, trophies);
   ui.setWallet(progress.credits);
   ui.gameover(sim, resultInfo());
   refreshAds();
@@ -756,6 +802,9 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has("debug"))
     ui,
     menus,
     chooseMission,
+    chooseMap,
+    chooseMapMission,
+    showTrophies,
     get state() {
       return state;
     },

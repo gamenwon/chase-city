@@ -359,7 +359,7 @@ test("records per car: plays, clears, best score and clear time saved; a new rec
   s.start();
   assert.equal(s.vehicleId, "monster");
   assert.notEqual(s.layout.seed, first.seed, "a new layout");
-  assert.deepEqual(Object.values(s.items).map((i) => i.count), [1, 1, 1]);
+  assert.deepEqual(Object.values(s.items).map((i) => i.count), [3, 3, 3]); // (V2.0: three of each)
   assert.equal(s.carriers.length, 3);
   assert.ok(s.carriers.every((t) => t.carrier.stock === 5));
   assert.equal(bigTaken(s), 0);

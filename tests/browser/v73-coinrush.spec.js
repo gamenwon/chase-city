@@ -93,6 +93,12 @@ test("COIN RUSH HUD, escape phase, result screen and RETRY", async ({ page }, in
   // The panel fits the screen (RETRY reachable without scrolling sideways).
   const r = await box(page, "#restart");
   expect(r.r).toBeLessThanOrEqual(vw.width);
+  // A first clear on this map: the BRONZE trophy popup (V2.0) over the
+  // result for a few seconds (it may have gone already); OK closes it.
+  const map = await page.evaluate(() => window.__CHASE__.sim.mapId);
+  expect(await page.evaluate((m) => window.__CHASE__.progress.standardStatus(m).trophies.filter((t) => t.earned).map((t) => t.id), map)).toEqual(["bronze"]);
+  await page.evaluate(() => document.querySelector("#trophy-pop button")?.click());
+  await expect(page.locator("#trophy-pop")).toHaveCount(0);
   // Nothing of the game HUD over the result buttons.
   await expect(page.locator("#dock")).toBeHidden();
   const over = await page.evaluate(() => ["#restart", "#result-vehicle", "#open-select"].map((q) => document.querySelector(q)).filter((b) => b && !b.hidden && b.getBoundingClientRect().width).map((b) => {
@@ -114,7 +120,7 @@ test("COIN RUSH HUD, escape phase, result screen and RETRY", async ({ page }, in
   expect(after.seed).not.toBe(before.seed);
   expect(after.run).toBe(before.run + 1);
   expect(after.vehicle).toBe(vehicle);
-  expect(after.items).toEqual([1, 1, 1]);
+  expect(after.items).toEqual([3, 3, 3]); // (V2.0: three of each)
   expect(after.stock).toEqual([5, 5, 5]);
   expect(after.big).toBe(0);
   expect(after.result).toBeNull();

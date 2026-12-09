@@ -8,7 +8,7 @@ import { test, expect } from "@playwright/test";
 const OUT = "test-results/v72";
 
 async function home(page) {
-  // (?limited: the normal one-a-game items, not the QA unlimited ones.)
+  // (?limited: the normal three-a-game items, not the QA unlimited ones.)
   await page.goto("/?debug&limited&seed=3");
   await page.waitForFunction(() => window.__CHASE__);
   await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
@@ -76,7 +76,7 @@ test("RESTART: asks first; the same map from the start, items back, not a contin
     s.health = 55;
     return { seed: s.layout.seed, map: s.mapId, mission: s.missionId, run: s.runNumber, elapsed: s.elapsed, counts: Object.values(s.items).map((i) => i.count) };
   });
-  expect(before.counts).toEqual([1, 0, 0]);
+  expect(before.counts).toEqual([3, 2, 2]); // (V2.0: three of each)
   await page.locator("#pause").click();
   await expect(page.locator("#opt-restart")).toBeVisible();
   // Cancel: still paused, nothing reset.
@@ -117,14 +117,14 @@ test("RESTART: asks first; the same map from the start, items back, not a contin
   expect(after.mission).toBe(before.mission);
   expect(after.run).toBe(before.run + 1);
   expect(after.elapsed).toBeLessThan(before.elapsed);
-  expect(after.counts).toEqual([1, 1, 1]);
+  expect(after.counts).toEqual([3, 3, 3]);
   expect(after.shield).toBe(false);
   expect(after.health).toBe(100);
   expect(after.result).toBeNull();
   expect(after.continued).toBe(false);
   expect(after.delivered).toBe(0);
   await expect(page.locator("#obj-value")).toHaveText(/^0 \/ \d+$/);
-  await expect(page.locator('#items [data-item="clear"] .qty')).toHaveText("1", { timeout: 20000 });
+  await expect(page.locator('#items [data-item="clear"] .qty')).toHaveText("3", { timeout: 20000 });
   await page.screenshot({ path: `${OUT}/${info.project.name}-restarted.png` });
 });
 

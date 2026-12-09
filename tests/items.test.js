@@ -24,28 +24,30 @@ const step = (s, seconds) => {
   for (let i = 0; i < Math.round(seconds * 60); i++) s.update(1 / 60, {});
 };
 
-test("items: three slots in order, one of each to start, values configurable, back to the start on a new game", () => {
+test("items: three slots in order, three of each to start (V2.0), values configurable, back to the start on a new game", () => {
   assert.deepEqual([...SLOT_ORDER], ["repair", "shield", "clear"]);
   assert.equal(ITEMS.repair.share, 0.3);
   assert.equal(ITEMS.shield.duration, 5);
   assert.equal(ITEMS.clear.radius, 15);
-  assert.deepEqual({ ...ITEM_CONFIG.start }, { repair: 1, shield: 1, clear: 1 });
+  assert.deepEqual({ ...ITEM_CONFIG.start }, { repair: 3, shield: 3, clear: 3 });
   const s = make();
   s.start();
   hurt(s, "wall", 20);
   assert.equal(s.useItem("repair").ok, true);
   assert.equal(s.useItem("shield").ok, true);
   assert.equal(s.useItem("clear").ok, true);
-  for (const id of SLOT_ORDER) assert.equal(s.items[id].count, 0, id);
-  // Used once: a second use is refused (and nothing happens).
+  for (const id of SLOT_ORDER) assert.equal(s.items[id].count, ITEM_CONFIG.start[id] - 1, id);
+  // All used: the next use is refused (and nothing happens).
+  for (let k = 1; k < ITEM_CONFIG.start.clear; k++) assert.equal(s.useItem("clear").ok, true);
+  assert.equal(s.items.clear.count, 0);
   assert.deepEqual(s.useItem("clear"), { ok: false, reason: "empty" });
   // New game: all back (and no shield carried over).
   s.reset();
-  for (const id of SLOT_ORDER) assert.equal(s.items[id].count, 1, id);
+  for (const id of SLOT_ORDER) assert.equal(s.items[id].count, ITEM_CONFIG.start[id], id);
   assert.equal(shieldActive(s), false);
   // Another map, same system.
   const p = make("cargoRun", "port");
-  for (const id of SLOT_ORDER) assert.equal(p.items[id].count, 1, `port ${id}`);
+  for (const id of SLOT_ORDER) assert.equal(p.items[id].count, ITEM_CONFIG.start[id], `port ${id}`);
   // Start quantities from a config.
   resetItems(p, { start: { repair: 3, shield: 0, clear: 2 } });
   assert.deepEqual(SLOT_ORDER.map((id) => p.items[id].count), [3, 0, 2]);
@@ -61,13 +63,13 @@ test("REPAIR: +30 % of max durability at once, never past full, not used up when
   s.start();
   assert.equal(s.hp, s.maxHp);
   assert.deepEqual(s.useItem("repair"), { ok: false, reason: "full" });
-  assert.equal(s.items.repair.count, 1, "not consumed at full");
+  assert.equal(s.items.repair.count, ITEM_CONFIG.start.repair, "not consumed at full");
   s.hp = s.maxHp * 0.5;
   s.health = s.healthWritten = 50;
   const r = s.useItem("repair");
   assert.ok(r.ok);
   assert.equal(Math.round(s.health), 80, "50 % + 30 %");
-  assert.equal(s.items.repair.count, 0);
+  assert.equal(s.items.repair.count, ITEM_CONFIG.start.repair - 1);
   assert.ok(s.events.some((e) => e.type === "item" && e.item === "repair"), "event for the effect and the sound");
   // Capped at full.
   const t = make();
@@ -77,7 +79,7 @@ test("REPAIR: +30 % of max durability at once, never past full, not used up when
   t.useItem("repair");
   assert.equal(t.hp, t.maxHp);
   assert.equal(t.health, 100);
-  assert.equal(itemView(t, "repair").count, 0);
+  assert.equal(itemView(t, "repair").count, ITEM_CONFIG.start.repair - 1);
 });
 
 test("SHIELD: no damage of any kind for 5 s, then damage again; no stacking; paused game = paused shield", () => {
@@ -239,7 +241,7 @@ test("CLEAR in CITY CHAOS gives no score; works on PORT and MINE (nothing to swe
     q.start();
     const r2 = q.useItem("clear");
     assert.ok(r2.ok, map);
-    assert.equal(q.items.clear.count, 0);
+    assert.equal(q.items.clear.count, ITEM_CONFIG.start.clear - 1);
   }
 });
 

@@ -1,0 +1,296 @@
+// CHAOS MODE (V2.0): endless short missions, one at a time, on a map whose
+// four standard modes are cleared (modes.js). No clock: the run ends only
+// when the car is wrecked or the player is arrested; the HUD shows how
+// long it has lasted.
+//
+//   missions    chaos-missions.js: picked for this map, this car and the
+//               world as it is now (never a destroyed or missing target,
+//               not the same kind twice in a row), revalidated every half
+//               second; an impossible one is replaced at once with no
+//               penalty; the next one starts the moment one is done
+//   rewards     REWARDS: on each completion, one item (or a repair) and a
+//               mission bonus; never past an item's cap
+//   difficulty  STAGES: by survival time, capped (police cars, armoured
+//               units, roadblocks, barricades, the boss); no helicopter
+//   score       chaos.js: destruction score and combo (player-made only),
+//               chain bonus; plus the mission bonus with a streak; no
+//               score for just surviving
+//
+// All numbers are here; nothing below is per map.
+import { CHAOS_MISSIONS, chaosMission } from "./chaos-missions.js";
+import { grantItem, ITEM_CONFIG } from "./items.js";
+import { heal } from "./durability.js";
+import { scorePopup } from "./scorefx.js";
+
+export const CHAOS_RUN = Object.freeze({
+  // Police by survival time: [from s] -> on the road, armoured units,
+  // roadblocks, barricades, the boss. The last stage is the cap.
+  stages: Object.freeze([
+    Object.freeze({ at: 0, wanted: 1, fleet: 2, armored: 0, roadblocks: false, barricades: false, boss: false }),
+    Object.freeze({ at: 45, wanted: 2, fleet: 3, armored: 0, roadblocks: false, barricades: false, boss: false }),
+    Object.freeze({ at: 100, wanted: 3, fleet: 4, armored: 0, roadblocks: true, barricades: false, boss: false }),
+    Object.freeze({ at: 170, wanted: 3, fleet: 5, armored: 0, roadblocks: true, barricades: false, boss: true }),
+    Object.freeze({ at: 250, wanted: 4, fleet: 6, armored: 1, roadblocks: true, barricades: true, boss: true }),
+    Object.freeze({ at: 340, wanted: 5, fleet: 7, armored: 2, roadblocks: true, barricades: true, boss: true }),
+  ]),
+  // Barricades go up this long after their stage starts (s).
+  barricadeDelays: Object.freeze([2, 14]),
+  // How often missions are checked (s) and how soon the first one shows.
+  checkEvery: 0.5,
+  // Category weights for the pick (a specific target is preferred while
+  // it is there: it will not come back).
+  weights: Object.freeze({ destroy: 3, combat: 2, collect: 2, deliver: 1.5, escape: 1.5 }),
+  uniqueBonus: 1.5,
+  avoidRecent: 2, // the last n mission ids are not picked again (if anything else can be)
+});
+
+export const REWARDS = Object.freeze({
+  // Mission bonus: base, +step for each mission done in a row within
+  // streakWindow s of the last, capped.
+  bonus: 300,
+  streakStep: 0.25,
+  streakMax: 2,
+  streakWindow: 30,
+  // The mission's reward: one of the item (never past ITEM_CONFIG.max), or
+  // a repair of this share of the car when it is hurt; a full slot gives a
+  // repair instead, or (car whole) this much score.
+  heal: 0.25,
+  healBelow: 0.7, // a hurt car (below this share) gets the repair first
+  fullScore: 200,
+});
+
+const REWARD_LABEL = Object.freeze({ heal: "+HP", repair: "+REPAIR", shield: "+SHIELD", exclusive: "+ITEM", score: "+BONUS" });
+
+export function chaosStage(elapsed) {
+  let s = CHAOS_RUN.stages[0], i = 0;
+  CHAOS_RUN.stages.forEach((q, k) => {
+    if (elapsed + 1e-7 >= q.at) (s = q), (i = k);
+  });
+  return { ...s, index: i };
+}
+
+export function createChaosRun(sim) {
+  const run = {
+    current: null,
+    completed: 0,
+    replaced: 0,
+    relocated: 0,
+    serial: 0,
+    history: [], // { id, category, startedAt, doneAt, reward, replaced }
+    recent: [],
+    gone: [], // every destruction seen: { kind, key, x, z, at, byPlayer }
+    goneKeys: new Set(),
+    streak: 0,
+    lastDoneAt: null,
+    lastBossAt: null,
+    checkAt: 0,
+    stage: chaosStage(0),
+    stageAt: 0,
+    bestStreak: 0,
+    rewards: { heal: 0, repair: 0, shield: 0, exclusive: 0, score: 0 },
+    flash: null, // { text, reward, at } the completion banner
+    feed: [],
+  };
+  sim.chaosRun = run;
+  sim.heliEnabled = false; // (no helicopter in CHAOS MODE)
+  const c = sim.chaos;
+  c.run = run;
+  c.timeStages = true;
+  c.noTarget = true;
+  c.noSurvivalScore = true;
+  c.heliFrom = Infinity;
+  c.level = run.stage.wanted;
+  c.maxLevel = run.stage.wanted;
+  c.stage = run.stage;
+  // (The boss: only from its stage, or for a BOSS mission.)
+  sim.pressure = { level: 0, fleet: run.stage.fleet, boss: false };
+  sim.barricadeTimes = [];
+  // What chaos.js reports.
+  c.onDestroyed = (ev) => chaosRunEvent(sim, { type: "destroyed", ...ev });
+  c.onSeen = (ev) => {
+    run.gone.push({ ...ev, at: sim.elapsed });
+    run.goneKeys.add(ev.key);
+    if (run.gone.length > 600) run.gone.shift();
+  };
+  c.onBoss = () => chaosRunEvent(sim, { type: "boss" });
+  // (Nothing waits from the start: chaos.js placed no target; the first
+  // mission now.)
+  sim.target = null;
+  nextMission(sim, run);
+  return run;
+}
+
+// Feed a game event to the mission in play.
+export function chaosRunEvent(sim, ev) {
+  const run = sim.chaosRun, m = run?.current;
+  if (!m || sim.result) return;
+  m.def.event?.(sim, run, m.inst, ev);
+}
+
+function weightOf(def) {
+  return (CHAOS_RUN.weights[def.category] || 1) * (def.repeatable ? 1 : CHAOS_RUN.uniqueBonus);
+}
+
+// Pick and start the next mission. Never the same id as one of the last
+// few, and not the same category as the last one, while anything else
+// can be played; nothing that is not available now.
+export function nextMission(sim, run = sim.chaosRun, { exclude = [] } = {}) {
+  const lastCat = run.history[run.history.length - 1]?.category;
+  const tries = [
+    (d) => !run.recent.includes(d.id) && d.category !== lastCat && !exclude.includes(d.id),
+    (d) => !run.recent.slice(-1).includes(d.id) && !exclude.includes(d.id),
+    (d) => !exclude.includes(d.id),
+  ];
+  for (const ok of tries) {
+    const options = [];
+    for (const def of CHAOS_MISSIONS) {
+      if (!ok(def) || (def.maps && !def.maps.includes(sim.mapId))) continue;
+      const data = def.available(sim, run);
+      if (data) options.push({ def, data, w: weightOf(def) });
+    }
+    while (options.length) {
+      const total = options.reduce((a, o) => a + o.w, 0);
+      let r = sim.random() * total, k = 0;
+      for (; k < options.length - 1; k++) if ((r -= options[k].w) <= 0) break;
+      const o = options.splice(k, 1)[0];
+      if (startMission(sim, run, o.def, o.data)) return run.current;
+    }
+  }
+  run.current = null;
+  return null;
+}
+
+export function startMission(sim, run, def, data = def.available(sim, run)) {
+  if (!data) return false;
+  run.serial++;
+  const inst = def.start(sim, run, data);
+  if (!inst) return false;
+  inst.startedAt = sim.elapsed;
+  run.current = { def, inst, id: def.id, category: def.category, startedAt: sim.elapsed, serial: run.serial };
+  run.recent.push(def.id);
+  while (run.recent.length > CHAOS_RUN.avoidRecent) run.recent.shift();
+  sim.events.push({ id: ++sim.eventId, type: "chaosMission", phase: "start", mission: def.id, time: sim.elapsed });
+  if (sim.events.length > 64) sim.events.shift();
+  return true;
+}
+
+function stopMission(sim, run, how) {
+  const m = run.current;
+  if (!m) return;
+  m.def.stop?.(sim, run, m.inst);
+  run.history.push({ id: m.id, category: m.category, startedAt: m.startedAt, doneAt: sim.elapsed, how, reward: m.reward || null });
+  if (run.history.length > 200) run.history.shift();
+  run.current = null;
+}
+
+// One mission done: reward, bonus, the banner, the next one at once.
+function complete(sim, run) {
+  const m = run.current, c = sim.chaos;
+  run.completed++;
+  const now = sim.elapsed;
+  run.streak = run.lastDoneAt != null && now - run.lastDoneAt <= REWARDS.streakWindow ? run.streak + 1 : 1;
+  run.bestStreak = Math.max(run.bestStreak, run.streak);
+  run.lastDoneAt = now;
+  const mult = Math.min(REWARDS.streakMax, 1 + REWARDS.streakStep * (run.streak - 1));
+  const bonus = Math.round(REWARDS.bonus * mult);
+  const reward = giveReward(sim, run, m.def.reward);
+  m.reward = reward;
+  c.score += bonus + (reward.score || 0);
+  c.counts.missions = run.completed;
+  scorePopup(sim, bonus + (reward.score || 0), sim.player.x, (sim.player.y || 0) + 3.2, sim.player.z, "mission");
+  run.flash = { text: `${m.def.title(m.inst)} 완료!`, reward, bonus, streak: run.streak, at: now };
+  // (The HUD's callout line: short, the game never stops for it.)
+  c.feed.push({ text: `MISSION CLEAR! ${REWARD_LABEL[reward.kind] || ""}${run.streak > 1 ? ` · STREAK ×${run.streak}` : ""}`.trim(), kind: "mission", time: now });
+  if (c.feed.length > 6) c.feed.shift();
+  sim.events.push({ id: ++sim.eventId, type: "chaosMission", phase: "done", mission: m.id, reward: reward.kind, bonus, time: now });
+  if (sim.events.length > 64) sim.events.shift();
+  stopMission(sim, run, "done");
+  nextMission(sim, run);
+}
+
+// The mission's reward: its preferred item, else a repair, else score.
+export function giveReward(sim, run, prefer) {
+  const share = sim.maxHp ? sim.hp / sim.maxHp : 1;
+  const exclusive = sim.slots?.[2];
+  const hurt = share < REWARDS.healBelow;
+  const tryItem = (kind) => {
+    const id = kind === "exclusive" ? exclusive : kind;
+    if (!id || !sim.items?.[id]) return null;
+    return grantItem(sim, id, 1) ? { kind, item: id, amount: 1 } : null;
+  };
+  let r = null;
+  if (hurt && prefer !== "repair") r = { kind: "heal", amount: heal(sim, REWARDS.heal) };
+  if (!r) r = tryItem(prefer);
+  if (!r) for (const k of ["repair", "shield", "exclusive"]) if ((r = tryItem(k))) break;
+  if (!r && share < 0.999) r = { kind: "heal", amount: heal(sim, REWARDS.heal) };
+  if (!r) r = { kind: "score", score: REWARDS.fullScore };
+  run.rewards[r.kind] = (run.rewards[r.kind] || 0) + 1;
+  return r;
+}
+
+// Each step (CHAOS MODE's mission update, after physics).
+export function updateChaosRun(sim) {
+  const run = sim.chaosRun, c = sim.chaos;
+  if (!run || !c || sim.result) return;
+  const now = sim.elapsed;
+  // Difficulty by survival time.
+  const st = chaosStage(now);
+  if (st.index !== run.stage.index) {
+    run.stage = st;
+    run.stageAt = now;
+    c.stage = st;
+    c.level = st.wanted;
+    c.maxLevel = Math.max(c.maxLevel, st.wanted);
+    c.levelUpAt = now;
+    c.feed.push({ text: `POLICE LEVEL ${st.index + 1}`, kind: "wanted", time: now });
+    if (c.feed.length > 6) c.feed.shift();
+    if (st.barricades && !sim.barricadeTimes?.length) sim.barricadeTimes = CHAOS_RUN.barricadeDelays.map((d) => Math.round((now + d) * 100) / 100);
+  }
+  sim.pressure.fleet = st.fleet;
+  sim.pressure.boss = st.boss || !!run.bossCalled;
+  // The mission in play.
+  const m = run.current;
+  if (!m) {
+    if (now >= run.checkAt) {
+      run.checkAt = now + CHAOS_RUN.checkEvery;
+      nextMission(sim, run);
+    }
+    return;
+  }
+  m.def.tick?.(sim, run, m.inst);
+  if (m.inst.have >= m.inst.need) return complete(sim, run);
+  if (now >= run.checkAt) {
+    run.checkAt = now + CHAOS_RUN.checkEvery;
+    if (!m.def.valid(sim, run, m.inst)) {
+      run.replaced++;
+      c.feed.push({ text: "미션 변경", kind: "mission", time: now });
+      if (c.feed.length > 6) c.feed.shift();
+      stopMission(sim, run, "replaced");
+      nextMission(sim, run, { exclude: [m.id] });
+    }
+  }
+}
+
+// What the HUD and the arrow show.
+export function chaosRunView(sim) {
+  const run = sim.chaosRun;
+  if (!run) return null;
+  const m = run.current;
+  return {
+    title: m ? m.def.title(m.inst) : "다음 미션 준비 중",
+    category: m?.category || null,
+    have: m?.inst.have ?? 0,
+    need: m?.inst.need ?? 0,
+    completed: run.completed,
+    elapsed: sim.elapsed,
+    stage: run.stage.index + 1,
+    flash: run.flash && sim.elapsed - run.flash.at < 2.4 ? run.flash : null,
+    markers: m ? m.def.markers?.(sim, run, m.inst) || [] : [],
+  };
+}
+export function chaosRunGuide(sim) {
+  const v = chaosRunView(sim);
+  const q = v?.markers?.[0];
+  return q ? { x: q.x, z: q.z, y: q.y, name: q.label, only: true, color: 0xff5a3c } : null;
+}
+export { chaosMission, ITEM_CONFIG };

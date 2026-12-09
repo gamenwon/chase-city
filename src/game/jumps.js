@@ -109,6 +109,21 @@ export function groundHeight(mounds, x, z) {
   return h;
 }
 
+// A car flying over another one: clear of it when its underside is above
+// the other car's roof. (Over a hill street's crest the player is in the
+// air for a moment, up to 2 m above the road beyond; the car contacts
+// compared only the road level, so a car just past the crest - hidden
+// from the chase camera by the crest itself - stopped the player in mid
+// air. Cars on the ground are compared as before.)
+export const CAR_ROOF = 1.35;
+export function clearAbove(sim, a, b) {
+  if (!a.air && !b.air) return false;
+  const mounds = sim.layout?.mounds || [];
+  const ya = a.air ? a.y || 0 : a.y ?? groundHeight(mounds, a.x, a.z);
+  const yb = b.air ? b.y || 0 : b.y ?? groundHeight(mounds, b.x, b.z);
+  return Math.abs(ya - yb) > CAR_ROOF;
+}
+
 // One body, after it has moved this step. mass: its weight (1 = a car).
 export function updateJump(sim, body, dt, mass = 1) {
   const mounds = sim.layout?.mounds;

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
 import { mapGenerator } from "../src/world/maps.js";
 import { random } from "../scripts/autoplay.js";
-import { ITEMS, itemView } from "../src/game/items.js";
+import { ITEMS, ITEM_CONFIG, itemView } from "../src/game/items.js";
 import { bladeFactor } from "../src/game/abilities.js";
 import { waveArrival } from "../src/game/clear.js";
 import { DESTROYER, placeDestroyer } from "../src/game/destroyer.js";
@@ -67,7 +67,7 @@ const place = (s, at, dir, v = 0) => {
 };
 
 // ---------------------------------------------------------------------------
-test("unlimited items (development / QA switch): every slot of every car stays, the HUD shows infinity, effects and refusals unchanged; off again: one of each", () => {
+test("unlimited items (development / QA switch): every slot of every car stays, the HUD shows infinity, effects and refusals unchanged; off again: the normal inventory (3 of each, V2.0)", () => {
   DEV_CONFIG.unlimitedItems = true;
   try {
     for (const v of PLAYER_LINEUP) {
@@ -75,7 +75,7 @@ test("unlimited items (development / QA switch): every slot of every car stays, 
       for (const id of s.slots) {
         const view = itemView(s, id);
         assert.equal(view.unlimited, true, `${v} ${id}`);
-        assert.equal(view.count, 1);
+        assert.equal(view.count, id === s.slots[2] ? ITEM_CONFIG.exclusive : ITEM_CONFIG.start[id]);
       }
       // REPAIR needs damage; SHIELD and the exclusive item: use, refused
       // while running (no stacking, no second decoy / giant / blade), used
@@ -97,21 +97,23 @@ test("unlimited items (development / QA switch): every slot of every car stays, 
         if (own !== "clear") assert.deepEqual(s.useItem(own), { ok: false, reason: "active" }, `${v} ${own}: no stacking`);
         if (own === "decoy") assert.ok(s.decoy, "one decoy");
         if (own === "bomb") assert.equal(s.bombs.length, 1, "one bomb at a time");
-        // Run it out (the timed effects last 5 s, the bomb 0.4 s).
-        step(s, 60 * 5.3, () => s.player.recover && (s.player.recover = null));
+        // Run it out (the timed effects last 5 s - the bulldozer 8 s - the bomb 0.4 s).
+        step(s, 60 * (Math.max(5, ITEMS[own].duration || 0) + 0.3), () => s.player.recover && (s.player.recover = null));
         assert.equal(Object.keys(s.abilities).length, 0, `${v}: over`);
         assert.equal(s.bombs.length, 0);
         assert.equal(s.vehicleScale || 1, 1, "back to normal size");
       }
-      for (const id of s.slots) assert.equal(s.items[id].count, 1, `${v} ${id}: never used up`);
+      for (const id of s.slots) assert.equal(s.items[id].count, id === s.slots[2] ? ITEM_CONFIG.exclusive : ITEM_CONFIG.start[id], `${v} ${id}: never used up`);
       assert.ok(s.items[own].used >= 3);
     }
-    // The switch off: the normal one-a-game inventory again.
+    // The switch off: the normal inventory again (V2.0: three a game).
     limited();
     const t = make("super", "downtown", 3);
     assert.equal(itemView(t, "bomb").unlimited, false);
-    assert.equal(t.useItem("bomb").ok, true);
-    step(t, 40);
+    for (let k = 0; k < ITEM_CONFIG.exclusive; k++) {
+      assert.equal(t.useItem("bomb").ok, true, `bomb ${k + 1}`);
+      step(t, 40);
+    }
     assert.deepEqual(t.useItem("bomb"), { ok: false, reason: "empty" });
     assert.equal(t.items.bomb.count, 0);
   } finally {
@@ -119,8 +121,8 @@ test("unlimited items (development / QA switch): every slot of every car stays, 
   }
 });
 
-test("dev switch: on by default in this QA build, one flag, read at each new game", () => {
-  assert.equal(typeof DEV_CONFIG.unlimitedItems, "boolean");
+test("dev switch: off in the release build (V2.0: unlimited items only as a dev / QA option), one flag, read at each new game", () => {
+  assert.equal(RELEASE, false);
   DEV_CONFIG.unlimitedItems = false;
   const s = make("starter");
   assert.equal(s.itemsUnlimited, false);

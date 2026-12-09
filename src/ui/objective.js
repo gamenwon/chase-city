@@ -10,6 +10,7 @@
 import { CARGO, MINE_ESCAPE, timeLeft, cargoNote } from "../game/missions.js";
 import { formatTime } from "./format.js";
 import { RUSH, RUSH_TOTAL, bigTaken } from "../game/coinrush.js";
+import { chaosRunView } from "../game/chaos-run.js";
 
 const clock = (sim, def) => {
   if (!def.timeLimit) return null;
@@ -38,6 +39,20 @@ export function objectiveView(sim) {
     case "cityChaos": {
       const c = sim.chaos;
       return { label: "CITY CHAOS", value: formatTime(sim.elapsed), bar: null, time: null, note: c?.carried > 0 ? `택배 ${c.carried}` : null };
+    }
+    case "chaosMode": {
+      // CHAOS MODE: the mission in play (name, progress), how many are
+      // done and how long the run has lasted (no clock: it counts up).
+      const v = chaosRunView(sim);
+      if (!v) return { label: "CHAOS MODE", value: formatTime(sim.elapsed), bar: null, time: null, note: null };
+      return {
+        label: v.title,
+        value: `${Math.min(v.have, v.need)} / ${v.need}`,
+        bar: v.need > 1 ? { share: Math.min(1, v.have / v.need), kind: "progress" } : null,
+        time: null,
+        note: `✔ ${v.completed} · ⏱ ${formatTime(sim.elapsed)}`,
+        chaos: true,
+      };
     }
     case "coinRush": {
       // BIG COINS out of the ten needed; once the gate is open the escape

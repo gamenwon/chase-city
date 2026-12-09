@@ -147,6 +147,8 @@ export function chaosReward(sim, { text, kind = "destroyer", coins = 0, score = 
   const c = sim.chaos;
   if (c) {
     if (text) callout(c, sim, text, kind);
+    // (CHAOS MODE: the boss is down - a BOSS mission counts it.)
+    if (kind === "destroyer" && coins) c.onBoss?.();
     c.score += Math.round(score);
     scorePopup(sim, Math.round(score), x, y, z, kind);
     c.heat += heat;
@@ -180,12 +182,20 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
   if (c.seen.has(key)) return false;
   c.seen.add(key);
   const near = Math.hypot(x - sim.player.x, z - sim.player.z) <= CHAOS.attributeRange;
+  // (CHAOS MODE: everything destroyed, by anyone - a target gone is gone.)
+  c.onSeen?.({ kind, key, x, z, byPlayer: byPlayer || near });
   if (!byPlayer && !near) return false;
   // Counters for the result screen.
   if (kind === "police") c.counts.police++;
   else if (kind === "civilian" || kind === "traffic") c.counts.civilian++;
   else if (kind === "prop") c.counts.props++;
   else c.counts.facilities++;
+  // (Buildings: each one once, its shop fronts or its collapse.)
+  if (kind === "shop" || kind === "building") {
+    c.buildingKeys ||= new Set();
+    const bk = `${Math.round(x / 4)},${Math.round(z / 4)}`;
+    if (!c.buildingKeys.has(bk)) c.buildingKeys.add(bk), (c.counts.buildings = (c.counts.buildings || 0) + 1);
+  }
   // Wanted heat.
   const H = CHAOS.heat, pace = sim.chaosPace || 1;
   c.heat += pace * (kind === "police" ? H.police : kind === "civilian" || kind === "traffic" ? H.civilian : MAJOR.has(kind) ? H.major : kind === "shop" ? H.shop : H.prop);
@@ -205,6 +215,8 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
   const S = CHAOS.score, before = c.score;
   addScore(c, ((S[kind] ?? S.prop) + (chainDepth > 0 ? S.chainLink : 0)) * k.multiplier);
   scorePopup(sim, c.score - before, x, y, z, kind);
+  // (CHAOS MODE: the mission in play counts the player's destruction.)
+  c.onDestroyed?.({ kind, key, x, z, chainDepth });
   return true;
 }
 
@@ -224,14 +236,18 @@ function setLevel(sim, c) {
 
 // Police cars wanted on the road now, and of which kind the next one is.
 export function chaosFleet(sim) {
+  // (CHAOS MODE: its stage by survival time, chaos-run.js.)
+  if (sim.chaos?.stage) return sim.chaos.stage.fleet;
   return CHAOS.fleet[(sim.chaos?.level || 1) - 1];
 }
 export function chaosNextPoliceKind(sim) {
   const c = sim.chaos;
   if (!c) return null;
   const i = c.level - 1, active = sim.police.filter((q) => q.state === "active");
-  if (active.filter((q) => q.heavy === "armored").length < CHAOS.armored[i]) return "armored";
-  if (active.filter((q) => q.heavy === "suv").length < CHAOS.heavySuv[i]) return "suv";
+  const armored = c.stage ? c.stage.armored : CHAOS.armored[i];
+  const suv = c.stage ? 0 : CHAOS.heavySuv[i];
+  if (active.filter((q) => q.heavy === "armored").length < armored) return "armored";
+  if (active.filter((q) => q.heavy === "suv").length < suv) return "suv";
   return null;
 }
 
@@ -244,14 +260,17 @@ export function updateChaos(sim, dt) {
   const c = sim.chaos;
   if (!c || sim.result) return;
   const p = sim.player, now = sim.elapsed;
-  // Survival: heat and a trickle of score.
-  c.heat += CHAOS.heat.perSecond * dt * (sim.chaosPace || 1);
+  // Survival: heat and a trickle of score. (CHAOS MODE: the police
+  // follow the time stages instead, and surviving alone scores nothing.)
+  if (!c.timeStages) {
+    c.heat += CHAOS.heat.perSecond * dt * (sim.chaosPace || 1);
+    setLevel(sim, c);
+  }
   const whole = Math.floor(now);
   if (whole > c.survivalScored) {
-    addScore(c, CHAOS.score.survivalPerSecond * (whole - c.survivalScored));
+    if (!c.noSurvivalScore) addScore(c, CHAOS.score.survivalPerSecond * (whole - c.survivalScored));
     c.survivalScored = whole;
   }
-  setLevel(sim, c);
   if (now > c.combo.until && c.combo.count) {
     c.combo.count = 0;
     c.combo.multiplier = 1;
@@ -266,7 +285,8 @@ export function updateChaos(sim, dt) {
     scorePopup(sim, CHAOS.score.target, t.x, (t.y || 0) + 2.4, t.z, "target");
     payCoins(sim, CHAOS.coins.target, t.x, t.z, "target");
     callout(c, sim, "TARGET DOWN!", "target");
-    c.targetDueAt = now + CHAOS.target.respawn;
+    // (CHAOS MODE: a target car comes only with its mission.)
+    c.targetDueAt = c.noTarget ? null : now + CHAOS.target.respawn;
   }
   if ((!t || t.state === "wrecked") && c.targetDueAt != null && now >= c.targetDueAt) {
     const next = createTarget(sim, { min: CHAOS.target.min, max: CHAOS.target.max, hidden: hiddenFrom(sim) });
@@ -277,7 +297,9 @@ export function updateChaos(sim, dt) {
       callout(c, sim, "NEW TARGET", "target");
     } else c.targetDueAt = now + 1; // try again shortly
   }
-  // Parcels: pick up by driving through (never from the air).
+  // Parcels: pick up by driving through (never from the air). (CHAOS MODE:
+  // the pickups are its missions' own.)
+  if (c.run) return;
   const R = CHAOS.parcels;
   for (let i = 0; i < sim.pickups.length; i++) {
     const q = sim.pickups[i];

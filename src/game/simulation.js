@@ -13,6 +13,7 @@ import { makePassage } from "../world/passages.js";
 import { addWreck, updateWrecks, wreckOnLevel, blastHeight } from "./wrecks.js";
 import { spawnView, inspectSpawn } from "./spawning.js";
 import { chooseExit, constrainToWorld } from "./escape.js";
+import { hasModes } from "./modes.js";
 import { updateBarricades, MINI_GAP } from "./barricades.js";
 import { canClimb, updateClimb } from "./climb.js";
 import { gapFillers } from "../world/layout.js";
@@ -25,7 +26,7 @@ import { getVehicle } from "./vehicles.js";
 import { createTally, recordCityEvent } from "./tally.js";
 import { createPin, updatePin, cordonVerdict, clearCordonVerdict } from "./pin.js";
 import { updateTarget, resolveTargetContact } from "./target.js";
-import { updateJump, groundHeight } from "./jumps.js";
+import { updateJump, groundHeight, clearAbove } from "./jumps.js";
 import { updateBlasts } from "./blast.js";
 import { updateHelicopter } from "./helicopter.js";
 import { CHAOS, chaosDestroyed, chaosFleet, chaosNextPoliceKind } from "./chaos.js";
@@ -139,7 +140,10 @@ export class Simulation {
   // CHAOS) the main-stage map selected on the main screen (stageMap).
   runMap(missionId = this.missionId) {
     const def = getMission(missionId);
-    return def.stageMap && this.stageMap && isStageMap(this.stageMap) ? this.stageMap : def.mapId;
+    // (The shared modes and CHAOS MODE only on maps built for them,
+    // modes.js MODE_MAPS; elsewhere the mission's own map.)
+    const shared = def.standard || def.chaosMode;
+    return def.stageMap && this.stageMap && isStageMap(this.stageMap) && (!shared || hasModes(this.stageMap)) ? this.stageMap : def.mapId;
   }
   // options.seed: build this city again (RESTART: the same map from the
   // start) instead of a fresh one.
@@ -1027,6 +1031,8 @@ export class Simulation {
     const p = this.player;
     for (const c of this.police) {
       if (c.state !== "active" || !sameLevel(p, c)) continue;
+      // (Flying clear over it, off a hill crest: no contact.)
+      if ((p.air || c.air) && Math.abs(c.x - p.x) < 5 && Math.abs(c.z - p.z) < 5 && clearAbove(this, p, c)) continue;
       const contact = policeContact(p, c);
       if (contact) {
         // V2.0 pin arrest: when the player last touched a police car.

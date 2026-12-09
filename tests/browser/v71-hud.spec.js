@@ -37,9 +37,9 @@ test("HUD: the parts in their places, nothing overlapping, old panels and the fr
   const gone = await page.evaluate(() => ["#speed", "#heat", ".district", "#mission-hud", "#pip", "#pip-toggle", ".stats", ".brand"].filter((q) => document.querySelector(q)));
   expect(gone).toEqual([]);
   expect(await page.evaluate(() => "bonnet" in window.__CHASE__.renderer || "pipFrame" in window.__CHASE__.renderer)).toBe(false);
-  // Three slots in order, each with one item.
+  // Three slots in order, each with three uses a game (V2.0 balance).
   const slots = await page.$$eval("#items .item", (bs) => bs.map((b) => [b.dataset.item, b.querySelector(".qty").textContent]));
-  expect(slots).toEqual([["repair", "1"], ["shield", "1"], ["clear", "1"]]);
+  expect(slots).toEqual([["repair", "3"], ["shield", "3"], ["clear", "3"]]);
   await expect(page.locator("#obj-value")).toHaveText(/^0 \/ \d+$/);
   await page.screenshot({ path: `${OUT}/${info.project.name}-hud.png` });
 });
@@ -48,7 +48,7 @@ test("items: tapping a slot while another finger steers; shield shows its time; 
   await play(page);
   // Repair at full: refused, not used.
   await page.locator('#items [data-item="repair"]').dispatchEvent("pointerdown", { pointerId: 7, pointerType: "touch", isPrimary: false });
-  expect(await page.evaluate(() => window.__CHASE__.sim.items.repair.count)).toBe(1);
+  expect(await page.evaluate(() => window.__CHASE__.sim.items.repair.count)).toBe(3);
   // A finger holds the left steering zone; a second finger taps SHIELD.
   const zone = await rect(page, "#touch");
   if (zone) {
@@ -58,7 +58,7 @@ test("items: tapping a slot while another finger steers; shield shows its time; 
   if (zone) expect(steerBefore.l).toBe(true);
   await page.locator('#items [data-item="shield"]').dispatchEvent("pointerdown", { pointerId: 2, pointerType: "touch", isPrimary: false });
   const r = await page.evaluate(() => ({ count: window.__CHASE__.sim.items.shield.count, on: window.__CHASE__.sim.shieldUntil > window.__CHASE__.sim.elapsed }));
-  expect(r).toEqual({ count: 0, on: true });
+  expect(r).toEqual({ count: 2, on: true });
   // Still steering after the tap.
   expect(await page.evaluate(() => ({ l: window.__CHASE__.input.left, r: window.__CHASE__.input.right }))).toEqual(steerBefore);
   if (zone) await page.locator("#touch").dispatchEvent("pointerup", { pointerId: 1, pointerType: "touch" });
@@ -72,11 +72,11 @@ test("items: tapping a slot while another finger steers; shield shows its time; 
   expect(left1).toBeCloseTo(left0, 5);
   // A tap while paused does nothing.
   await page.evaluate(() => window.__CHASE__.ui.itemButtons.clear.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
-  expect(await page.evaluate(() => window.__CHASE__.sim.items.clear.count)).toBe(1);
+  expect(await page.evaluate(() => window.__CHASE__.sim.items.clear.count)).toBe(3);
   await page.locator("#opt-resume").click();
   // CLEAR, then a new game: all three back.
   await page.locator('#items [data-item="clear"]').dispatchEvent("pointerdown", { pointerId: 3, pointerType: "touch" });
-  expect(await page.evaluate(() => window.__CHASE__.sim.items.clear.count)).toBe(0);
+  expect(await page.evaluate(() => window.__CHASE__.sim.items.clear.count)).toBe(2);
   await page.locator("#pause").click();
   await page.locator("#opt-main").click();
   await page.locator("#confirm-ok").click();
@@ -85,7 +85,7 @@ test("items: tapping a slot while another finger steers; shield shows its time; 
   await page.evaluate(() => document.querySelector("#start").click());
   await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.started, null, { timeout: 120000 });
   const counts = await page.evaluate(() => Object.values(window.__CHASE__.sim.items).map((s) => s.count));
-  expect(counts).toEqual([1, 1, 1]);
+  expect(counts).toEqual([3, 3, 3]);
   await expect(page.locator("#obj-label")).toHaveText("화물 운송");
 });
 

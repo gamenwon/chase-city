@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 
 // v78 exclusive item refinement, in the real game (render + sim at the
-// browser's own frame rate), with the DEV/QA unlimited-items flag on (the
-// default build): every slot shows ∞ and can be used again once its effect
+// browser's own frame rate), with the DEV/QA unlimited-items flag on
+// (?unlimited - since V2.0 a dev / QA option only, off by default): every slot shows ∞ and can be used again once its effect
 // is over; CLEAR pushes the surrounding police out without destroying them;
 // BOMB drops behind and goes off under a chasing car; DECOY splits off
 // beside the MINI and an edge marker shows it while it is off screen;
@@ -14,7 +14,7 @@ async function start(page, map, seed, veh, mission = "cityChaos") {
   // The home screen may still be settling its own vehicle choice: select
   // right before START and check the run got that car (else go again).
   for (let attempt = 0; attempt < 3; attempt++) {
-    await page.goto(`/?debug&seed=${seed}&map=${map}`);
+    await page.goto(`/?debug&unlimited&seed=${seed}&map=${map}`);
     await page.waitForFunction(() => window.__CHASE__);
     await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
     await page.evaluate(([v, m]) => { window.__CHASE__.progress.selectVehicle(v); window.__CHASE__.chooseMission(m); document.querySelector("#start").click(); }, [veh, mission]);

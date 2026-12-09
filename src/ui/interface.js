@@ -176,8 +176,9 @@ export class Interface {
     else if (sim.rush?.note && sim.elapsed - sim.rush.note.at < 2.2) note = sim.rush.note.text;
     if (notice.textContent !== note) notice.textContent = note;
     const guidance = document.querySelector("#escape-guidance");
-    guidance.hidden = !escapeView;
-    if (escapeView) {
+    // (Not over the result screen.)
+    guidance.hidden = !escapeView || !!sim.result;
+    if (escapeView && !sim.result) {
       document.querySelector("#escape-arrow").style.transform =
         `rotate(${escapeView.angle}deg)`;
       document.querySelector("#escape-distance").textContent =
@@ -212,6 +213,7 @@ export class Interface {
     set(e["obj-label"], v.label);
     set(e["obj-value"], v.value);
     e.objective.classList.toggle("urgent", !!v.urgent || (!!v.time && v.time.left < 10));
+    e.objective.classList.toggle("chaos-run", !!v.chaos);
     e["obj-bar"].hidden = !v.bar;
     if (v.bar) {
       e["obj-bar"].dataset.kind = v.bar.kind;
@@ -318,7 +320,11 @@ export class Interface {
     // One line at a time: the running combo, else the latest callout.
     const now = sim.elapsed, k = c.combo;
     let text = "", kind = "";
-    if (k.count >= 2 && now <= k.until) {
+    // (CHAOS MODE: a mission just cleared is the line for its moment, even
+    // mid-combo - the clearing hit is often part of one.)
+    const done = sim.chaosRun ? c.feed.findLast((f) => f.kind === "mission" && now - f.time < 2.4) : null;
+    if (done) (text = done.text), (kind = "mission");
+    else if (k.count >= 2 && now <= k.until) {
       text = `${k.label} ×${k.count}`;
       kind = k.count >= 10 ? "big" : "combo";
     } else {
@@ -330,6 +336,10 @@ export class Interface {
       E.popKey = text;
       E.pop.textContent = text;
       E.pop.className = kind;
+      // (Under the objective card, whatever its height: the CHAOS MODE card
+      // has an extra line, and a fixed offset put the callout under it.)
+      const ob = document.getElementById("objective")?.getBoundingClientRect();
+      E.pop.style.top = ob && ob.height ? `${Math.round(ob.bottom + 8)}px` : "";
       E.pop.style.animation = "none";
       void E.pop.offsetWidth;
       E.pop.style.animation = "";
@@ -480,6 +490,21 @@ export class Interface {
     set("cr-parcels", `${c.counts.parcels} · ${c.delivered || 0}`);
     // (No parcels in this CITY CHAOS build: the row is left out.)
     document.getElementById("cr-parcels").parentElement.hidden = !sim.pickups.length && !c.counts.parcels;
+    // CHAOS MODE: missions done, buildings, and the personal bests on this
+    // map and with this car (records kept per map and per car).
+    const run = sim.chaosRun;
+    for (const el of document.querySelectorAll(".cr-run")) el.hidden = !run;
+    document.getElementById("cr-wanted").parentElement.querySelector("dt").textContent = run ? "최고 경찰 단계" : "최고 수배";
+    if (run) {
+      set("cr-wanted", `LV ${run.stage.index + 1}`);
+      set("cr-missions", run.completed);
+      set("cr-buildings", c.counts.buildings || 0);
+      const b = info.chaosBest || {};
+      const fmt = (r) => (r ? `${r.score.toLocaleString("en-US")} (${r.missions}개)` : "-");
+      set("cr-map-best", fmt(b.map));
+      set("cr-veh-best", fmt(b.vehicle));
+      document.getElementById("cr-targets").parentElement.hidden = true;
+    } else document.getElementById("cr-targets").parentElement.hidden = false;
     set("cr-coins", `+${(info.earned ?? sim.runCoins).toLocaleString("ko-KR")}`);
     e["open-select"].hidden = false;
     e["result-vehicle"].hidden = false;

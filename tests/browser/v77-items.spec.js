@@ -71,7 +71,7 @@ for (const [veh, id] of Object.entries(SLOT3)) {
         decoyMesh: !!r.abilityFx.decoyModel?.visible,
       };
     }, id);
-    expect(used.count).toBe(0);
+    expect(used.count).toBe(2); // (V2.0: three a game)
     expect(used.used).toBe(1);
     if (id === "bomb") { expect(used.bombs).toBe(1); expect(used.bombMesh).toBe(true); expect(Number(used.left)).toBeGreaterThan(0); }
     if (id === "decoy") { expect(used.decoy).toBe(true); expect(used.decoyMesh).toBe(true); expect(used.active).toContain("decoy"); expect(Number(used.left)).toBeGreaterThan(4); }
@@ -86,10 +86,15 @@ for (const [veh, id] of Object.entries(SLOT3)) {
     if (id === "giant") { expect(mid.vehicleScale).toBeGreaterThan(1.3); expect(mid.scale).toBeCloseTo(mid.vehicleScale, 2); }
     if (id === "bulldozer") { expect(mid.deployed).toBeGreaterThan(0.5); expect(mid.blade).toBeGreaterThan(0); }
     await page.screenshot({ path: `${OUT}/${veh}-${id}.png` });
-    // Once per run: pressing again changes nothing.
+    // V2.0: three a game (the limit itself: exclusive-items.test.js). While
+    // a timed one still runs, pressing again changes nothing; an instant
+    // one uses the next of the three.
+    const timed = ["decoy", "giant", "bulldozer"].includes(id);
     await page.keyboard.press("Digit3");
     await frames(page, 4);
-    expect(await page.evaluate((id) => window.__CHASE__.sim.items[id].used, id)).toBe(1);
+    const again = await page.evaluate((id) => ({ used: window.__CHASE__.sim.items[id].used, count: window.__CHASE__.sim.items[id].count }), id);
+    expect(again.used).toBe(timed ? 1 : 2);
+    expect(again.count).toBe(3 - again.used);
     expect(errors).toEqual([]);
   });
 }

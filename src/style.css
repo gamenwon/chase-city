@@ -1609,6 +1609,8 @@ body.in-menu .hud-layer { visibility: hidden; }
   #objective { width: min(34vw, 250px); padding: 3px 10px 4px; gap: 2px; }
   #objective strong { font-size: 17px; }
   #objective .obj-note { display: none; }
+  /* (CHAOS MODE: the done count and run time are part of the HUD.) */
+  #objective.chaos-run .obj-note { display: block; font-size: 9px; }
   #pause { width: 40px; height: 40px; }
   #dock { width: 184px; gap: 5px; bottom: calc(max(6px, var(--sab)) + 4px); }
   #hp-box { padding: 3px 8px; }
@@ -1742,3 +1744,30 @@ body:not(.playing) #dock { visibility: hidden; }
   from { transform: translate(-50%, -50%) scale(1.35); opacity: 0.8; }
   to { transform: translate(-50%, -50%) scale(1); opacity: 0.55; }
 }
+
+/* V2.0 shared modes: map trophies on the main screen and the trophy popup
+   (temporary look), the CHAOS MODE lock and callouts. */
+.hm-trophies { display: flex; gap: 4px; margin-top: 3px; }
+.hm-trophies .trophy { font-style: normal; font-size: 13px; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%; background: rgba(0,0,0,.18); opacity: .45; }
+.hm-trophies .trophy.earned { opacity: 1; }
+.hm-trophies .trophy.bronze.earned { background: #c98a4b; }
+.hm-trophies .trophy.silver.earned { background: #b9c4cf; }
+.hm-trophies .trophy.gold.earned { background: #f2c230; }
+.hm-trophies .trophy.platinum.earned { background: #9fe7ff; }
+.hm-card[data-kind="map"] { background: rgba(20, 30, 48, .9); }
+.hm-card[data-kind="chaos"]:not(.locked) { box-shadow: inset 0 0 0 2px #ff7a1a; }
+#trophy-pop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0,0,0,.45); animation: tp-in .35s ease-out; }
+#trophy-pop .tp-card { background: #182233; color: #fff; border-radius: 16px; padding: 18px 20px; min-width: min(320px, 86vw); text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+#trophy-pop small { display: block; font-size: 13px; opacity: .8; margin-bottom: 8px; }
+#trophy-pop .tp-item { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 2px 10px; text-align: left; padding: 8px 0; }
+#trophy-pop .tp-item b { grid-row: span 2; font-size: 30px; filter: drop-shadow(0 0 6px var(--tc)); }
+#trophy-pop .tp-item strong { color: var(--tc); font-size: 20px; letter-spacing: .05em; }
+#trophy-pop .tp-item span { font-size: 13px; opacity: .9; }
+#trophy-pop button { margin-top: 10px; padding: 8px 26px; border-radius: 999px; border: 0; background: #ffb31a; color: #222; font-weight: 700; font-size: 15px; }
+@keyframes tp-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+#chaos-pop.mission { color: #3ee07a; font-size: 26px; }
+#home-missions li:has(> .hm-card[data-kind="map"]) { grid-column: 1 / -1; }
+.hm-card[data-kind="map"] .hm-text { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; }
+.hm-card[data-kind="map"] .hm-text small { grid-column: 1 / -1; }
+.hm-card[data-kind="map"] .hm-trophies { grid-row: 2 / 4; grid-column: 2; justify-self: end; margin: 0; }
+.hm-card[data-kind="map"] .hm-trophies .trophy { width: 26px; height: 26px; line-height: 26px; font-size: 15px; }

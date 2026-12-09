@@ -9,6 +9,9 @@
 // can be missing or blocked (private mode, previews): every read and write is
 // guarded, and the game then simply keeps progress for the session.
 
+import { MODE_IDS, TROPHIES, TROPHY_REWARDS, trophiesFor, mapCompletion } from "./modes.js";
+import { DEV_CONFIG } from "./dev-config.js";
+
 const KEY = "chase-city-progress";
 export const PROGRESS_VERSION = 1;
 
@@ -23,6 +26,14 @@ export function emptyProgress() {
     // Run ids already paid, so a reward is granted once even if the result
     // screen is shown again (last few only).
     paidRuns: [],
+    // V2.0 shared modes (fields added within version 1: an older save
+    // simply has none yet).
+    //   standard  map -> mode -> vehicle -> time of the first clear
+    //   trophies  map -> trophy id -> { at, reward } (each awarded once)
+    //   chaos     map -> { best, byVehicle: { vehicle: best } }
+    standard: {},
+    trophies: {},
+    chaos: {},
   };
 }
 
@@ -51,8 +62,11 @@ export class Progress {
     try {
       const raw = this.storage.getItem(KEY);
       const saved = raw ? JSON.parse(raw) : null;
-      if (saved?.version === PROGRESS_VERSION)
-        return { ...emptyProgress(), ...saved };
+      if (saved?.version === PROGRESS_VERSION) {
+        const out = { ...emptyProgress(), ...saved };
+        for (const k of ["standard", "trophies", "chaos"]) if (!out[k] || typeof out[k] !== "object") out[k] = {};
+        return out;
+      }
     } catch {}
     return emptyProgress();
   }
@@ -143,5 +157,62 @@ export class Progress {
   }
   missionRecord(missionId) {
     return this.data.missions[missionId] || null;
+  }
+
+  // ---- shared modes: completions, trophies, CHAOS MODE unlock ----
+  // A standard mode cleared on a map with a car. Returns the trophies this
+  // clear newly earned (each trophy is awarded once, ever).
+  recordStandard(mapId, mode, vehicleId, at = Date.now()) {
+    if (!MODE_IDS.includes(mode) || !mapId || !vehicleId) return { first: false, trophies: [] };
+    const m = (this.data.standard[mapId] ||= {});
+    const v = (m[mode] ||= {});
+    const first = v[vehicleId] == null;
+    if (first) v[vehicleId] = at;
+    const held = (this.data.trophies[mapId] ||= {});
+    const earned = trophiesFor(m).filter((id) => !held[id]);
+    for (const id of earned) held[id] = { at, reward: { ...TROPHY_REWARDS[id], paid: false } };
+    this.save();
+    return { first, trophies: earned };
+  }
+  standardStatus(mapId) {
+    const m = this.data.standard[mapId] || {};
+    const c = mapCompletion(m);
+    const held = this.data.trophies[mapId] || {};
+    return {
+      ...c,
+      cleared: Object.fromEntries(MODE_IDS.map((k) => [k, Object.keys(m[k] || {})])),
+      trophies: TROPHIES.map((t) => ({ id: t.id, label: t.label, earned: !!held[t.id], at: held[t.id]?.at ?? null })),
+      chaosUnlocked: this.chaosUnlocked(mapId),
+    };
+  }
+  // GOLD on that map (or the developer override) opens CHAOS MODE there.
+  chaosUnlocked(mapId) {
+    if (DEV_CONFIG.unlockChaos) return true;
+    return !!this.data.trophies[mapId]?.gold;
+  }
+  // Trophies whose future reward has not been paid (the hook a later shop
+  // or points version reads; nothing pays them now).
+  pendingTrophyRewards() {
+    const out = [];
+    for (const [map, held] of Object.entries(this.data.trophies)) for (const [id, t] of Object.entries(held)) if (!t.reward?.paid) out.push({ map, trophy: id, reward: t.reward });
+    return out;
+  }
+  // CHAOS MODE personal bests, per map and per map + car. Returns the
+  // bests before this run.
+  recordChaos(mapId, vehicleId, run) {
+    const m = (this.data.chaos[mapId] ||= { plays: 0, best: null, byVehicle: {} });
+    const before = { map: m.best ? { ...m.best } : null, vehicle: m.byVehicle[vehicleId] ? { ...m.byVehicle[vehicleId] } : null };
+    m.plays++;
+    const keep = { score: run.score, time: run.time, missions: run.missions, combo: run.combo, police: run.police, buildings: run.buildings, vehicle: vehicleId };
+    if (!m.best || run.score > m.best.score) m.best = keep;
+    const v = m.byVehicle[vehicleId];
+    if (!v || run.score > v.score) m.byVehicle[vehicleId] = keep;
+    this.save();
+    return before;
+  }
+  chaosRecord(mapId, vehicleId = null) {
+    const m = this.data.chaos[mapId];
+    if (!m) return null;
+    return vehicleId ? m.byVehicle[vehicleId] || null : m.best;
   }
 }

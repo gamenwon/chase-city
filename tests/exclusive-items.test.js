@@ -34,7 +34,7 @@ const quiet = (s) => {
 // A police car parked at (x, z) on the ground, facing `angle`.
 const park = (c, x, z, angle = 0) => Object.assign(c, { x, z, y: 0, level: 0, op: null, angle, vx: 0, vz: 0, speed: 0, health: 100, route: [], routeTimer: 9 });
 
-test("slots: REPAIR, SHIELD and the car's own item; BASIC keeps CLEAR; one of each; data-driven values", () => {
+test("slots: REPAIR, SHIELD and the car's own item; BASIC keeps CLEAR; three of each (V2.0); data-driven values", () => {
   assert.deepEqual({ ...EXCLUSIVE }, { starter: "clear", super: "bomb", mini: "decoy", monster: "giant", armored: "bulldozer" });
   assert.deepEqual([...SLOT_ORDER], ["repair", "shield", "clear"]);
   assert.equal(ITEMS.bomb.delay, 0.4);
@@ -47,13 +47,13 @@ test("slots: REPAIR, SHIELD and the car's own item; BASIC keeps CLEAR; one of ea
   assert.equal(ITEMS.giant.power, 2);
   assert.equal(ITEMS.giant.duration, 5);
   assert.equal(ITEMS.bulldozer.power, 3);
-  assert.equal(ITEMS.bulldozer.duration, 5);
+  assert.equal(ITEMS.bulldozer.duration, 8); // (V2.0 balance: 8 s)
   for (const v of PLAYER_LINEUP) {
     for (const map of ["downtown", "port"]) {
       const s = make(v, map);
       assert.deepEqual([...s.slots], ["repair", "shield", EXCLUSIVE[v]], `${v} ${map}`);
       assert.deepEqual([...slotsFor(v)], [...s.slots]);
-      for (const id of s.slots) assert.equal(s.items[id].count, 1, `${v} ${map} ${id}`);
+      for (const id of s.slots) assert.equal(s.items[id].count, 3, `${v} ${map} ${id}`);
       // Another car's item is not in this car's slots.
       s.start();
       for (const other of Object.values(EXCLUSIVE)) if (other !== EXCLUSIVE[v]) assert.equal(s.useItem(other).reason, "unknown", `${v}: ${other}`);
@@ -63,19 +63,28 @@ test("slots: REPAIR, SHIELD and the car's own item; BASIC keeps CLEAR; one of ea
   const s = make("super");
   resetItems(s, { start: { repair: 0, shield: 2 }, exclusive: 3 });
   assert.deepEqual(s.slots.map((id) => s.items[id].count), [0, 2, 3]);
-  assert.equal(ITEM_CONFIG.exclusive, 1);
+  assert.equal(ITEM_CONFIG.exclusive, 3);
 });
 
-test("one use per game; a timed item is refused while active (not consumed); restart brings it back", () => {
+test("three uses per game (V2.0); a timed item is refused while active (not consumed); restart brings it back", () => {
   for (const v of ["super", "mini", "monster", "armored"]) {
     const s = make(v);
     s.start();
     step(s, 1);
     const id = s.slots[2];
-    assert.equal(s.useItem(id).ok, true, v);
+    // (Each use run out before the next; the last one leaves the slot empty.)
+    const home = { x: s.player.x, z: s.player.z, angle: s.player.angle };
+    for (let k = 0; k < ITEM_CONFIG.exclusive; k++) {
+      // (Back where it started, at rest: GIANT needs room to grow.)
+      Object.assign(s.player, home, { vx: 0, vz: 0, speed: 0, y: 0, air: false });
+      const r = s.useItem(id);
+      assert.equal(r.ok, true, `${v} use ${k + 1}: ${r.reason}`);
+      step(s, (ITEMS[id].duration || 1) + 0.5);
+    }
+    assert.equal(s.items[id].count, 0, v);
     assert.deepEqual(s.useItem(id), { ok: false, reason: "empty" }, v);
     s.reset();
-    assert.equal(s.items[id].count, 1, `${v}: back after restart`);
+    assert.equal(s.items[id].count, ITEM_CONFIG.exclusive, `${v}: back after restart`);
     assert.equal(Object.keys(s.abilities).length, 0);
     assert.equal(s.bombs.length, 0);
     assert.equal(s.decoy, null);
@@ -351,7 +360,7 @@ test("GIANT: 1.5x size and 2x destruction for 5 s, grows and shrinks smoothly, m
   const walls2 = [-1, 1].map((sd) => ({ x: p.x, z: p.z + sd * 2.6, w: 40, d: 2, h: 5, kind: "wall" }));
   t.solids = [...t.solids, ...walls, ...walls2];
   assert.deepEqual(t.useItem("giant"), { ok: false, reason: "no-room" });
-  assert.equal(t.items.giant.count, 1, "not consumed");
+  assert.equal(t.items.giant.count, ITEM_CONFIG.exclusive, "not consumed");
   assert.equal(t.vehicleScale, 1);
 });
 
@@ -421,7 +430,7 @@ test("BULLDOZER: 3x on what the blade meets head-on only; wrecks in front pushed
   const along = (p.x - a.x) * ux + (p.z - a.z) * uz;
   assert.ok(along > 18, `the truck went through (${along.toFixed(1)})`);
   // Ends: blade gone, navigation refreshed with the wreck where it lies.
-  step(s, 4);
+  step(s, ITEMS.bulldozer.duration - 1.6 + 0.5);
   assert.equal(s.blade, null);
   assert.equal(Object.keys(s.abilities).length, 0);
 });
@@ -518,5 +527,5 @@ test("lifecycle: pause holds the clock; the end of the run, a restart and a map 
   m.reset("cargoRun", "mini");
   assert.equal(m.decoy, null);
   assert.ok(m.police.every((c) => c.lureUntil == null));
-  assert.equal(m.items.decoy.count, 1);
+  assert.equal(m.items.decoy.count, ITEM_CONFIG.exclusive);
 });

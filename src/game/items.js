@@ -6,7 +6,7 @@
 //
 //   ITEMS        definitions: id, slot order, kind ("instant" or
 //                "duration"), configurable values
-//   ITEM_CONFIG  starting quantities (test build: one of each a game);
+//   ITEM_CONFIG  starting quantities (three of each a game) and the cap;
 //                DEV_CONFIG.unlimitedItems (dev-config.js) makes every
 //                slot unlimited for development and QA
 //   resetItems   a new game: quantities back to the start, no effect on
@@ -52,14 +52,30 @@ export const ITEMS = Object.freeze({
   giant: Object.freeze({ id: "giant", label: "GIANT", kind: "duration", vehicle: "monster", duration: 5, scale: 1.5, power: 2, mass: 1.5, grow: 0.6, room: 0.1, climbCap: 0.85, climbBite: 0.95, crushHit: 5, crushClosing: 2 }),
   // ARMORED: a front blade for `duration` s: `power` x destruction within
   // `arc` degrees of straight ahead, wrecks in front pushed aside.
-  bulldozer: Object.freeze({ id: "bulldozer", label: "BULLDOZER", kind: "duration", vehicle: "armored", duration: 5, power: 3, arc: 55, deploy: 0.45, blade: 1.75, reach: 1.6, sideStep: 0.22, navEvery: 1 }),
+  bulldozer: Object.freeze({ id: "bulldozer", label: "BULLDOZER", kind: "duration", vehicle: "armored", duration: 8, power: 3, arc: 55, deploy: 0.45, blade: 1.75, reach: 1.6, sideStep: 0.22, navEvery: 1 }),
 });
 // The BASIC car's slots (every car: REPAIR, SHIELD, then its own item:
 // slotsFor in abilities.js).
 export const SLOT_ORDER = Object.freeze(["repair", "shield", "clear"]);
 export { slotsFor };
-// Start quantities: one of each common item, one of the car's own.
-export const ITEM_CONFIG = Object.freeze({ start: Object.freeze({ repair: 1, shield: 1, clear: 1 }), exclusive: 1 });
+// Start quantities (V2.0 balance): three of each common item and three of
+// the car's own a game; `max`: never more than this many in a slot (a
+// CHAOS MODE reward tops a slot up to it, never past it).
+export const ITEM_CONFIG = Object.freeze({ start: Object.freeze({ repair: 3, shield: 3, clear: 3 }), exclusive: 3, max: 3 });
+
+// A reward: one more of an item (up to ITEM_CONFIG.max). Returns the
+// number added (0 when the slot is full or the car has no such slot).
+export function grantItem(sim, id, amount = 1, config = sim.itemConfig || ITEM_CONFIG) {
+  const slot = sim.items?.[id];
+  if (!slot) return 0;
+  const add = Math.max(0, Math.min(amount, (config.max ?? Infinity) - slot.count));
+  slot.count += add;
+  if (add) {
+    sim.events.push({ id: ++sim.eventId, type: "itemGain", item: id, amount: add, x: sim.player.x, z: sim.player.z, time: sim.elapsed });
+    if (sim.events.length > 64) sim.events.shift();
+  }
+  return add;
+}
 
 // What each item does. validate: null when it can be used, else why not
 // (the item is then not consumed). apply: the effect; returns details for

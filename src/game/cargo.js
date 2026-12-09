@@ -62,7 +62,7 @@ function snap(L, grid, x, z, taken, max = 26, pier = false) {
     !onOther.some((f) => f(px, pz)) &&
     grid.reaches(px, pz, 0) &&
     !inWater(L, px, pz) &&
-    Math.abs(pz) < PORT.quay + 30 &&
+    (!L.ships?.length || Math.abs(pz) < PORT.quay + 30) &&
     !(L.miniPassages || []).some((q) => px > q.x0 - 2 && px < q.x1 + 2 && pz > q.z0 - 2 && pz < q.z1 + 2) &&
     !(L.mounds || []).some((m) => (m.deck || m.ramp) && Math.hypot(m.x - px, m.z - pz) < m.len + 3) &&
     // (Level ground only: a package waits at y 0, so never on a hill's
@@ -80,9 +80,12 @@ function snap(L, grid, x, z, taken, max = 26, pier = false) {
 // The six spots: the lighthouse platform's, then five places of different
 // kinds picked at random (rng) - each reachable by a car of the largest
 // player radius with clearance, so by all five classes.
-export function cargoSpots(L, rng = Math.random) {
+export function cargoSpots(L, rng = Math.random, avoid = []) {
   const grid = reachGrid(L, CARGO.clearance);
-  const taken = [];
+  // (avoid: places already used, e.g. DOWNTOWN's delivery depots; a
+  // package never waits in a delivery zone.)
+  const taken = avoid.map((a) => ({ x: a.x, z: a.z }));
+  const own = taken.length;
   const out = [];
   if (L.pier) {
     const [, b, c] = L.pier.loop;
@@ -110,6 +113,7 @@ export function cargoSpots(L, rng = Math.random) {
     if (out.length >= CARGO.count) break;
     tryAt(a);
   }
+  void own;
   return out.slice(0, CARGO.count);
 }
 
@@ -118,10 +122,55 @@ export function cargoSpots(L, rng = Math.random) {
 export const DESTS = Object.freeze({
   ship: [{ letter: "A", color: 0xf08a3c }, { letter: "B", color: 0x4f9be8 }],
   lighthouse: [{ letter: "LA", color: 0xd65db1 }, { letter: "LB", color: 0xe8c440 }],
-  cap: { ship: 3, lighthouse: 2 }, // packages to one place at most (never all six)
+  // DOWNTOWN (no ships, no lighthouse): two delivery depots on open yards.
+  depot: [{ letter: "A", color: 0xf08a3c }, { letter: "B", color: 0x4f9be8 }],
+  cap: { ship: 3, lighthouse: 2, depot: 3 }, // packages to one place at most (never all six)
 });
-export function cargoDests(L) {
+// DOWNTOWN's depots: two open yards (depot, parking, construction, market,
+// plaza) far apart, each with the zone's whole frame on ground every class
+// reaches, level, and off the hills.
+const DEPOT_KINDS = ["depot", "parking", "construction", "market", "plaza", "carwash"];
+export const DEPOT = Object.freeze({ apart: 90, half: [6.5, 4] });
+export function depotZones(L, rng = Math.random) {
+  const grid = reachGrid(L, CARGO.clearance);
+  const [hw, hd] = DEPOT.half;
+  const fits = (x, z) =>
+    [[0, 0], [hw, hd], [-hw, hd], [hw, -hd], [-hw, -hd], [hw, 0], [-hw, 0], [0, hd], [0, -hd]].every(([dx, dz]) => grid.reaches(x + dx, z + dz, 0) && groundHeight(L.mounds || [], x + dx, z + dz) < 0.25) &&
+    !(L.miniPassages || []).some((q) => x > q.x0 - 8 && x < q.x1 + 8 && z > q.z0 - 8 && z < q.z1 + 8);
+  const cands = [];
+  for (const y of L.yards || []) {
+    if (!DEPOT_KINDS.includes(y.kind)) continue;
+    const cx = y.x ?? (y.x0 + y.x1) / 2, cz = y.z ?? (y.z0 + y.z1) / 2;
+    if (!Number.isFinite(cx) || !Number.isFinite(cz)) continue;
+    let spot = null;
+    for (let r = 0; r <= 16 && !spot; r += 2)
+      for (let k = 0, n = Math.max(1, r * 2); k < n && !spot; k++) {
+        const a = (k / n) * Math.PI * 2, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+        if (fits(x, z)) spot = { x: +x.toFixed(2), z: +z.toFixed(2), kind: y.kind };
+      }
+    if (spot) cands.push(spot);
+  }
+  for (let i = cands.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [cands[i], cands[j]] = [cands[j], cands[i]];
+  }
+  // The first pair (in that random order) a real drive apart; failing
+  // that, the farthest pair.
+  let best = null, bd = 0;
+  for (let i = 0; i < cands.length && !(best && bd >= DEPOT.apart); i++)
+    for (let j = i + 1; j < cands.length; j++) {
+      const d = Math.hypot(cands[i].x - cands[j].x, cands[i].z - cands[j].z);
+      if (d > bd) (best = { i, j }), (bd = d);
+      if (d >= DEPOT.apart) break;
+    }
+  return [cands[best.i], cands[best.j]];
+}
+export function cargoDests(L, rng = Math.random) {
   const out = [];
+  if (!(L.ships || []).length) {
+    depotZones(L, rng).forEach((p, i) => out.push({ key: `D${"AB"[i]}`, kind: "depot", label: `DEPOT ${"AB"[i]}`, ...DESTS.depot[i], zone: { x: p.x, z: p.z, y: 0, sd: 1 } }));
+    return out;
+  }
   (L.ships || []).slice(0, 2).forEach((s, i) => out.push({ key: s.id, kind: "ship", label: `SHIP ${"AB"[i]}`, ...DESTS.ship[i], zone: shipZone(s) }));
   [L.pier, ...(L.piers || [])].filter(Boolean).slice(0, 2).forEach((P, i) => out.push({ key: DESTS.lighthouse[i].letter, kind: "lighthouse", label: `LIGHTHOUSE ${"AB"[i]}`, ...DESTS.lighthouse[i], zone: lighthouseZone(P), pier: i }));
   return out;
@@ -155,13 +204,15 @@ export function planDeliveries(spots, dests, rng = Math.random) {
 export function setupCargo(sim) {
   const L = sim.layout, ships = L.ships || [];
   sim.pickups = [];
-  if (ships.length < 2) {
+  const rng = sim.random || Math.random;
+  // (PORT: the two ships and the lighthouse(s); DOWNTOWN: two depots.)
+  const list = ships.length >= 2 ? cargoDests(L) : !ships.length ? cargoDests(L, rng) : [];
+  if (list.length < 2) {
     sim.cargo = { carried: [], delivered: 0, zones: {}, seen: 0, seenImpact: 0, drops: 0, relocations: 0 };
     return;
   }
-  const rng = sim.random || Math.random;
-  const spots = cargoSpots(L, rng);
-  const list = cargoDests(L), dests = Object.fromEntries(list.map((d) => [d.key, d]));
+  const spots = ships.length ? cargoSpots(L, rng) : cargoSpots(L, rng, list.map((d) => d.zone));
+  const dests = Object.fromEntries(list.map((d) => [d.key, d]));
   const plan = planDeliveries(spots, list, rng);
   spots.forEach((s, i) => {
     const d = dests[plan[i]];
@@ -174,7 +225,7 @@ export function setupCargo(sim) {
     sim.pickups.push({ id: sim.pickups.length, x: z.x, z: z.z, y: z.y, taken: false, drop: true, locked: true, ship: d.key, dest: d.kind, name: `${d.label} 하역 구역` });
     // (A crate stands in the zone for each package delivered there.)
     const k0 = plan.filter((k) => k === d.key).length;
-    for (let k = 0; k < k0; k++) sim.pickups.push({ id: sim.pickups.length, x: z.x - 2.5 * (k0 - 1) / 2 + k * 2.5, z: z.z + z.sd * (d.kind === "ship" ? 3.4 : 2.2), y: z.y, taken: false, delivered: true, locked: true, ship: d.key, dest: d.kind });
+    for (let k = 0; k < k0; k++) sim.pickups.push({ id: sim.pickups.length, x: z.x - 2.5 * (k0 - 1) / 2 + k * 2.5, z: z.z + z.sd * (d.kind === "ship" ? 3.4 : d.kind === "depot" ? 5.5 : 2.2), y: z.y, taken: false, delivered: true, locked: true, ship: d.key, dest: d.kind });
   }
   const ids = ships.slice(0, 2).map((s) => s.id);
   sim.cargo = { carried: [], delivered: 0, zones, dests, plan, shipIds: ids, seen: sim.eventId || 0, seenImpact: sim.impactId || 0, drops: 0, relocations: 0, lastCheck: 0, log: [] };

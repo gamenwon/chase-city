@@ -1,0 +1,460 @@
+// CHAOS MODE mission pool: short missions one after another (chaos-run.js
+// picks, runs and rewards them). Data-driven: every mission is one entry
+// here, and the same entries can serve a later DAILY MISSION list (pick
+// by id instead of at random; nothing here knows how it was chosen).
+//
+// An entry:
+//   id, category   "destroy" | "combat" | "collect" | "deliver" | "escape"
+//   title          (inst) -> the HUD's mission name
+//   quantity       [min, max] for counted missions (configurable)
+//   maps           null = any map whose layout has what it needs
+//   repeatable     may come again once done (counted, generated targets);
+//                  a specific target (a gas station, a lighthouse) never
+//                  comes back once destroyed: nothing is rebuilt
+//   reward         the reward kind it prefers (chaos-run.js REWARDS)
+//   available(sim, run)   null when it cannot be played now (no such
+//                  target on this map, all destroyed, out of reach), else
+//                  the data to start it with
+//   start(sim, run, data) -> inst { need, have, ... }
+//   event(sim, run, inst, ev)   a game event (player-made destruction,
+//                  the boss down...): counts progress
+//   tick(sim, run, inst)        polled progress (pickups, checkpoints)
+//   valid(sim, run, inst)       still possible? (false: replaced at once,
+//                  without penalty)
+//   markers(sim, run, inst)     world markers [{ x, z, y?, label }]
+//   stop(sim, run, inst)        clean up (its markers, its vehicles)
+//
+// Destruction is matched by what the game reports (chaos.js
+// chaosDestroyed: kind, key, position; only destruction the player
+// caused counts) against targets read from the map's layout.
+import { createTarget } from "./target.js";
+import { summonDestroyer } from "./destroyer.js";
+import { bigTaken, RUSH } from "./coinrush.js";
+
+export const POOL = Object.freeze({
+  buildings: Object.freeze([3, 5]),
+  police: Object.freeze([2, 4]),
+  chain: Object.freeze([2, 3]),
+  bigCoins: Object.freeze([3, 5]),
+  // A target this far away at most (no cross-map treks), at least this
+  // close for a counted spot.
+  reach: 170,
+  checkpoint: Object.freeze({ min: 90, max: 165, radius: 8 }),
+  delivery: Object.freeze({ pickMin: 45, pickMax: 120, dropMin: 70, dropMax: 150, pickRadius: 5.5, dropRadius: 7 }),
+  // A destruction target's footprint margin for matching (m).
+  margin: 4,
+  bossCooldown: 150, // s between two BOSS missions
+});
+
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const pickInt = (sim, [a, b]) => a + Math.floor(sim.random() * (b - a + 1));
+const pick = (sim, list) => list[Math.floor(sim.random() * list.length)];
+const inFoot = (b, x, z, m = POOL.margin) => Math.abs(x - b.x) <= b.w / 2 + m && Math.abs(z - b.z) <= b.d / 2 + m;
+const bKey = (b) => `${Math.round(b.x)},${Math.round(b.z)}`;
+
+// A building the game can break: its shop fronts smash (storefronts.js)
+// and it can come down (collapse-buildings.js). Not the drive-through
+// low-rises, the western fronts or PORT's special ones.
+export function breakable(b) {
+  if (!b || b.destructible || b.style === "western" || b.special) return false;
+  if (!b.street) return true;
+  return (b.street[0] || b.street[1] ? b.w >= 5 : false) || (b.street[2] || b.street[3] ? b.d >= 5 : false);
+}
+// Already wrecked (by anything): a destruction reported on it.
+const goneAt = (run, b) => run.gone.some((g) => g.kinds !== "point" && inFoot(b, g.x, g.z, 1.5) && ["shop", "building", "sculpture"].includes(g.kind));
+
+// Road points the car can drive to from where it is now (ground level,
+// the road graph's own junctions and bends; not up on the elevated road,
+// not footways), with their road distance from the player.
+export function reachableSpots(sim) {
+  const nav = sim.navigation;
+  if (!nav?.nodes?.length) return [];
+  const p = sim.player;
+  const base = nav.baseNodeCount ?? nav.nodes.length;
+  let start = null, sd = Infinity;
+  for (const n of nav.nodes) {
+    if (n.id >= base || n.level) continue;
+    const d = dist(n, p);
+    if (d < sd) (sd = d), (start = n);
+  }
+  if (!start) return [];
+  const seen = new Set([start.id]), queue = [start];
+  for (let k = 0; k < queue.length; k++)
+    for (const id of queue[k].neighbors) {
+      if (seen.has(id)) continue;
+      const m = nav.nodes[id];
+      if (!m || m.level) continue;
+      seen.add(id);
+      queue.push(m);
+    }
+  return queue.filter((n) => n.id < base && !n.foot && !n.level && !(nav.noSpawn?.(n))).map((n) => ({ x: n.x, z: n.z, id: n.id }));
+}
+// Covered by something solid now (a wreck, rubble, a fallen span)?
+export function blocked(sim, q, room = 2.2) {
+  return (sim.nearSolids?.(q.x, q.z, 6 + room) || sim.solids || []).some((b) => b.solid !== false && Math.abs(b.x - q.x) < b.w / 2 + room && Math.abs(b.z - q.z) < b.d / 2 + room);
+}
+function spotBetween(sim, from, min, max, avoid = []) {
+  const all = reachableSpots(sim).filter((q) => !blocked(sim, q) && avoid.every((a) => dist(a, q) > 25));
+  const ok = all.filter((q) => dist(q, from) >= min && dist(q, from) <= max);
+  const list = ok.length ? ok : all.filter((q) => dist(q, from) >= min * 0.6);
+  return list.length ? pick(sim, list) : null;
+}
+
+// Shops, buildings, the gas station and lighthouses break in the
+// locations runtime, which reports through chaosDestroyed. A sim with
+// no runtime (headless tools) can never see them break, so those
+// missions are not offered there (and are replaced if it goes away).
+const live = (sim) => !!sim.liveDestruction;
+
+// A target building of a kind (brand / role) still standing and in reach.
+function buildingTargets(sim, run, test) {
+  const p = sim.player;
+  return (sim.layout.buildings || []).filter((b) => test(b) && breakable(b) && !goneAt(run, b) && dist(b, p) <= POOL.reach && dist(b, p) > 12);
+}
+function buildingMission({ id, title, test, reward = "exclusive" }) {
+  return Object.freeze({
+    id,
+    category: "destroy",
+    title: (m) => (typeof title === "function" ? title(m) : title),
+    repeatable: false,
+    reward,
+    available(sim, run) {
+      if (!live(sim)) return null;
+      const list = buildingTargets(sim, run, test);
+      return list.length ? { b: pick(sim, list) } : null;
+    },
+    start: (sim, run, d) => ({ need: 1, have: 0, b: d.b, key: bKey(d.b), label: d.b.brand ? d.b.brand.toUpperCase() : "" }),
+    event(sim, run, m, ev) {
+      if (ev.type === "destroyed" && ["shop", "building", "sculpture", "depot", "gas"].includes(ev.kind) && inFoot(m.b, ev.x, ev.z)) m.have = 1;
+    },
+    // (Wrecked by something the player did not do: impossible now.)
+    valid: (sim, run, m) => m.have > 0 || (live(sim) && !run.gone.some((g) => !g.byPlayer && ["shop", "building"].includes(g.kind) && inFoot(m.b, g.x, g.z, 1.5) && g.at >= m.startedAt)),
+    markers: (sim, run, m) => [{ x: m.b.x, z: m.b.z, y: (m.b.h || 8) + 2, label: m.label || "TARGET" }],
+  });
+}
+
+const SCULPTED = new Set(["burger", "donut", "pizza", "coffee", "icecream", "fruit", "octopus", "lobster"]);
+
+export const CHAOS_MISSIONS = Object.freeze([
+  // ---- destruction ----
+  Object.freeze({
+    id: "gasStation",
+    category: "destroy",
+    title: () => "주유소 폭파",
+    repeatable: false,
+    reward: "shield",
+    available(sim, run) {
+      const g = sim.layout.locations?.gas;
+      if (!g || !live(sim) || dist(g, sim.player) > POOL.reach + 40) return null;
+      if (run.gone.some((q) => q.kind === "gas" && dist(q, g) < 30)) return null;
+      return { g };
+    },
+    start: (sim, run, d) => ({ need: 1, have: 0, g: d.g }),
+    event(sim, run, m, ev) {
+      if (ev.type === "destroyed" && ev.kind === "gas" && dist(ev, m.g) < 30) m.have = 1;
+    },
+    valid: (sim, run, m) => m.have > 0 || (live(sim) && !run.gone.some((q) => q.kind === "gas" && !q.byPlayer && dist(q, m.g) < 30 && q.at >= m.startedAt)),
+    markers: (sim, run, m) => [{ x: m.g.x, z: m.g.z, y: 6, label: "GAS" }],
+  }),
+  buildingMission({ id: "hotdog", title: "핫도그 가게 파괴", test: (b) => b.brand === "hotdog", reward: "exclusive" }),
+  buildingMission({ id: "rumWarehouse", title: "럼 창고 파괴", test: (b) => b.brand === "rum" || b.distillery || b.barrelStore, reward: "repair" }),
+  buildingMission({ id: "landmark", title: (m) => `랜드마크 파괴 · ${m.label || ""}`.trim(), test: (b) => b.landmark || (SCULPTED.has(b.brand) && b.brand !== "hotdog"), reward: "shield" }),
+  Object.freeze({
+    id: "lighthouse",
+    category: "destroy",
+    title: () => "등대 무너뜨리기",
+    repeatable: false,
+    reward: "exclusive",
+    available(sim, run) {
+      if (!live(sim)) return null;
+      const list = (sim.layout.lighthouses || (sim.layout.lighthouse ? [sim.layout.lighthouse] : [])).map((L, i) => ({ L, key: `lighthouse${L.idx ? L.idx : i ? i : ""}:3` })).filter((q) => q.L && !run.goneKeys.has(q.key) && dist(q.L, sim.player) <= POOL.reach + 60);
+      return list.length ? pick(sim, list) : null;
+    },
+    start: (sim, run, d) => ({ need: 1, have: 0, L: d.L, key: d.key }),
+    event(sim, run, m, ev) {
+      if (ev.type === "destroyed" && ev.key === m.key) m.have = 1;
+    },
+    valid: (sim, run, m) => m.have > 0 || (live(sim) && !run.goneKeys.has(m.key)),
+    markers: (sim, run, m) => [{ x: m.L.x, z: m.L.z, y: 16, label: "LIGHTHOUSE" }],
+  }),
+  Object.freeze({
+    id: "buildings",
+    category: "destroy",
+    title: (m) => `건물 ${m.need}채 파괴`,
+    quantity: POOL.buildings,
+    repeatable: true,
+    reward: "repair",
+    available(sim, run) {
+      if (!live(sim)) return null;
+      const n = pickInt(sim, POOL.buildings);
+      return buildingTargets(sim, run, () => true).length >= n + 3 ? { n } : null;
+    },
+    start: (sim, run, d) => ({ need: d.n, have: 0, hit: new Set() }),
+    event(sim, run, m, ev) {
+      if (ev.type !== "destroyed" || !["shop", "building"].includes(ev.kind)) return;
+      const b = (sim.layout.buildings || []).find((q) => inFoot(q, ev.x, ev.z, 1));
+      const k = b ? bKey(b) : `${Math.round(ev.x)},${Math.round(ev.z)}`;
+      if (m.hit.has(k)) return;
+      m.hit.add(k);
+      m.have = Math.min(m.need, m.have + 1);
+    },
+    valid: (sim, run, m) => m.have >= m.need || (live(sim) && buildingTargets(sim, run, () => true).length >= m.need - m.have),
+    // (The nearest few that still stand.)
+    markers(sim, run, m) {
+      const p = sim.player;
+      return buildingTargets(sim, run, () => true).filter((b) => !m.hit.has(bKey(b))).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, 1).map((b) => ({ x: b.x, z: b.z, y: (b.h || 8) + 2, label: "BUILDING" }));
+    },
+  }),
+  Object.freeze({
+    id: "overpass",
+    category: "destroy",
+    title: () => "고가도로 붕괴",
+    repeatable: false,
+    reward: "exclusive",
+    available(sim) {
+      const list = (sim.overpasses || []).flatMap((op) => (op.pillars || []).filter((q) => q.alive).map((q) => ({ op, q })));
+      const near = list.filter((v) => dist(v.q, sim.player) <= POOL.reach);
+      return near.length ? { op: pick(sim, near).op } : null;
+    },
+    start: (sim, run, d) => ({ need: 1, have: 0, op: d.op }),
+    event(sim, run, m, ev) {
+      if (ev.type === "destroyed" && ev.kind === "bridge") m.have = 1;
+    },
+    valid: (sim, run, m) => m.have > 0 || (m.op.pillars || []).some((q) => q.alive),
+    markers(sim, run, m) {
+      const p = sim.player;
+      const q = (m.op.pillars || []).filter((x) => x.alive).sort((a, b) => dist(a, p) - dist(b, p))[0];
+      return q ? [{ x: q.x, z: q.z, y: 9, label: "PILLAR" }] : [];
+    },
+  }),
+  // ---- combat ----
+  Object.freeze({
+    id: "police",
+    category: "combat",
+    title: (m) => `경찰차 ${m.need}대 파괴`,
+    quantity: POOL.police,
+    repeatable: true,
+    reward: "shield",
+    available: (sim) => (sim.policeEnabled ? { n: pickInt(sim, POOL.police) } : null),
+    start: (sim, run, d) => ({ need: d.n, have: 0 }),
+    event(sim, run, m, ev) {
+      if (ev.type === "destroyed" && ev.kind === "police") m.have = Math.min(m.need, m.have + 1);
+    },
+    valid: (sim) => sim.policeEnabled,
+    markers(sim) {
+      const p = sim.player;
+      const c = sim.police.filter((q) => q.state === "active").sort((a, b) => dist(a, p) - dist(b, p))[0];
+      return c ? [{ x: c.x, z: c.z, y: (c.y || 0) + 3.5, label: "POLICE", moving: true }] : [];
+    },
+  }),
+  Object.freeze({
+    id: "boss",
+    category: "combat",
+    title: () => "보스 트럭 격파",
+    repeatable: true,
+    reward: "repair",
+    available(sim, run) {
+      if (!sim.policeEnabled || sim.elapsed < 60) return null;
+      if (run.lastBossAt != null && sim.elapsed - run.lastBossAt < POOL.bossCooldown) return null;
+      return {};
+    },
+    start(sim, run) {
+      run.bossCalled = true;
+      if (sim.pressure) sim.pressure.boss = true;
+      summonDestroyer(sim, { reason: "chaos", in: 2 });
+      return { need: 1, have: 0 };
+    },
+    event(sim, run, m, ev) {
+      if (ev.type === "boss") m.have = 1;
+    },
+    valid: () => true,
+    markers(sim) {
+      const d = sim.destroyer;
+      return d && d.state !== "wrecked" ? [{ x: d.x, z: d.z, y: (d.y || 0) + 5, label: "BOSS", moving: true }] : [];
+    },
+    stop(sim, run) {
+      run.lastBossAt = sim.elapsed;
+      run.bossCalled = false;
+    },
+  }),
+  Object.freeze({
+    id: "chain",
+    category: "combat",
+    title: (m) => `연쇄 폭발 ${m.need}회`,
+    quantity: POOL.chain,
+    repeatable: true,
+    reward: "exclusive",
+    available: (sim) => ({ n: pickInt(sim, POOL.chain) }),
+    start: (sim, run, d) => ({ need: d.n, have: 0 }),
+    event(sim, run, m, ev) {
+      if (ev.type === "destroyed" && ev.chainDepth > 0) m.have = Math.min(m.need, m.have + 1);
+    },
+    valid: () => true,
+    // (Where explosives are: the gas depot or the gas station.)
+    markers(sim) {
+      const L = sim.layout.locations || {};
+      const p = sim.player;
+      const q = [L.gasDepot, L.gas].filter(Boolean).sort((a, b) => dist(a, p) - dist(b, p))[0];
+      return q && dist(q, p) < 200 ? [{ x: q.x, z: q.z, y: 6, label: "BOOM" }] : [];
+    },
+  }),
+  Object.freeze({
+    id: "targetCar",
+    category: "combat",
+    title: () => "타깃 차량 처치",
+    repeatable: true,
+    reward: "repair",
+    available: (sim) => (sim.layout.graph ? {} : null),
+    start(sim) {
+      const t = createTarget(sim, { min: 70, max: 120 });
+      if (!t) return null;
+      t.serial = (sim.chaos.targetSerial = (sim.chaos.targetSerial || 0) + 1);
+      sim.target = t;
+      return { need: 1, have: 0, t };
+    },
+    tick(sim, run, m) {
+      if (m.t.state === "wrecked") m.have = 1;
+    },
+    valid: (sim, run, m) => m.have > 0 || sim.target === m.t,
+    markers: (sim, run, m) => (m.t.state !== "wrecked" ? [{ x: m.t.x, z: m.t.z, y: (m.t.y || 0) + 3.5, label: "TARGET", moving: true }] : []),
+  }),
+  // ---- collection ----
+  Object.freeze({
+    id: "bigCoins",
+    category: "collect",
+    title: (m) => `BIG COIN ${m.need}개`,
+    quantity: POOL.bigCoins,
+    repeatable: true,
+    reward: "repair",
+    available: (sim) => (sim.layout.graph ? { n: pickInt(sim, POOL.bigCoins) } : null),
+    start(sim, run, d) {
+      const m = { need: d.n, have: 0, base: bigTaken(sim), van: null };
+      spawnVan(sim, run, m);
+      return m.van ? m : null;
+    },
+    tick(sim, run, m) {
+      m.have = Math.min(m.need, bigTaken(sim) - m.base);
+      // (Its van gone and the coins it dropped not enough: another one.)
+      const free = (sim.coins || []).filter((c) => c.big && !c.taken).length;
+      if (m.have < m.need && m.van?.state === "wrecked" && m.have + free < m.need && sim.elapsed - (m.van.wreckedAt ?? 0) > 2) spawnVan(sim, run, m);
+    },
+    valid: (sim, run, m) => !!m.van,
+    markers(sim, run, m) {
+      const p = sim.player;
+      const coin = (sim.coins || []).filter((c) => c.big && !c.taken).sort((a, b) => dist(a, p) - dist(b, p))[0];
+      if (coin && dist(coin, p) < 60) return [{ x: coin.x, z: coin.z, y: 2.5, label: "BIG COIN" }];
+      return m.van && m.van.state !== "wrecked" ? [{ x: m.van.x, z: m.van.z, y: (m.van.y || 0) + 3.5, label: "COIN VAN", moving: true }] : [];
+    },
+    stop(sim, run, m) {
+      // (A van still driving leaves: no clutter of coin vans.)
+      if (m.van && m.van.state !== "wrecked") sim.carriers = sim.carriers.filter((t) => t !== m.van);
+    },
+  }),
+  // ---- delivery ----
+  Object.freeze({
+    id: "delivery",
+    category: "deliver",
+    title: (m) => (m.carried ? "화물 배달 · 목적지로" : "화물 배달 · 화물 픽업"),
+    repeatable: true,
+    reward: "shield",
+    available(sim) {
+      const D = POOL.delivery;
+      const a = spotBetween(sim, sim.player, D.pickMin, D.pickMax);
+      const b = a && spotBetween(sim, a, D.dropMin, D.dropMax, [sim.player]);
+      return a && b ? { a, b } : null;
+    },
+    start(sim, run, d) {
+      const box = { id: `chaos-box-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, cargo: true, chaos: true, tint: 0xf08a3c, state: "waiting", name: "CARGO" };
+      const drop = { id: `chaos-drop-${run.serial}`, x: d.b.x, z: d.b.z, y: 0, taken: false, drop: true, locked: true, chaos: true, tint: 0xf08a3c, name: "DROP" };
+      sim.pickups.push(box, drop);
+      return { need: 1, have: 0, box, drop, carried: false };
+    },
+    tick(sim, run, m) {
+      const p = sim.player, D = POOL.delivery;
+      if ((p.y || 0) > 3) return;
+      if (!m.carried && dist(m.box, p) <= D.pickRadius) {
+        m.carried = true;
+        m.box.taken = true;
+        m.box.state = "carried";
+        m.drop.locked = false;
+        sim.events.push({ id: ++sim.eventId, type: "pickup", x: m.box.x, z: m.box.z, time: sim.elapsed });
+      } else if (m.carried && dist(m.drop, p) <= D.dropRadius) {
+        m.have = 1;
+        m.drop.taken = true;
+        sim.events.push({ id: ++sim.eventId, type: "pickup", x: m.drop.x, z: m.drop.z, time: sim.elapsed, drop: true });
+      }
+    },
+    // (Rubble or a wreck on a spot: moved to the nearest free road point.)
+    valid(sim, run, m) {
+      for (const q of m.carried ? [m.drop] : [m.box, m.drop]) {
+        if (!blocked(sim, q)) continue;
+        const s = reachableSpots(sim).filter((r) => !blocked(sim, r)).sort((a, b) => dist(a, q) - dist(b, q))[0];
+        if (!s) return false;
+        q.x = s.x;
+        q.z = s.z;
+        run.relocated++;
+      }
+      return true;
+    },
+    markers: (sim, run, m) => [m.carried ? { x: m.drop.x, z: m.drop.z, y: 3, label: "DROP" } : { x: m.box.x, z: m.box.z, y: 3, label: "CARGO" }],
+    stop(sim, run, m) {
+      sim.pickups = sim.pickups.filter((q) => q !== m.box && q !== m.drop);
+    },
+  }),
+  // ---- escape ----
+  Object.freeze({
+    id: "checkpoint",
+    category: "escape",
+    title: () => "체크포인트 돌파",
+    repeatable: true,
+    reward: "repair",
+    available(sim) {
+      const C = POOL.checkpoint;
+      const a = spotBetween(sim, sim.player, C.min, C.max);
+      return a ? { a } : null;
+    },
+    start(sim, run, d) {
+      const cp = { id: `chaos-cp-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, drop: true, chaos: true, tint: 0x4cd9a0, name: "CHECKPOINT" };
+      sim.pickups.push(cp);
+      return { need: 1, have: 0, cp };
+    },
+    tick(sim, run, m) {
+      const p = sim.player;
+      if ((p.y || 0) < 4 && dist(m.cp, p) <= POOL.checkpoint.radius) {
+        m.have = 1;
+        m.cp.taken = true;
+      }
+    },
+    valid(sim, run, m) {
+      if (!blocked(sim, m.cp)) return true;
+      const s = reachableSpots(sim).filter((r) => !blocked(sim, r) && dist(r, sim.player) > 50).sort((a, b) => dist(a, m.cp) - dist(b, m.cp))[0];
+      if (!s) return false;
+      m.cp.x = s.x;
+      m.cp.z = s.z;
+      run.relocated++;
+      return true;
+    },
+    markers: (sim, run, m) => [{ x: m.cp.x, z: m.cp.z, y: 3, label: "CHECKPOINT" }],
+    stop(sim, run, m) {
+      sim.pickups = sim.pickups.filter((q) => q !== m.cp);
+    },
+  }),
+]);
+
+export const chaosMission = (id) => CHAOS_MISSIONS.find((d) => d.id === id) || null;
+
+// A coin van for a BIG COIN mission (COIN RUSH's carrier, one of them).
+function spawnVan(sim, run, m) {
+  const t = createTarget(sim, { min: 45, max: 100, anywhere: true });
+  if (!t) return;
+  const color = RUSH.colors[(run.serial + (m.vans || 0)) % RUSH.colors.length];
+  t.carrier = { id: 100 + run.serial * 4 + (m.vans || 0), color: color.id, stock: RUSH.perCarrier, hits: 0, damage: 0 };
+  t.serial = t.carrier.id;
+  t.cruise = RUSH.cruise;
+  t.escapeBoost = RUSH.escapeBoost;
+  t.speed = RUSH.cruise;
+  // (Only the newest van drives on: a wrecked one stays as a wreck.)
+  sim.carriers = sim.carriers.filter((q) => q.state === "wrecked").concat(t);
+  m.van = t;
+  m.vans = (m.vans || 0) + 1;
+}

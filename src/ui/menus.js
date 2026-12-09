@@ -17,6 +17,7 @@
 import { MISSIONS } from "../game/missions.js";
 import { MAPS } from "../world/maps.js";
 import { getVehicle, vehicleSpecs, PLAYER_LINEUP } from "../game/vehicles.js";
+import { STANDARD_MODES, TROPHIES, CHAOS_MISSION, hasModes } from "../game/modes.js";
 
 // The confirmation's words per action (main screen / restart).
 export const CONFIRMS = Object.freeze({
@@ -33,8 +34,8 @@ const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ pre
 const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
 
 export class Menus {
-  constructor({ onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onRestart, onSound, onControl, onBgm }) {
-    this.cb = { onMission, onMap, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onRestart, onSound, onControl, onBgm };
+  constructor({ onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onRestart, onSound, onControl, onBgm }) {
+    this.cb = { onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onRestart, onSound, onControl, onBgm };
     for (const b of document.querySelectorAll("[data-bgm]")) b.addEventListener("click", () => this.cb.onBgm?.(b.dataset.bgm));
     // Control mode (comparison test): A / B / C, switched at once.
     for (const b of document.querySelectorAll("[data-ctl]")) b.addEventListener("click", () => this.cb.onControl?.(b.dataset.ctl));
@@ -106,15 +107,30 @@ export class Menus {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "hm-card";
-        b.dataset.mission = m.id;
+        b.dataset.mission = m.mission || m.id;
         if (m.map) b.dataset.map = m.map;
+        if (m.kind) b.dataset.kind = m.kind;
         const title = m.title || def?.title || m.id;
         const tag = m.tag || (def ? TYPE_TAGS[def.type] || def.type.toUpperCase() : "");
         const meta = m.meta || (def ? (def.type === "chaos" ? "점수 도전 · 제한 없음" : `보상 ${def.reward.amount} 코인`) : "");
         b.innerHTML = `<span class="hm-num">${typeof m.number === "string" ? m.number : String(m.number).padStart(2, "0")}</span><span class="hm-text"><small></small><strong></strong><em></em></span>`;
         b.querySelector("small").textContent = tag;
         b.querySelector("strong").textContent = title;
-        b.querySelector("em").textContent = m.enabled ? meta : "준비 중";
+        b.querySelector("em").textContent = m.enabled ? meta : m.lockedMeta || "준비 중";
+        // (Map header: the trophy badges, temporary look.)
+        if (m.badges?.length) {
+          const row = document.createElement("span");
+          row.className = "hm-trophies";
+          for (const t of m.badges) {
+            const i = document.createElement("i");
+            i.className = `trophy ${t.id}${t.earned ? " earned" : ""}`;
+            i.textContent = t.earned ? "🏆" : "·";
+            i.title = `${t.label}${t.earned ? " ✓" : ""}`;
+            i.dataset.trophy = t.id;
+            row.append(i);
+          }
+          b.querySelector(".hm-text").append(row);
+        }
         if (m.done) b.classList.add("done");
         if (!m.enabled) {
           b.disabled = true;
@@ -125,8 +141,9 @@ export class Menus {
           if (isCurrent) b.setAttribute("aria-current", "true");
           b.addEventListener("click", () => {
             if (isCurrent) return;
-            // (A map card: CITY CHAOS on that map.)
-            if (m.map) this.cb.onMap?.(m.map);
+            // (A mode card: that mission on its map; a map card: the map.)
+            if (m.map && m.mission) this.cb.onMapMission?.(m.map, m.mission);
+            else if (m.map) this.cb.onMap?.(m.map);
             else this.cb.onMission(m.id);
           });
         }
@@ -272,24 +289,78 @@ export function trainingMissions(order, record = () => null) {
   });
 }
 
-// The main screen's main-stage cards (map management): one per main-stage
-// map (MAP 01 downtown, MAP 02 port city, then the announced ones,
-// disabled); picking one plays CITY CHAOS there. `current`: the map of the
-// run on screen when it is a main-stage run.
-export function homeMaps(currentMap, maps = MAPS, missions = MISSIONS) {
+// The main screen's main-stage cards (map management). A map with the
+// shared modes (modes.js MODE_MAPS): its header (trophies, progress), the
+// four STANDARD modes, then CHAOS MODE - locked until GOLD (all four
+// cleared there), with the progress shown (2/4). Other main-stage maps
+// (DESERT MINE, announced ones): CITY CHAOS and their own missions, as
+// before. `current`: { map, mission } of the run on screen.
+//   status(mapId)        progress.standardStatus
+//   chaosBest(mapId)     the map's CHAOS MODE best (or null)
+export function homeMaps(current = null, { status = () => null, chaosBest = () => null } = {}, maps = MAPS, missions = MISSIONS) {
+  const cur = typeof current === "string" ? { map: current, mission: null } : current || {};
   return Object.values(maps)
     .filter((m) => m.stage)
     .flatMap((m) => {
       const num = (m.slot || "").replace(/^MAP\s*/, "");
+      if (m.ready && hasModes(m.id)) {
+        const st = status(m.id) || { distinct: 0, total: 4, pairs: 0, pairsTotal: 20, cleared: {}, trophies: TROPHIES.map((t) => ({ id: t.id, label: t.label, earned: false })), chaosUnlocked: false };
+        const top = [...st.trophies].reverse().find((t) => t.earned);
+        const header = {
+          id: `map:${m.id}`,
+          map: m.id,
+          kind: "map",
+          number: num,
+          enabled: true,
+          title: m.name,
+          tag: `${m.slot}${top ? ` · ${top.label}` : ""}`,
+          meta: `스탠다드 ${st.distinct}/${st.total} · 마스터리 ${st.pairs}/${st.pairsTotal}`,
+          badges: st.trophies,
+          current: false,
+        };
+        const modes = STANDARD_MODES.map((md, k) => {
+          const d = missions[md.mission];
+          const cars = st.cleared?.[md.mode] || [];
+          return {
+            id: `${m.id}:${md.mission}`,
+            mission: md.mission,
+            map: m.id,
+            kind: "mode",
+            number: `${num}-${String.fromCharCode(65 + k)}`,
+            enabled: true,
+            done: cars.length > 0,
+            title: md.label,
+            tag: `${m.slot} · ${md.label}`,
+            meta: `${cars.length ? `✔ 클리어 (${cars.length}/${PLAYER_LINEUP.length}대)` : "미클리어"} · ${d.timeLimit ? `${d.timeLimit}초` : "시간 제한 없음"}`,
+            current: cur.map === m.id && cur.mission === md.mission,
+          };
+        });
+        const best = chaosBest(m.id);
+        const chaos = {
+          id: `${m.id}:${CHAOS_MISSION}`,
+          mission: CHAOS_MISSION,
+          map: m.id,
+          kind: "chaos",
+          number: `${num}-X`,
+          enabled: !!st.chaosUnlocked,
+          title: "CHAOS MODE",
+          tag: `${m.slot} · ${st.chaosUnlocked ? "UNLOCKED" : "LOCKED"}`,
+          meta: best ? `최고 ${best.score.toLocaleString("en-US")} · 미션 ${best.missions}개` : "끝없는 연속 미션 · 기록 도전",
+          lockedMeta: `🔒 4종 미션 클리어 시 해금 · ${st.distinct}/${st.total}`,
+          current: cur.map === m.id && cur.mission === CHAOS_MISSION,
+        };
+        return [header, ...modes, chaos];
+      }
       const card = {
         id: `map:${m.id}`,
         map: m.id,
+        kind: "map",
         number: num,
         enabled: !!m.ready,
         title: m.name,
         tag: `${m.slot} · CITY CHAOS`,
         meta: m.ready ? m.tagline || "점수 도전" : "준비 중",
-        current: m.id === currentMap,
+        current: m.id === cur.map && (!cur.mission || cur.mission === "cityChaos"),
       };
       // The map's own missions under it (timed, police and boss).
       const own = Object.values(missions)
