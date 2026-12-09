@@ -366,6 +366,9 @@ export class CityRenderer {
     this.playerModelId = id;
     const old = this.player;
     this.player = (this.gfx.on && this.gfx.vehicle(id)) || make();
+    // (The model's own approved size, e.g. the MINI at 0.672: GIANT and any
+    // other size change multiply it, never replace it.)
+    this.player.userData.baseScale = this.player.scale.x || 1;
     addXray(this.player);
     if (old) {
       this.player.position.copy(old.position);
@@ -501,7 +504,7 @@ export class CityRenderer {
     // (Monster truck up on a wreck: lifted and tilted to its wheels, climb.js.)
     this.player.position.set(p.x, (p.y || 0) + (p.climbY || 0), p.z);
     // (GIANT: the whole truck, wheels and all, at its current size.)
-    this.player.scale.setScalar(sim.vehicleScale || 1);
+    this.player.scale.setScalar((this.player.userData.baseScale || 1) * (sim.vehicleScale || 1));
     this.player.rotation.order = "YXZ"; // yaw, then pitch and roll in the car's frame
     this.player.rotation.y = p.angle;
     // Nose up off a ramp, down for the landing (jumps.js).

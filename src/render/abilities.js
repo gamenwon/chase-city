@@ -319,6 +319,8 @@ export class AbilityEffects {
       // originals are shared with the player's car) made see-through.
       const m = this.makeModel("mini");
       m.name = "decoy-car";
+      // (The same approved size as the player's MINI.)
+      m.userData.baseScale = m.scale.x || 1;
       const seen = new Map();
       m.traverse((o) => {
         if (!o.isMesh) return;
@@ -349,7 +351,7 @@ export class AbilityEffects {
     m.position.set(from.x + (d.x - from.x) * k, (from.y ?? d.y ?? 0) + ((d.y || 0) - (from.y ?? d.y ?? 0)) * k, from.z + (d.z - from.z) * k);
     m.rotation.order = "YXZ";
     m.rotation.set(0, d.angle, 0);
-    m.scale.setScalar(1);
+    m.scale.setScalar(m.userData.baseScale || 1);
     const shimmer = 0.04 * Math.sin(now * 9);
     const alpha = 1 - (1 - 0.6) * k + shimmer * k;
     for (const mat of this.decoyMats) {
