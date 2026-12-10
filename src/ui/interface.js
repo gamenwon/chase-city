@@ -1,3 +1,4 @@
+import { MissionBanner } from "./mission-banner.js";
 import { CONFIG } from "../game/config.js";
 import { tallyRows } from "../game/tally.js";
 import { formatTime } from "./format.js";
@@ -312,6 +313,8 @@ export class Interface {
       this.chaosEls = { pop, box, chips, popKey: "" };
     }
     const E = this.chaosEls;
+    // CHAOS MODE: the centred mission start / clear banner.
+    if (sim.chaosRun || this.banner) (this.banner ||= new MissionBanner((kind) => this.onMissionCue?.(kind))).update(sim);
     if (!c) {
       E.pop.hidden = true;
       E.box.hidden = true;
@@ -320,16 +323,14 @@ export class Interface {
     // One line at a time: the running combo, else the latest callout.
     const now = sim.elapsed, k = c.combo;
     let text = "", kind = "";
-    // (CHAOS MODE: a mission just cleared is the line for its moment, even
-    // mid-combo - the clearing hit is often part of one.)
-    const done = sim.chaosRun ? c.feed.findLast((f) => f.kind === "mission" && now - f.time < 2.4) : null;
-    if (done) (text = done.text), (kind = "mission");
-    else if (k.count >= 2 && now <= k.until) {
+    // (CHAOS MODE: a cleared mission is the centred banner's, not this
+    // line's - its feed entry is skipped here.)
+    if (k.count >= 2 && now <= k.until) {
       text = `${k.label} ×${k.count}`;
       kind = k.count >= 10 ? "big" : "combo";
     } else {
       const f = c.feed[c.feed.length - 1];
-      if (f && now - f.time < 1.8) (text = f.text), (kind = f.kind);
+      if (f && now - f.time < 1.8 && !(sim.chaosRun && f.kind === "mission")) (text = f.text), (kind = f.kind);
     }
     E.pop.hidden = !text || !!sim.result;
     if (text && E.popKey !== text) {

@@ -719,6 +719,19 @@ export class SoundSystem {
     body.stop(start + 1.35);
     tail.stop(start + 2.7);
   }
+  // CHAOS MODE mission banner cues (ui/mission-banner.js), played when the
+  // card appears: a new mission - a short rising two-note alert; a mission
+  // cleared - a bright fanfare over a low thump.
+  missionCue(kind) {
+    if (kind === "start") {
+      this.voice("whoosh", 0.35, 200, 0);
+      [587, 880].forEach((hz, i) => this.voice("tone", 0.5, hz, 0.02 + i * 0.11));
+    } else if (kind === "clear") {
+      this.voice("thud", 0.5, 200, 0);
+      [523, 659, 784, 1047, 1319].forEach((hz, i) => this.voice("tone", 0.6, hz, i * 0.075));
+      this.voice("tone", 0.45, 1568, 0.42);
+    }
+  }
   finish(success, sim) {
     this.setRunning(false);
     // The police radio's last word: "Suspect apprehended." / "We lost the suspect."

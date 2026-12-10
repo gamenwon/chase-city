@@ -117,12 +117,19 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a CHAOS run
     const s = window.__CHASE__.sim, p = s.player, m = s.chaosRun.current.inst;
     for (let k = 0; k < m.need; k++) chaosDestroyed(s, "police", `test-police-${k}`, p.x + 3, p.z + k, 0, true);
   });
-  await expect(page.locator("#chaos-pop")).toHaveText(/MISSION CLEAR/, { timeout: 10000 });
+  // (The clear is the centred mission banner - ui/mission-banner.js -
+  // with the reward the run gave; the next mission is announced after it.)
+  const banner = page.locator("#mission-banner");
+  await expect(banner).toHaveClass(/clear/, { timeout: 10000 });
+  await expect(banner.locator(".mb-title")).toHaveText("MISSION CLEAR!");
+  await expect(banner.locator(".mb-sub")).not.toHaveText("");
   await page.screenshot({ path: `${OUT}/${info.project.name}-chaos-clear.png` });
   v = await view();
   expect(v.done).toBe(before.done + 1);
   expect(v.serial).toBe(before.serial + 1);
   expect(v.id).not.toBe("police");
+  await expect(banner).toHaveClass(/start/, { timeout: 15000 });
+  await expect(banner.locator(".mb-title")).toHaveText(`MISSION ${String(v.done + 1).padStart(2, "0")}`);
 
   // Wrecked: the results.
   await page.evaluate(() => {

@@ -64,6 +64,8 @@ if (getMission(firstMission).chaosMode && !progress.chaosUnlocked(firstStage)) f
 // its own renderer (see world/maps.js).
 const startMap = getMap(getMission(firstMission).mapId);
 const ui = new Interface();
+// CHAOS MODE mission banner: its start / clear sound cues.
+ui.onMissionCue = (kind) => audio.missionCue(kind);
 const menus = new Menus({
   onMission: (id) => chooseMission(id),
   onMap: (id) => chooseMap(id),
