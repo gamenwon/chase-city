@@ -113,9 +113,42 @@
       <div class="tp-brand">CHASE<span>CITY</span><small>THE GETAWAY CLUB</small></div>
       <div class="tp-buttons">
         <button id="tp-play" type="button" class="primary">PLAY <span>→</span></button>
-        <button id="tp-shop" type="button" class="secondary" disabled aria-disabled="true">SHOP <small>준비 중</small></button>
+        <button id="tp-shop" type="button" class="secondary">SHOP</button>
         <button id="tp-settings" type="button" class="secondary">SETTINGS</button>
       </div>
+      <p id="tp-wallet" class="tp-wallet"></p>
+    </div>
+    <div id="shop-page" class="menu-screen nav-page" role="dialog" aria-modal="true" aria-labelledby="shop-title" hidden>
+      <header class="nav-top">
+        <button id="shop-back" type="button" class="nav-back" aria-label="뒤로">‹</button>
+        <div><div class="eyebrow">SHOP</div><h2 id="shop-title">상점</h2></div>
+        <div class="shop-points" aria-label="보유 포인트"><b id="shop-points">0</b> P</div>
+      </header>
+      <div class="shop-tabs" role="tablist" aria-label="상점 분류">
+        <button type="button" role="tab" data-tab="items" aria-selected="true">ITEMS</button>
+        <button type="button" role="tab" data-tab="pass" aria-selected="false">GAME PASS</button>
+        <button type="button" role="tab" data-tab="vehicles" aria-selected="false">VEHICLES</button>
+      </div>
+      <p id="shop-msg" class="shop-msg" role="status" aria-live="polite"></p>
+      <ul id="shop-list" class="shop-list"></ul>
+      <div id="shop-dev" class="shop-dev" hidden>
+        <span>DEV</span><button id="shop-dev-grant" type="button" class="secondary">+10,000P</button><button id="shop-dev-reset" type="button" class="secondary">경제 초기화</button>
+      </div>
+    </div>
+    <div id="shop-confirm" class="popup" role="alertdialog" aria-modal="true" aria-labelledby="shop-confirm-title" hidden>
+      <section class="popup-box">
+        <h3 id="shop-confirm-title"></h3>
+        <p id="shop-confirm-text"></p>
+        <div class="confirm-buttons"><button id="shop-confirm-cancel" type="button" class="secondary">취소</button><button id="shop-confirm-ok" type="button" class="primary">구매</button></div>
+      </section>
+    </div>
+    <div id="ad-sim" class="popup" role="alertdialog" aria-modal="true" aria-labelledby="ad-sim-title" hidden>
+      <section class="popup-box">
+        <h3 id="ad-sim-title">광고 시청 (시뮬레이션)</h3>
+        <p id="ad-sim-text"></p>
+        <div class="ad-sim-bar"><i id="ad-sim-fill"></i></div>
+        <div class="confirm-buttons"><button id="ad-sim-cancel" type="button" class="secondary">광고 닫기 (보상 없음)</button></div>
+      </section>
     </div>
     <div id="map-page" class="menu-screen nav-page" role="dialog" aria-modal="true" aria-labelledby="map-title" hidden>
       <header class="nav-top">

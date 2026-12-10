@@ -1881,3 +1881,34 @@ body:not(.playing) #dock { visibility: hidden; }
 .garage-body { min-height: 0; }
 .garage-info { min-height: 0; overflow-y: auto; }
 @media (max-height: 520px) { .gp-records { font-size: 10px; line-height: 1.35; } .gp-item { font-size: 11px; margin-top: 2px; } }
+/* ---- shop (functional layout; the menus' style) ---- */
+.tp-wallet { margin: 0; color: #9fd3df; font: 700 14px/1.4 "Noto Sans KR", sans-serif; text-align: center; }
+.tp-wallet b { color: #ffd84a; }
+#shop-page { gap: 10px; }
+.shop-points { margin-left: auto; color: #ffd84a; font: 900 22px/1 "Barlow Condensed", Impact, sans-serif; white-space: nowrap; }
+.shop-tabs { display: flex; gap: 6px; }
+.shop-tabs button { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: #ffffff1a; color: #cfe7ee; font: 900 16px/1 "Barlow Condensed", Impact, sans-serif; letter-spacing: 1px; cursor: pointer; }
+.shop-tabs button[aria-selected="true"] { background: #ffcf19; color: #102e37; }
+.shop-msg { min-height: 18px; margin: 0; color: #4dff8a; font: 700 13px/1.4 "Noto Sans KR", sans-serif; }
+.shop-msg.bad { color: #ff7a6b; }
+.shop-list { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; overflow-y: auto; min-height: 0; flex: 1; }
+.shop-card { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; background: #102e37; border: 1px solid #47656c; color: #fff; }
+.shop-card img { width: 96px; height: 60px; object-fit: contain; flex: none; }
+.shop-card .sc-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 600 12px/1.45 "Noto Sans KR", sans-serif; color: #cfe7ee; }
+.shop-card .sc-text strong { display: block; color: #fff; font-size: 15px; }
+.shop-card .sc-text em { font-style: normal; color: #ffd84a; }
+.shop-card .sc-buttons { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.shop-card .sc-buttons button { min-height: 36px; padding: 0 12px; margin: 0; font-size: 14px; width: auto; }
+.shop-card.owned { border-color: #4dff8a; }
+.shop-dev { display: flex; gap: 8px; align-items: center; color: #9fd3df; font: 700 12px/1 sans-serif; }
+.shop-dev button { flex: none; min-height: 32px; width: auto; padding: 0 10px; margin: 0; font-size: 13px; }
+#shop-confirm h3, #ad-sim h3 { margin: 0; color: #ffcf19; }
+#shop-confirm p, #ad-sim p { margin: 0; color: #cfe7ee; font: 600 14px/1.5 "Noto Sans KR", sans-serif; }
+.confirm-buttons { display: flex; gap: 8px; }
+.confirm-buttons button { flex: 1 !important; width: auto !important; }
+.ad-sim-bar { height: 8px; border-radius: 4px; background: #ffffff22; overflow: hidden; }
+.ad-sim-bar i { display: block; height: 100%; width: 0; background: #ffcf19; }
+.gc-card.locked img { opacity: 0.45; }
+.gc-card .gc-price { position: absolute; right: 4px; top: 4px; padding: 1px 5px; border-radius: 4px; background: #051a22cc; color: #ffd84a; font: 800 11px/1.3 sans-serif; }
+.gc-card { position: relative; }
+@media (max-height: 520px) { .shop-list { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); } .shop-card img { width: 72px; height: 45px; } .shop-tabs button { min-height: 32px; } }

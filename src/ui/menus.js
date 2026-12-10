@@ -42,13 +42,18 @@ const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ pre
 const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
 
 export class Menus {
-  constructor({ onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, vehicleRecords, page = "title" }) {
-    this.cb = { onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, vehicleRecords };
-    // Game flow page: "title" | "maps" | "missions" | "vehicle".
+  constructor({ onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, vehicleRecords, shop = null, economy = null, onBuyVehicle, page = "title" }) {
+    this.cb = { onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, vehicleRecords, onBuyVehicle };
+    // Shop (title -> SHOP) and the economy (car ownership, prices, items).
+    this.shop = shop;
+    this.economy = economy;
+    // Game flow page: "title" | "maps" | "missions" | "vehicle" | "shop".
     this.page = page;
     this.titlePage = $("title-page");
     this.mapPage = $("map-page");
     $("tp-play").addEventListener("click", () => this.go("maps"));
+    $("tp-shop").addEventListener("click", () => this.go("shop"));
+    $("shop-back").addEventListener("click", () => this.go("title"));
     $("tp-settings").addEventListener("click", () => this.showOptions(this.sound, "home"));
     $("map-back").addEventListener("click", () => this.go("title"));
     $("home-back").addEventListener("click", () => this.go("maps"));
@@ -69,8 +74,11 @@ export class Menus {
       if (this.page === "vehicle") this.go("missions");
       this.cb.onCloseGarage?.();
     });
+    // (A car not owned yet: START is its purchase, asked first.)
     $("garage-ok").addEventListener("click", () => {
-      if (this.picked) this.cb.onConfirmVehicle(this.picked);
+      if (!this.picked) return;
+      if (this.economy && !this.economy.owns(this.picked)) return this.cb.onBuyVehicle?.(this.picked);
+      this.cb.onConfirmVehicle(this.picked);
     });
     this.optionsMode = "game";
     this.sound = { bgm: true, sfx: true };
@@ -123,6 +131,8 @@ export class Menus {
     this.titlePage.hidden = p !== "title";
     this.mapPage.hidden = p !== "maps";
     this.home.hidden = p !== "missions";
+    if (this.shop) p === "shop" ? this.shop.show() : this.shop.hide();
+    if (p === "title") this.renderWallet();
     document.body.classList.add("in-menu");
     if (p === "maps") this.renderMaps();
     if (p === "missions") {
@@ -225,7 +235,15 @@ export class Menus {
   setHomeCoins(coins) {
     $("home-coins").textContent = Math.round(coins).toLocaleString("ko-KR");
   }
+  // Title: the point balance (and a pass's games left).
+  renderWallet() {
+    const e = this.economy;
+    if (!e) return;
+    $("tp-wallet").innerHTML = "";
+    $("tp-wallet").append("보유 ", Object.assign(document.createElement("b"), { textContent: `${Math.round(e.points).toLocaleString("ko-KR")}P` }), e.passLeft > 0 ? ` · 10게임 패스 남은 ${e.passLeft}게임` : "");
+  }
   hideHome() {
+    this.shop?.hide();
     this.home.hidden = true;
     this.titlePage.hidden = true;
     this.mapPage.hidden = true;
@@ -248,6 +266,10 @@ export class Menus {
         b.querySelector("img").src = thumb(id);
         b.querySelector("small").textContent = VEHICLE_CLASS[id] || "";
         b.querySelector("strong").textContent = v.name;
+        if (this.economy && !this.economy.owns(id)) {
+          b.classList.add("locked");
+          b.appendChild(Object.assign(document.createElement("span"), { className: "gc-price", textContent: `🔒 ${(this.economy.price(id) || 0).toLocaleString("ko-KR")}P` }));
+        }
         b.addEventListener("click", () => this.pickVehicle(id));
         return b;
       }),
@@ -285,7 +307,12 @@ export class Menus {
     );
     // Its own item, and its records on the chosen map.
     const own = ITEMS[slotsFor(id)[2]];
-    $("gp-item").textContent = own ? `전용 아이템 · ${own.label}${own.duration ? ` (${own.duration}초)` : ""} · 게임당 3개` : "";
+    const e = this.economy, perGame = e ? (e.passLeft > 0 ? e.config.pass.perGame.exclusive : e.config.freePerGame.exclusive) : 3;
+    $("gp-item").textContent = own ? `전용 아이템 · ${own.label}${own.duration ? ` (${own.duration}초)` : ""} · 게임당 ${perGame}개${e?.stock("exclusive") ? ` + 구매분 ${e.stock("exclusive")}` : ""}` : "";
+    // Ownership: START, or the price to buy it.
+    const owned = !e || e.owns(id);
+    $("garage-ok").innerHTML = owned ? "출발 <span>→</span>" : `구매 ${(e.price(id) || 0).toLocaleString("ko-KR")}P`;
+    $("garage-ok").dataset.owned = String(owned);
     $("gp-records").replaceChildren(
       ...(this.cb.vehicleRecords?.(id) || []).map((r) => {
         const li = document.createElement("li");

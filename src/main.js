@@ -6,8 +6,11 @@ import { DEV_CONFIG } from "./game/dev-config.js";
 import { getMission } from "./game/missions.js";
 import { rushScore, bigTaken, RUSH_TOTAL } from "./game/coinrush.js";
 import { missionOrder, nextMission, TRAINING_ORDER } from "./game/catalog.js";
-import { PLAYER_LINEUP } from "./game/vehicles.js";
+import { PLAYER_LINEUP, getVehicle } from "./game/vehicles.js";
 import { Progress } from "./game/progress.js";
+import { Economy } from "./game/economy.js";
+import { applyAllowance } from "./game/items.js";
+import { Shop } from "./ui/shop.js";
 import { getMap, mapLayout, mapGenerator, isStageMap, DEFAULT_MAP } from "./world/maps.js";
 import { installAdBridge, PLACEMENTS } from "./platform/ads.js";
 import { Input } from "./game/input.js";
@@ -44,6 +47,14 @@ if (params.has("unlimited")) DEV_CONFIG.unlimitedItems = true;
 if (params.has("limited")) DEV_CONFIG.unlimitedItems = false;
 if (params.has("unlockchaos") || DEV_CONFIG.testBuild) DEV_CONFIG.unlockChaos = true;
 if (params.has("lockchaos")) DEV_CONFIG.unlockChaos = false;
+// (Shop: ?allcars - and ?debug, the automated tests - every car usable
+// without buying it; ?lockcars keeps the purchase rule.)
+if (params.has("allcars") || params.has("debug")) DEV_CONFIG.unlockAllVehicles = true;
+if (params.has("lockcars")) DEV_CONFIG.unlockAllVehicles = false;
+// Shop & economy: points (the saved credits), bought items, the pass, cars.
+const economy = new Economy(progress);
+// (A car saved before the shop that is not owned: back to the coupe.)
+if (!economy.owns(progress.selectedVehicle)) progress.selectVehicle("starter");
 const evalMode = params.has("eval");
 // (?mission=<id>: the first mission when none was played yet, e.g. for
 // tests and links; the last one played still comes back after a reload.)
@@ -66,7 +77,18 @@ const startMap = getMap(getMission(firstMission).mapId);
 const ui = new Interface();
 // CHAOS MODE mission banner: its start / clear sound cues.
 ui.onMissionCue = (kind) => audio.missionCue(kind);
+const shop = new Shop({
+  economy,
+  onChange: () => {
+    ui.setWallet(progress.credits);
+    menus.setHomeCoins(progress.credits);
+  },
+});
 const menus = new Menus({
+  shop,
+  economy,
+  // Vehicle page START on a car not owned: buy it (asked first).
+  onBuyVehicle: (id) => buyVehicle(id),
   onMission: (id) => chooseMission(id),
   onMap: (id) => chooseMap(id),
   onMapMission: (map, id) => chooseMapMission(map, id),
@@ -86,6 +108,17 @@ const menus = new Menus({
   // the mission page directly; ?title keeps the title page.)
   page: params.has("debug") && !params.has("title") ? "missions" : "title",
 });
+function buyVehicle(id) {
+  const price = economy.price(id) ?? 0, name = getVehicle(id).name;
+  if (economy.points < price)
+    return shop.ask("포인트 부족", `${name}: ${price.toLocaleString("ko-KR")}P 필요 (보유 ${Math.round(economy.points).toLocaleString("ko-KR")}P)`, "확인", () => {});
+  shop.ask(`${name} 구매`, `${price.toLocaleString("ko-KR")}P를 사용합니다. 구매한 차량은 계속 보유합니다.`, "구매", () => {
+    if (!economy.buyVehicle(id).ok) return;
+    ui.setWallet(progress.credits);
+    menus.setHomeCoins(progress.credits);
+    menus.showGarage(id);
+  });
+}
 function vehicleRecords(id) {
   const map = sim.stageMap;
   if (!hasModes(map)) return [];
@@ -118,6 +151,8 @@ const
     // (Testing: ?destroyerAt=N brings the DESTROYER in after N s.)
     destroyerFirstAt: params.get("destroyerAt") != null && params.get("destroyerAt") !== "" ? Number(params.get("destroyerAt")) : undefined,
   });
+// Shop: a bought item used in a game comes off the saved stock at once.
+sim.onStockUse = (kind) => economy.useStock(kind);
 function seedParam() {
   const v = new URLSearchParams(location.search).get("seed");
   return v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) >>> 0 : undefined;
@@ -403,6 +438,10 @@ function startGame() {
   audio.unlock();
   if (state === "ready") {
     sim.start();
+    // Shop: this game's free items (the pass's while it has games left; one
+    // game taken here, once per run) plus the bought stock.
+    const allowance = economy.beginRun(runKey());
+    applyAllowance(sim, allowance.free, allowance.stock);
     audio.reset();
   }
   audio.setRunning(true);
@@ -424,6 +463,7 @@ function openGarage() {
 // (the city is rebuilt only when the car changed or the last run ended).
 function confirmVehicle(id) {
   if (state !== "ready" && state !== "over") return;
+  if (!economy.owns(id)) return;
   menus.hideGarage();
   if (id !== progress.selectedVehicle || state === "over") {
     progress.selectVehicle(id);
@@ -919,6 +959,8 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has("debug"))
   window.__CHASE__ = {
     sim,
     devConfig: DEV_CONFIG,
+    economy,
+    shop,
     input,
     renderer,
     audio,

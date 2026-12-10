@@ -14,7 +14,14 @@
 //                   testers can play it without earning GOLD first. Add
 //                   ?lockchaos to the URL to test the real GOLD lock.
 //                   Release value: false (CHAOS locked until GOLD).
+//   unlockAllVehicles  every car usable without buying it (?allcars; on with
+//                   ?debug, the automated tests' harness, unless ?lockcars).
+//                   Release value: false.
+//   shopDev         the shop shows the test tools (+points, economy reset).
+//                   Release value: false (on in this test build).
 export const DEV_CONFIG = {
+  unlockAllVehicles: false,
+  shopDev: true,
   unlimitedItems: false,
   unlockChaos: false,
   testBuild: true,

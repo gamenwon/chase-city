@@ -68,7 +68,8 @@ export const ITEM_CONFIG = Object.freeze({ start: Object.freeze({ repair: 3, shi
 export function grantItem(sim, id, amount = 1, config = sim.itemConfig || ITEM_CONFIG) {
   const slot = sim.items?.[id];
   if (!slot) return 0;
-  const add = Math.max(0, Math.min(amount, (config.max ?? Infinity) - slot.count));
+  // (The cap is on the free part: bought stock does not count.)
+  const add = Math.max(0, Math.min(amount, (config.max ?? Infinity) - (slot.count - (slot.stock || 0))));
   slot.count += add;
   if (add) {
     sim.events.push({ id: ++sim.eventId, type: "itemGain", item: id, amount: add, x: sim.player.x, z: sim.player.z, time: sim.elapsed });
@@ -119,11 +120,25 @@ export function resetItems(sim, config = sim.itemConfig || ITEM_CONFIG) {
   resetAbilities(sim);
   sim.slots = slotsFor(sim.vehicleId);
   sim.items = {};
-  for (const [i, id] of sim.slots.entries()) sim.items[id] = { count: config.start[id] ?? (i === 2 ? config.exclusive ?? 0 : 0), used: 0, lastUsedAt: null };
+  for (const [i, id] of sim.slots.entries()) sim.items[id] = { count: config.start[id] ?? (i === 2 ? config.exclusive ?? 0 : 0), stock: 0, used: 0, lastUsedAt: null };
   // (Development / QA: nothing is used up; see dev-config.js.)
   sim.itemsUnlimited = !!(config.unlimited ?? DEV_CONFIG.unlimitedItems);
   sim.shieldUntil = -Infinity;
   sim.itemStats = { used: 0, refused: 0 };
+}
+
+// Shop (economy.js): a game's own allowance (free: per slot position
+// repair / shield / exclusive) plus the bought stock it may draw on. A slot
+// holds count = free + stock; the free ones are used first.
+export function applyAllowance(sim, free, stock = {}) {
+  const kinds = ["repair", "shield", "exclusive"];
+  for (const [i, id] of (sim.slots || []).entries()) {
+    const slot = sim.items[id], kind = kinds[Math.min(i, 2)];
+    if (!slot) continue;
+    slot.stock = Math.max(0, stock[kind] || 0);
+    slot.count = Math.max(0, free[kind] ?? 0) + slot.stock;
+    slot.kind = kind;
+  }
 }
 
 export const shieldActive = (sim) => sim.elapsed < (sim.shieldUntil ?? -Infinity);
@@ -145,7 +160,16 @@ export function useItem(sim, id) {
   }
   const def = ITEMS[id], slot = sim.items[id];
   const detail = EFFECTS[id].apply(sim, def) || {};
-  if (!sim.itemsUnlimited) slot.count--;
+  let fromStock = false;
+  if (!sim.itemsUnlimited) {
+    // (Free first: once only bought ones are left, one of them.)
+    fromStock = slot.count <= (slot.stock || 0);
+    slot.count--;
+    if (fromStock) {
+      slot.stock--;
+      sim.onStockUse?.(slot.kind || id);
+    }
+  }
   slot.used++;
   slot.lastUsedAt = sim.elapsed;
   sim.itemStats.used++;
@@ -166,6 +190,7 @@ export function itemView(sim, id) {
     id,
     label: def?.label || id.toUpperCase(),
     count: slot.count,
+    stock: slot.stock || 0,
     unlimited: !!sim.itemsUnlimited,
     active,
     remaining,

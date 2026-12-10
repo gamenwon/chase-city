@@ -81,10 +81,10 @@ export class Progress {
   get selectedVehicle() {
     return this.data.vehicles.selected;
   }
-  // Developer vehicle selection (no purchase yet): any defined car.
+  // The car to play (ownership is the shop's: economy.js; the caller
+  // checks it).
   selectVehicle(id) {
     this.data.vehicles.selected = id;
-    if (!this.data.vehicles.owned.includes(id)) this.data.vehicles.owned.push(id);
     this.save();
   }
   // The main-stage map last chosen (map management).
