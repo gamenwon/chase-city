@@ -127,8 +127,10 @@ export class MissionBanner {
       this.clock = 0;
       this.queue.reset(sim);
     }
-    // (A long hitch still moves the card on, a little at a time.)
-    this.clock += Math.min(Math.max(0, dt), 0.5);
+    // (Real time, so the card lasts ~2.5 s even on a slow device; one
+    // frame counts at most 1 s, so a tab coming back from the background
+    // does not skip the card.)
+    this.clock += Math.min(Math.max(0, dt), 1);
     const card = sim.chaosRun && !sim.result ? this.queue.update(sim, this.clock) : null;
     if (!sim.chaosRun || sim.result) this.queue.reset(sim);
     this.holding = !!card && !!sim.started && !sim.result;
