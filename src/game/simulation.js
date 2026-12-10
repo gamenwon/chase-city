@@ -181,6 +181,9 @@ export class Simulation {
     this.barricadeTimes = null; // (a mission's own barricade times)
     resetDestroyer(this); // the hostile ram truck (destroyer.js)
     this.chaos = null; // CITY CHAOS state (chaos.js), set by its setup
+    // (CHAOS MODE run state, set by its setup: cleared here so a mission
+    // played after a CHAOS MODE run is not read as one.)
+    this.chaosRun = null;
     this.chaosMode = !!missionRules.chaos;
     this.blastQueue = []; // chain links waiting to go off (blast.js)
     this.cameraRig.reset();

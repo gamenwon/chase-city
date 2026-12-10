@@ -509,3 +509,14 @@ test("CHAOS MODE: the pool is data - every entry has the fields the sequencer ne
   void CHAOS;
   void inZone;
 });
+
+test("CHAOS MODE: a mission reset after a CHAOS MODE run carries no CHAOS run state", () => {
+  const s = make("port", 3, "chaosMode");
+  assert.ok(s.chaosRun, "CHAOS MODE has its run");
+  s.reset("survival60");
+  assert.equal(s.chaosRun, null, "cleared for the next mission");
+  assert.equal(s.chaos, null);
+  s.reset("chaosMode");
+  s.start();
+  assert.ok(s.chaosRun && s.chaosRun.current, "and set again for a new CHAOS MODE run");
+});

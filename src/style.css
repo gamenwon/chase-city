@@ -1841,3 +1841,43 @@ body:not(.playing) #dock { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   #mission-banner { animation: none; transition: none; }
 }
+
+/* Game flow pages (menus.js): title, map select, back buttons, records. */
+.nav-back {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: #ffffff1a;
+  color: #fff;
+  font: 900 26px/1 "Barlow Condensed", Impact, sans-serif;
+  cursor: pointer;
+}
+.home-top .nav-back { margin-right: 10px; }
+#title-page { align-items: center; justify-content: center; gap: 6vh; }
+.tp-brand { font: 900 italic clamp(48px, 12vw, 96px)/0.9 "Barlow Condensed", Impact, sans-serif; color: #fff; text-align: center; letter-spacing: 2px; }
+.tp-brand span { color: #ffd84a; margin-left: 8px; }
+.tp-brand small { display: block; margin-top: 10px; font-size: 13px; letter-spacing: 4px; font-style: normal; color: #9fd3df; }
+.tp-buttons { display: flex; flex-direction: column; gap: 12px; width: min(320px, 80vw); }
+.tp-buttons button { min-height: 52px; font-size: 20px; }
+.tp-buttons button:disabled { opacity: 0.45; cursor: default; }
+.tp-buttons small { font-size: 12px; margin-left: 6px; }
+.nav-top { display: flex; align-items: center; gap: 12px; color: #fff; }
+.nav-top h2 { margin: 0; }
+.nav-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; overflow-y: auto; }
+.home-map { color: #fff; font: 800 15px/1.3 "Noto Sans KR", sans-serif; margin: 2px 0 6px; }
+.home-map small { display: block; color: #9fd3df; font-weight: 600; font-size: 12px; }
+.gp-item { margin: 6px 0 0; color: #ffd84a; font: 700 13px/1.4 "Noto Sans KR", sans-serif; }
+.gp-records { list-style: none; margin: 6px 0 8px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; color: #cfe7ee; font: 600 12px/1.5 "Noto Sans KR", sans-serif; }
+.gp-records li b { color: #fff; }
+.gp-records li.done b { color: #4dff8a; }
+@media (max-height: 520px) {
+  #title-page { gap: 3vh; }
+  .tp-buttons { flex-direction: row; width: auto; }
+  .tp-buttons button { min-width: 150px; }
+}
+/* (Vehicle page: the info column scrolls when the records do not fit.) */
+.garage-body { min-height: 0; }
+.garage-info { min-height: 0; overflow-y: auto; }
+@media (max-height: 520px) { .gp-records { font-size: 10px; line-height: 1.35; } .gp-item { font-size: 11px; margin-top: 2px; } }

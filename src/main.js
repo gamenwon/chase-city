@@ -73,13 +73,33 @@ const menus = new Menus({
   onStart: () => startGame(),
   onOpenGarage: () => openGarage(),
   onConfirmVehicle: (id) => confirmVehicle(id),
+  onCloseGarage: () => {},
   onResume: () => resume(),
   onExitToMain: () => exitToMain(),
   onRestart: () => restartRun(),
   onSound: (kind, on) => setSound(kind, on),
   onControl: (mode) => setControl(mode),
   onBgm: (track) => setBgm(track),
+  // Vehicle page: this car's records on the chosen map.
+  vehicleRecords: (id) => vehicleRecords(id),
+  // (Game flow starts on the title; ?debug - automated tests - opens on
+  // the mission page directly; ?title keeps the title page.)
+  page: params.has("debug") && !params.has("title") ? "missions" : "title",
 });
+function vehicleRecords(id) {
+  const map = sim.stageMap;
+  if (!hasModes(map)) return [];
+  const st = progress.standardStatus(map);
+  const rows = STANDARD_MODES.map((md) => {
+    const done = (st.cleared?.[md.mode] || []).includes(id);
+    const best = progress.vehicleRecord(md.mission, id)?.bestScore;
+    return { label: md.label, value: done ? `✔ 클리어${best ? ` · ${best.toLocaleString("en-US")}` : ""}` : "—", done };
+  });
+  const chaos = progress.chaosRecord(map, id);
+  const c = chaos;
+  rows.push({ label: "CHAOS", value: c ? `최고 ${c.score.toLocaleString("en-US")}` : st.chaosUnlocked ? "—" : "🔒", done: !!c });
+  return rows;
+}
 const
   sim = new Simulation(mapLayout(startMap.id), {
     city: startMap.city,
@@ -224,6 +244,7 @@ function briefing() {
     current: sim.missionId,
     coins: progress.credits,
     vehicleId: progress.selectedVehicle,
+    map: sim.stageMap,
   });
 }
 // Switch to (or restart) a mission and show its briefing. Never while a run
@@ -399,14 +420,17 @@ function openGarage() {
   if (state !== "ready" && state !== "over") return;
   menus.showGarage(progress.selectedVehicle);
 }
+// Vehicle page START: save the car and play the chosen mission with it
+// (the city is rebuilt only when the car changed or the last run ended).
 function confirmVehicle(id) {
   if (state !== "ready" && state !== "over") return;
   menus.hideGarage();
   if (id !== progress.selectedVehicle || state === "over") {
     progress.selectVehicle(id);
-    state = "ready";
-    chooseMission(sim.missionId);
-  } else briefing();
+    newRun(sim.missionId);
+    ui.setMissionHud(sim, missionNumber());
+  }
+  startGame();
 }
 document.querySelector("#result-vehicle")?.addEventListener("click", openGarage);
 // Options popup: back to the main screen (after the confirmation): the
@@ -415,15 +439,33 @@ function exitToMain() {
   if (state !== "paused") return;
   menus.hideOptions();
   audio.setRunning(false);
+  menus.page = "missions";
   chooseMission(sim.missionId);
 }
+// Result NEXT: the next playable mission. On a map with the shared modes:
+// the next of its four modes, then CHAOS MODE only once unlocked there
+// (wrapping); other missions: the catalog's order. Straight to the vehicle
+// page with it.
+function nextPlayable(id = sim.missionId) {
+  if (!hasModes(sim.mapId) || !getMission(id).stageMap) return nextMission(id, order);
+  const list = STANDARD_MODES.map((m) => m.mission);
+  if (progress.chaosUnlocked(sim.mapId)) list.push(CHAOS_MISSION);
+  const k = list.indexOf(id);
+  const next = list[(k + 1) % list.length];
+  return next && next !== id ? next : null;
+}
 document.querySelector("#next-mission").addEventListener("click", () => {
-  const next = nextMission(sim.missionId, order);
-  if (next) chooseMission(next);
+  if (state === "running") return;
+  const next = nextPlayable();
+  if (!next) return;
+  menus.page = "vehicle";
+  chooseMission(next);
 });
-// Result screen: back to the main screen.
+// Result screen HOME: back to the title (a fresh run of the same mission
+// is prepared behind it; the choices are kept).
 document.querySelector("#open-select").addEventListener("click", () => {
   if (state === "running") return;
+  menus.page = "title";
   if (state === "over") chooseMission(sim.missionId);
   else briefing();
 });
@@ -486,7 +528,7 @@ function resultInfo() {
     earned: result.earned,
     previousBest: result.previousBest,
     rush: result.rush,
-    hasNext: !!nextMission(sim.missionId, order),
+    hasNext: !!nextPlayable(),
     chaosBest: result.chaosBest,
     trophies: result.trophies,
   };
@@ -619,6 +661,74 @@ window.addEventListener("blur", () => {
 });
 let last = 0,
   accumulator = 0;
+// Fixed-step loop (1/60 s steps; game time never runs ahead of real time).
+//   STEP       one simulation step
+//   MAX_DT     a frame longer than this counts as this much (a hitch or a
+//              background tab is not replayed)
+//   MAX_STEPS  at most this many steps in one frame (= MAX_DT: a slow
+//              device down to 10 fps still plays at full speed; fewer
+//              would slow the game itself there)
+const STEP = 1 / 60, MAX_DT = 0.1, MAX_STEPS = Math.round(MAX_DT / STEP);
+// Render interpolation: the moving cars and the camera are drawn between
+// their last two simulation steps (by the time left in the accumulator),
+// then put back - so a 120 / 144 Hz display, which gets a step only every
+// 2-3 frames, shows even motion instead of stop / jump. Drawing only: the
+// simulation never sees the blended values.
+const interp = { run: -1, prev: new Map(), cam: null };
+function interpBodies() {
+  const list = [sim.player, ...sim.police];
+  if (sim.target) list.push(sim.target);
+  if (sim.carriers) list.push(...sim.carriers);
+  if (sim.city?.traffic) list.push(...sim.city.traffic);
+  return list;
+}
+function snapshotForInterp() {
+  if (interp.run !== sim.runNumber) {
+    interp.run = sim.runNumber;
+    interp.prev.clear();
+  }
+  for (const b of interpBodies()) {
+    const q = interp.prev.get(b);
+    if (q) (q.x = b.x), (q.z = b.z), (q.y = b.y || 0), (q.a = b.angle || 0);
+    else interp.prev.set(b, { x: b.x, z: b.z, y: b.y || 0, a: b.angle || 0 });
+  }
+  const cam = sim.cameraRig?.camera;
+  if (cam) (interp.cam ||= { p: cam.position.clone(), q: cam.quaternion.clone() }), interp.cam.p.copy(cam.position), interp.cam.q.copy(cam.quaternion);
+}
+// Blend to alpha (0..1 between the previous and the current step); returns
+// a function that restores the current values.
+function applyInterp(alpha) {
+  if (interp.run !== sim.runNumber || alpha <= 0 || alpha >= 1) return () => {};
+  const saved = [];
+  const k = 1 - alpha;
+  for (const b of interpBodies()) {
+    const q = interp.prev.get(b);
+    if (!q) continue;
+    const dx = b.x - q.x, dz = b.z - q.z;
+    if (dx * dx + dz * dz > 100) continue; // (a teleport: not blended)
+    saved.push([b, b.x, b.z, b.y, b.angle]);
+    b.x -= dx * k;
+    b.z -= dz * k;
+    if (b.y != null) b.y -= (b.y - q.y) * k;
+    if (b.angle != null) {
+      let da = b.angle - q.a;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      b.angle -= da * k;
+    }
+  }
+  const cam = sim.cameraRig?.camera;
+  let camSaved = null;
+  if (cam && interp.cam && cam.position.distanceToSquared(interp.cam.p) < 400) {
+    camSaved = { p: cam.position.clone(), q: cam.quaternion.clone() };
+    cam.position.lerpVectors(interp.cam.p, camSaved.p, alpha);
+    cam.quaternion.slerpQuaternions(interp.cam.q, camSaved.q, alpha);
+    cam.updateMatrixWorld(true);
+  }
+  return () => {
+    for (const [b, x, z, y, a] of saved) (b.x = x), (b.z = z), (b.y = y), (b.angle = a);
+    if (camSaved) cam.position.copy(camSaved.p), cam.quaternion.copy(camSaved.q), cam.updateMatrixWorld(true);
+  };
+}
 // V1.9 frame-rate governor: aim for 30+ FPS. If frames run slow for a while
 // the city budget (pedestrians, traffic, parked cars) is cut and, on phones,
 // the render resolution drops a step; when there is headroom again it is
@@ -740,15 +850,22 @@ function meterFps(ms, dtMs) {
 function frame(ms) {
   requestAnimationFrame(frame);
   meterFps(ms, ms - last);
-  const dt = Math.min((ms - last) / 1000, 0.1);
+  const dt = last ? Math.min((ms - last) / 1000, MAX_DT) : 0;
   if (state === "running" && last) govern(ms - last);
   last = ms;
   if (state === "running") {
     accumulator += dt;
-    while (accumulator >= 1 / 60) {
-      sim.update(1 / 60, input);
-      renderer?.locations?.step(sim, 1 / 60);
-      accumulator -= 1 / 60;
+    let steps = 0;
+    while (accumulator >= STEP) {
+      if (steps === MAX_STEPS) {
+        accumulator %= STEP; // (the rest of a hitch is dropped, not replayed)
+        break;
+      }
+      snapshotForInterp();
+      sim.update(STEP, input);
+      renderer?.locations?.step(sim, STEP);
+      accumulator -= STEP;
+      steps++;
       if (sim.result) {
         state = "over";
         audio.finish(sim.result === "success", sim);
@@ -784,11 +901,16 @@ function frame(ms) {
   ui.chaosHud(sim, renderer?.chaosMarks);
   ui.decoyHud(renderer?.decoyMark);
   if (state === "running" || state === "ready") renderer?.locations?.render(state === "running" ? dt : 0, sim);
-  renderer?.render(
-    sim,
-    state === "running" || state === "ready" ? dt : 0,
-    state === "running",
-  );
+  const restore = state === "running" ? applyInterp(accumulator / STEP) : () => {};
+  try {
+    renderer?.render(
+      sim,
+      state === "running" || state === "ready" ? dt : 0,
+      state === "running",
+    );
+  } finally {
+    restore();
+  }
 }
 if (renderer) briefing();
 requestAnimationFrame(frame);

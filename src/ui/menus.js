@@ -1,4 +1,10 @@
-// Player-facing menus (UI/UX restructure): the main screen, the vehicle
+// Player-facing menus (UI/UX restructure). Game flow: title (PLAY / SHOP
+// placeholder / SETTINGS) -> map select -> mission select (the main
+// screen, one map's modes) -> vehicle select (START) -> play -> result.
+// One page at a time (this.page); every page is built once, its lists are
+// re-rendered in place (no listeners or loops added per visit).
+//
+// Earlier notes: the main screen, the vehicle
 // select page, the in-game options popup and its confirmation, and the
 // hidden developer panel. Plain DOM, flat style (style.css "menus"),
 // built from index.html's empty containers; main.js wires the callbacks.
@@ -18,6 +24,8 @@ import { MISSIONS } from "../game/missions.js";
 import { MAPS } from "../world/maps.js";
 import { getVehicle, vehicleSpecs, PLAYER_LINEUP } from "../game/vehicles.js";
 import { STANDARD_MODES, TROPHIES, CHAOS_MISSION, hasModes } from "../game/modes.js";
+import { ITEMS } from "../game/items.js";
+import { slotsFor } from "../game/abilities.js";
 
 // The confirmation's words per action (main screen / restart).
 export const CONFIRMS = Object.freeze({
@@ -34,8 +42,16 @@ const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ pre
 const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
 
 export class Menus {
-  constructor({ onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onRestart, onSound, onControl, onBgm }) {
-    this.cb = { onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onResume, onExitToMain, onRestart, onSound, onControl, onBgm };
+  constructor({ onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, vehicleRecords, page = "title" }) {
+    this.cb = { onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, vehicleRecords };
+    // Game flow page: "title" | "maps" | "missions" | "vehicle".
+    this.page = page;
+    this.titlePage = $("title-page");
+    this.mapPage = $("map-page");
+    $("tp-play").addEventListener("click", () => this.go("maps"));
+    $("tp-settings").addEventListener("click", () => this.showOptions(this.sound, "home"));
+    $("map-back").addEventListener("click", () => this.go("title"));
+    $("home-back").addEventListener("click", () => this.go("maps"));
     for (const b of document.querySelectorAll("[data-bgm]")) b.addEventListener("click", () => this.cb.onBgm?.(b.dataset.bgm));
     // Control mode (comparison test): A / B / C, switched at once.
     for (const b of document.querySelectorAll("[data-ctl]")) b.addEventListener("click", () => this.cb.onControl?.(b.dataset.ctl));
@@ -47,7 +63,12 @@ export class Menus {
     this.picked = null;
     $("start").addEventListener("click", () => this.cb.onStart());
     $("home-vehicle").addEventListener("click", () => this.cb.onOpenGarage());
-    $("garage-close").addEventListener("click", () => this.hideGarage());
+    // (Back: to the mission page, or to the result screen it came from.)
+    $("garage-close").addEventListener("click", () => {
+      this.hideGarage();
+      if (this.page === "vehicle") this.go("missions");
+      this.cb.onCloseGarage?.();
+    });
     $("garage-ok").addEventListener("click", () => {
       if (this.picked) this.cb.onConfirmVehicle(this.picked);
     });
@@ -83,74 +104,117 @@ export class Menus {
   // ---- main screen ----
   // missions: [{ id, number, enabled, title?, tag?, meta? }] (main stages)
   // training: the same for Training Mode (done: cleared once)
-  showHome({ missions, training = [], current, coins, vehicleId }) {
-    this.home.hidden = false;
-    document.body.classList.add("in-menu");
+  showHome({ missions, training = [], current, coins, vehicleId, map = null }) {
     $("home-coins").textContent = Math.round(coins).toLocaleString("ko-KR");
     // (The tab of the mission in play, when the screen opens.)
     if (!this.lastHome || this.lastHome.current !== current) this.tab = training.some((m) => m.id === current) ? "training" : "main";
-    this.lastHome = { missions, training, current };
-    this.renderMissions();
+    this.lastHome = { missions, training, current, vehicleId };
+    if (map) this.map = map;
     this.setHomeVehicle(vehicleId);
-    focus($("start"));
+    this.render();
   }
-  renderMissions() {
-    const { missions: main, training, current } = this.lastHome;
-    const missions = this.tab === "training" ? training : main;
-    for (const t of ["main", "training"]) $(`tab-${t}`).setAttribute("aria-selected", String(this.tab === t));
-    this.home.classList.toggle("training-tab", this.tab === "training");
-    const list = $("home-missions");
-    list.replaceChildren(
-      ...missions.map((m) => {
-        const def = MISSIONS[m.id];
+  // Go to a flow page (keeps the map / mission / car chosen).
+  go(page) {
+    this.page = page;
+    if (this.lastHome) this.render();
+  }
+  render() {
+    const p = this.page;
+    this.titlePage.hidden = p !== "title";
+    this.mapPage.hidden = p !== "maps";
+    this.home.hidden = p !== "missions";
+    document.body.classList.add("in-menu");
+    if (p === "maps") this.renderMaps();
+    if (p === "missions") {
+      this.renderMissions();
+      focus($("start"));
+    }
+    if (p === "vehicle") this.showGarage(this.lastHome.vehicleId);
+    else if (!this.garage.hidden) this.garage.hidden = true;
+    if (p === "title") focus($("tp-play"));
+  }
+  // Map select: each stage map with modes - progress and trophies.
+  renderMaps() {
+    const maps = this.lastHome.missions.filter((m) => m.kind === "map" && m.badges);
+    $("map-list").replaceChildren(
+      ...maps.map((m) => {
         const li = document.createElement("li");
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "hm-card";
-        b.dataset.mission = m.mission || m.id;
-        if (m.map) b.dataset.map = m.map;
-        if (m.kind) b.dataset.kind = m.kind;
-        const title = m.title || def?.title || m.id;
-        const tag = m.tag || (def ? TYPE_TAGS[def.type] || def.type.toUpperCase() : "");
-        const meta = m.meta || (def ? (def.type === "chaos" ? "점수 도전 · 제한 없음" : `보상 ${def.reward.amount} 코인`) : "");
-        b.innerHTML = `<span class="hm-num">${typeof m.number === "string" ? m.number : String(m.number).padStart(2, "0")}</span><span class="hm-text"><small></small><strong></strong><em></em></span>`;
-        b.querySelector("small").textContent = tag;
-        b.querySelector("strong").textContent = title;
-        b.querySelector("em").textContent = m.enabled ? meta : m.lockedMeta || "준비 중";
-        // (Map header: the trophy badges, temporary look.)
-        if (m.badges?.length) {
-          const row = document.createElement("span");
-          row.className = "hm-trophies";
-          for (const t of m.badges) {
-            const i = document.createElement("i");
-            i.className = `trophy ${t.id}${t.earned ? " earned" : ""}`;
-            i.textContent = t.earned ? "🏆" : "·";
-            i.title = `${t.label}${t.earned ? " ✓" : ""}`;
-            i.dataset.trophy = t.id;
-            row.append(i);
-          }
-          b.querySelector(".hm-text").append(row);
-        }
-        if (m.done) b.classList.add("done");
-        if (!m.enabled) {
-          b.disabled = true;
-          b.setAttribute("aria-disabled", "true");
-          b.classList.add("locked");
-        } else {
-          const isCurrent = m.current ?? m.id === current;
-          if (isCurrent) b.setAttribute("aria-current", "true");
-          b.addEventListener("click", () => {
-            if (isCurrent) return;
-            // (A mode card: that mission on its map; a map card: the map.)
-            if (m.map && m.mission) this.cb.onMapMission?.(m.map, m.mission);
-            else if (m.map) this.cb.onMap?.(m.map);
-            else this.cb.onMission(m.id);
-          });
-        }
-        li.append(b);
+        li.append(this.card({ ...m, current: m.map === this.map }, () => {
+          this.page = "missions";
+          if (m.map === this.map) this.render();
+          else this.cb.onMap?.(m.map);
+        }));
         return li;
       }),
     );
+  }
+  renderMissions() {
+    const { missions: all, training, current } = this.lastHome;
+    // (Main tab: the chosen map's modes and CHAOS MODE; the map itself is
+    // the page heading with its progress.)
+    const head = all.find((m) => m.kind === "map" && m.map === this.map);
+    const main = all.filter((m) => m.map === this.map && m.kind !== "map");
+    const missions = this.tab === "training" ? training : main.length ? main : all;
+    $("home-map").innerHTML = head ? `${head.title}<small></small>` : "";
+    if (head) $("home-map").querySelector("small").textContent = `${head.meta} · ${head.badges.filter((t) => t.earned).map((t) => t.label).join(" ") || "트로피 없음"}`;
+    for (const t of ["main", "training"]) $(`tab-${t}`).setAttribute("aria-selected", String(this.tab === t));
+    this.home.classList.toggle("training-tab", this.tab === "training");
+    $("home-missions").replaceChildren(
+      ...missions.map((m) => {
+        const li = document.createElement("li");
+        const isCurrent = m.current ?? m.id === current;
+        // A mission: chosen, then the vehicle page.
+        li.append(this.card({ ...m, current: isCurrent }, () => {
+          this.page = "vehicle";
+          if (isCurrent) return this.render();
+          if (m.map && m.mission) this.cb.onMapMission?.(m.map, m.mission);
+          else if (m.map) this.cb.onMap?.(m.map);
+          else this.cb.onMission(m.id);
+        }));
+        return li;
+      }),
+    );
+  }
+  // One list card (maps, modes, training), shared by the pages.
+  card(m, onPick) {
+    const def = MISSIONS[m.id];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "hm-card";
+    b.dataset.mission = m.mission || m.id;
+    if (m.map) b.dataset.map = m.map;
+    if (m.kind) b.dataset.kind = m.kind;
+    const title = m.title || def?.title || m.id;
+    const tag = m.tag || (def ? TYPE_TAGS[def.type] || def.type.toUpperCase() : "");
+    const meta = m.meta || (def ? (def.type === "chaos" ? "점수 도전 · 제한 없음" : `보상 ${def.reward.amount} 코인`) : "");
+    b.innerHTML = `<span class="hm-num">${typeof m.number === "string" ? m.number : String(m.number).padStart(2, "0")}</span><span class="hm-text"><small></small><strong></strong><em></em></span>`;
+    b.querySelector("small").textContent = tag;
+    b.querySelector("strong").textContent = title;
+    b.querySelector("em").textContent = m.enabled ? meta : m.lockedMeta || "준비 중";
+    // (Map card: the trophy badges, temporary look.)
+    if (m.badges?.length) {
+      const row = document.createElement("span");
+      row.className = "hm-trophies";
+      for (const t of m.badges) {
+        const i = document.createElement("i");
+        i.className = `trophy ${t.id}${t.earned ? " earned" : ""}`;
+        i.textContent = t.earned ? "🏆" : "·";
+        i.title = `${t.label}${t.earned ? " ✓" : ""}`;
+        i.dataset.trophy = t.id;
+        row.append(i);
+      }
+      b.querySelector(".hm-text").append(row);
+    }
+    if (m.done) b.classList.add("done");
+    if (!m.enabled) {
+      b.disabled = true;
+      b.setAttribute("aria-disabled", "true");
+      b.classList.add("locked");
+    } else {
+      if (m.current) b.setAttribute("aria-current", "true");
+      b.addEventListener("click", onPick);
+    }
+    return b;
   }
   setHomeVehicle(id) {
     const v = getVehicle(id);
@@ -163,6 +227,8 @@ export class Menus {
   }
   hideHome() {
     this.home.hidden = true;
+    this.titlePage.hidden = true;
+    this.mapPage.hidden = true;
     if (this.garage.hidden) document.body.classList.remove("in-menu");
   }
 
@@ -216,6 +282,19 @@ export class Menus {
     );
     $("gp-traits").replaceChildren(
       ...spec.traits.map((t) => Object.assign(document.createElement("li"), { textContent: t })),
+    );
+    // Its own item, and its records on the chosen map.
+    const own = ITEMS[slotsFor(id)[2]];
+    $("gp-item").textContent = own ? `전용 아이템 · ${own.label}${own.duration ? ` (${own.duration}초)` : ""} · 게임당 3개` : "";
+    $("gp-records").replaceChildren(
+      ...(this.cb.vehicleRecords?.(id) || []).map((r) => {
+        const li = document.createElement("li");
+        li.className = r.done ? "done" : "";
+        li.innerHTML = "<span></span> <b></b>";
+        li.firstChild.textContent = r.label;
+        li.lastChild.textContent = r.value;
+        return li;
+      }),
     );
   }
   hideGarage() {
