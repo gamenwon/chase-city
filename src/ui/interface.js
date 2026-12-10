@@ -1,4 +1,5 @@
 import { MissionBanner } from "./mission-banner.js";
+import { hudRects, placeMarker, drawMarker, ARROW_HTML } from "./edge-markers.js";
 import { CONFIG } from "../game/config.js";
 import { tallyRows } from "../game/tally.js";
 import { formatTime } from "./format.js";
@@ -120,6 +121,10 @@ export class Interface {
     });
     this.slotIds = [...slots];
     this.itemButtons = Object.fromEntries(slots.map((id, i) => [id, this.slotButtons[i]]));
+  }
+  // CHAOS MODE: a mission card is up (the game waits for it).
+  get holding() {
+    return !!this.banner?.holding;
   }
   update(sim, escapeView = null) {
     const e = this.elements;
@@ -273,7 +278,8 @@ export class Interface {
       const m = document.createElement("div");
       m.id = "decoy-mark";
       m.setAttribute("aria-hidden", "true");
-      m.innerHTML = "<i></i><span>DECOY</span><b></b>";
+      m.className = "cmark decoy";
+      m.innerHTML = ARROW_HTML;
       m.hidden = true;
       document.body.append(m);
       this.decoyEl = m;
@@ -281,13 +287,9 @@ export class Interface {
     const m = this.decoyEl;
     m.hidden = !mark;
     if (!mark) return;
-    const W = innerWidth, H = innerHeight;
-    const x = Math.min(0.94, Math.max(0.06, mark.sx)) * W, y = Math.min(0.88, Math.max(0.24, mark.sy)) * H;
-    m.style.left = `${x.toFixed(0)}px`;
-    m.style.top = `${y.toFixed(0)}px`;
-    m.firstChild.style.transform = `rotate(${mark.angle.toFixed(0)}deg)`;
-    const label = `${mark.distance}m`;
-    if (m.lastChild.textContent !== label) m.lastChild.textContent = label;
+    // (Shared edge markers: off the HUD, and off the chaos markers placed
+    // this frame.)
+    drawMarker(m, placeMarker(mark, hudRects(), [...(this.markPlaced || [])]), mark.distance, "DECOY");
   }
   // CITY CHAOS: a short combo / callout line under the score, and the
   // screen-edge markers. (Wanted level: no panel; the police show it.)
@@ -305,16 +307,27 @@ export class Interface {
       const chips = Array.from({ length: 4 }, () => {
         const m = document.createElement("div");
         m.className = "cmark";
-        m.innerHTML = "<i></i><b></b>";
+        m.innerHTML = ARROW_HTML;
         box.append(m);
         return m;
       });
+      // Name tags over mission targets in view.
+      const tags = Array.from({ length: 3 }, () => {
+        const t = document.createElement("div");
+        t.className = "ctag";
+        t.hidden = true;
+        box.append(t);
+        return t;
+      });
       document.body.append(pop, box);
-      this.chaosEls = { pop, box, chips, popKey: "" };
+      this.chaosEls = { pop, box, chips, tags, popKey: "" };
     }
     const E = this.chaosEls;
     // CHAOS MODE: the centred mission start / clear banner.
-    if (sim.chaosRun || this.banner) (this.banner ||= new MissionBanner((kind) => this.onMissionCue?.(kind))).update(sim);
+    // (frameDt: real time while the game runs, from main.js; the game holds
+    // while a card is up - see holding.)
+    if (sim.chaosRun || this.banner)
+      (this.banner ||= new MissionBanner((kind) => this.onMissionCue?.(kind), (s, card) => this.onMissionPortrait?.(s, card))).update(sim, this.frameDt || 0);
     if (!c) {
       E.pop.hidden = true;
       E.box.hidden = true;
@@ -346,23 +359,28 @@ export class Interface {
       E.pop.style.animation = "";
     }
     E.box.hidden = !!sim.result;
-    // (Markers that would overlap are stacked apart.)
-    const W = innerWidth, H = innerHeight, placed = [];
+    // Edge arrows (ui/edge-markers.js: kept off the HUD and apart, aimed
+    // true), and name tags over targets in view.
+    const W = innerWidth, H = innerHeight, placed = [], rects = hudRects();
+    const edge = marks.filter((q) => !q.tag), tagged = marks.filter((q) => q.tag);
     E.chips.forEach((m, i) => {
-      const q = marks[i];
+      const q = edge[i];
       m.hidden = !q;
       if (!q) return;
-      let x = Math.min(0.95, Math.max(0.05, q.sx)) * W, y = Math.min(0.9, Math.max(0.26, q.sy)) * H;
-      for (let n = 0; n < 4 && placed.some((o) => Math.hypot(o.x - x, o.y - y) < 46); n++) y += y > H * 0.6 ? -48 : 48;
-      placed.push({ x, y });
-      m.style.left = `${x.toFixed(0)}px`;
-      m.style.top = `${y.toFixed(0)}px`;
       m.style.setProperty("--c", q.color);
       m.dataset.kind = q.kind;
-      m.firstChild.style.transform = `rotate(${q.angle.toFixed(0)}deg)`;
-      const label = `${q.distance}m`;
-      if (m.lastChild.textContent !== label) m.lastChild.textContent = label;
+      drawMarker(m, placeMarker(q, rects, placed, W, H), q.distance);
     });
+    E.tags.forEach((t, i) => {
+      const q = tagged[i];
+      t.hidden = !q;
+      if (!q) return;
+      t.style.setProperty("--c", q.color);
+      t.style.left = `${(q.sx * W).toFixed(0)}px`;
+      t.style.top = `${(q.sy * H).toFixed(0)}px`;
+      if (t.textContent !== q.label) t.textContent = q.label;
+    });
+    this.markPlaced = placed;
   }
   setWallet(amount) {
     this.elements["wallet-credits"].textContent =

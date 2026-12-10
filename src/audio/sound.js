@@ -749,6 +749,14 @@ export class SoundSystem {
       } catch {} // (a radio fault never silences the game)
       const targets = soundTargets(sim);
       this.lastTargets = targets;
+      // Damage warning: 15 % durability and below, a short two-tone beep
+      // at most every 1.6 s (repairs.js shows the flashing HP bar).
+      const hp = sim.health ?? 100, t = this.context.currentTime;
+      if (sim.started && !sim.result && hp > 0 && hp <= 15 && t >= (this.lowHpAt ?? 0)) {
+        this.lowHpAt = t + 1.6;
+        this.voice("tone", 0.32, 988, 0);
+        this.voice("tone", 0.32, 740, 0.13);
+      }
       this.parameter(this.loops.engine.source.frequency, targets.engineHz);
       this.parameter(
         this.loops.siren.source.frequency,

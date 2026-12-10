@@ -40,7 +40,9 @@ export const ITEMS = Object.freeze({
   // durability. The player's own car is hurt inside the radius (not under
   // SHIELD) only when it went back toward the bomb (`selfMargin` m closer
   // than where it dropped it): never for just having dropped it.
-  bomb: Object.freeze({ id: "bomb", label: "BOMB", kind: "fuse", vehicle: "super", delay: 0.4, arm: 0.1, trigger: 3.6, radius: 8, core: 4, bossShare: 0.3, player: 14, back: 4.2, backMax: 6.5, aimRange: 16, aimCone: 40, selfMargin: 0.75, duration: 0.4 }),
+  bomb: Object.freeze({ id: "bomb", label: "BOMB", kind: "fuse", vehicle: "super", delay: 0.4, arm: 0.1, trigger: 3.6, radius: 8, core: 4, bossShare: 0.3, player: 14, back: 4.2, backMax: 6.5, aimRange: 16, aimCone: 40, selfMargin: 0.75, duration: 0.4, push: 5, pushReach: 2, pushSpeed: 16 }),
+  // (push: the blast slides wrecks and rubble within radius + pushReach m
+  // outward, up to push m, at pushSpeed m/s: abilities.js blastWrecks.)
   // MINI: a second MINI drives off for `duration` s; police within
   // `lureRange` chase it up to `police` s, the boss up to `boss` s. It
   // splits off `side` m beside the car and runs alongside it for

@@ -8,6 +8,7 @@
 // filling clockwise; brighter with a soft pulse near the end, a short red
 // flash when full; hidden otherwise. One small mesh, one cheap shader.
 import * as THREE from "three";
+import { HpPlate } from "./hp-plate.js";
 import { destroyerTruck } from "./cartoon.js";
 import { jumpPitch } from "../game/jumps.js";
 
@@ -32,17 +33,7 @@ export class DestroyerRenderer {
     this.wrecks = [];
     // Boss durability bar: a compact plate over the truck (its name and a
     // segmented bar), redrawn only when the health changes.
-    this.barCanvas = document.createElement("canvas");
-    this.barCanvas.width = 256;
-    this.barCanvas.height = 56;
-    this.barTex = new THREE.CanvasTexture(this.barCanvas);
-    this.barTex.colorSpace = THREE.SRGBColorSpace;
-    this.bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.barTex, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
-    this.bar.scale.set(6, 1.31, 1);
-    this.bar.renderOrder = 40;
-    this.bar.visible = false;
-    this.barDrawn = -1;
-    scene.add(this.bar);
+    this.bar = new HpPlate(scene, { label: "DESTROYER", segments: 10 });
     // Damage: scorch marks and torn plates on the body, smoke, flames.
     this.dmg = new THREE.Group();
     this.buildDamage();
@@ -172,29 +163,7 @@ export class DestroyerRenderer {
     this.dmg.visible = false;
   }
   drawBar(k, stage) {
-    const g = this.barCanvas.getContext("2d"), W = 256, Hh = 56;
-    g.clearRect(0, 0, W, Hh);
-    g.fillStyle = "rgba(12,10,12,0.82)";
-    g.beginPath();
-    g.roundRect(2, 2, W - 4, Hh - 4, 10);
-    g.fill();
-    g.font = "900 17px system-ui, sans-serif";
-    g.fillStyle = "#ff4a3a";
-    g.textBaseline = "middle";
-    g.fillText("DESTROYER", 12, 16);
-    g.fillStyle = "#f4e9e0";
-    g.textAlign = "right";
-    g.fillText(`${Math.ceil(k * 100)}%`, W - 12, 16);
-    g.textAlign = "left";
-    // The bar: 10 segments, colour by stage.
-    const x0 = 12, y0 = 30, bw = W - 24, bh = 16;
-    g.fillStyle = "#2a2226";
-    g.fillRect(x0, y0, bw, bh);
-    g.fillStyle = ["#ff3a2a", "#ff7a1a", "#ffb21a", "#ffe23a"][stage];
-    g.fillRect(x0, y0, bw * Math.max(0, k), bh);
-    g.fillStyle = "rgba(12,10,12,0.9)";
-    for (let i = 1; i < 10; i++) g.fillRect(x0 + (bw * i) / 10 - 1, y0, 2, bh);
-    this.barTex.needsUpdate = true;
+    this.bar.draw({ k, color: ["#ff3a2a", "#ff7a1a", "#ffb21a", "#ffe23a"][stage], value: `${Math.ceil(k * 100)}%` });
   }
   hideDamage() {
     this.dmg.visible = false;
@@ -245,12 +214,8 @@ export class DestroyerRenderer {
     const showBar = Math.hypot(d.x - p0.x, d.z - p0.z) < 75 || now - (d.lastHitAt ?? -9) < 4;
     this.bar.visible = showBar;
     if (showBar) {
-      const pct = Math.ceil(k * 100);
-      if (pct !== this.barDrawn) {
-        this.barDrawn = pct;
-        this.drawBar(k, stage);
-      }
-      this.bar.position.set(d.x, (d.y || 0) + 7.5, d.z);
+      this.drawBar(Math.ceil(k * 100) / 100, stage);
+      this.bar.at(d.x, (d.y || 0) + 7.5, d.z);
     }
     // Damage on the body, smoke, flames.
     this.dmg.visible = stage > 0;

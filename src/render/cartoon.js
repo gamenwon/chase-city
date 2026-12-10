@@ -1274,13 +1274,75 @@ export function targetCar() {
   return out;
 }
 
+// TARGET (CITY CHAOS / TARGET HUNT): a heavy long-nose road tractor in
+// CHASE CITY colours. A long square bonnet over the front axle, an upright
+// windscreen, a tall cab with a sleeper section, twin chrome exhaust
+// stacks, chrome fuel tanks, a big chrome grille and bumper, and a bare
+// rear frame with a fifth-wheel plate over two rear axles. Built from the
+// same shell kit as every car (original design, not a real model).
+export function semiTruck() {
+  const RED = 0xd8262f, DARK = 0x8f1219, CREAM = 0xffe7b0;
+  const s = shell({
+    body: RED, cabin: RED, roof: CREAM, W: 2.1, L: 4.6, clear: 0.5, belt: 1.18, hood: 1.55, tail: 1.35,
+    cabH: 1.34, lean: 0.16, backLean: 0.02, taper: 0.94, noseDrop: 0.1, r: 0.5, wheelZ: 1.75, wheelW: 0.42,
+  });
+  faceKit(s, { bumper: CHROME, grille: 0x2b2a30, lampW: 0.3, lampH: 0.26, bumperH: 0.34, grilleW: 1.2 });
+  const { g, o, top, cf, cb, zf, zb } = s;
+  const { W, belt, clear } = o;
+  // Second rear axle (tandem) just behind the cab.
+  for (const sx of [-1, 1]) wheel(g, sx * (W / 2 - 0.1), 1.0, o.r, o.wheelW, o.rim, o.tread);
+  // Big chrome grille surround standing proud of the nose, a hood
+  // ornament and a sun visor over the windscreen.
+  box(g, 1.32, 0.08, 0.08, CHROME, 0, belt - 0.12, zf - 0.03);
+  box(g, 0.08, 0.6, 0.08, CHROME, -0.62, belt - 0.42, zf - 0.03);
+  box(g, 0.08, 0.6, 0.08, CHROME, 0.62, belt - 0.42, zf - 0.03);
+  box(g, 0.1, 0.1, 0.22, CHROME, 0, belt + 0.02, zf + 0.2);
+  box(g, W * 0.96, 0.08, 0.3, DARK, 0, top - 0.04, cf + o.lean - 0.12);
+  // Cream stripe along the bonnet and cab, dark fender caps over the
+  // front wheels.
+  for (const sx of [-1, 1]) {
+    box(g, 0.03, 0.14, o.L - 1.6, CREAM, sx * (W / 2 + 0.012), belt - 0.26, zf + (o.L - 1.6) / 2 + 0.1);
+    box(g, 0.2, 0.08, 1.3, DARK, sx * (W / 2 - 0.05), o.r * 2 + 0.12, -1.75);
+  }
+  // Rear frame: dark rails, the fifth-wheel plate, mudflaps.
+  box(g, W - 0.3, 0.06, zb - cb - 0.1, 0x2b2a30, 0, belt + 0.03, (zb + cb) / 2);
+  const fw = add(g, ni(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 14)), 0x3a3940, 0, belt + 0.1, 1.55);
+  fw.userData.part = "fifth";
+  box(g, 0.24, 0.06, 0.5, 0x1d1c21, 0, belt + 0.16, 1.85);
+  for (const sx of [-1, 1]) box(g, 0.42, 0.5, 0.04, 0x1d1c21, sx * (W / 2 - 0.1), clear + 0.05, zb + 0.02);
+  // Twin chrome exhaust stacks behind the cab, chrome fuel tanks below
+  // the doors, amber roof marker lamps and air horns.
+  for (const sx of [-1, 1]) {
+    const st = add(g, ni(new THREE.CylinderGeometry(0.08, 0.08, top - belt + 0.7, 8)), CHROME, sx * (W / 2 - 0.12), (top + belt + 0.7) / 2, cb + 0.14);
+    st.userData.part = "stack";
+    box(g, 0.2, 0.08, 0.2, 0x2b2a30, sx * (W / 2 - 0.12), top + 0.72, cb + 0.14);
+    const tank = add(g, ni(new THREE.CylinderGeometry(0.26, 0.26, 0.9, 10)), CHROME, sx * (W / 2 + 0.08), clear + 0.12, (cf + cb) / 2 + 0.1);
+    tank.rotation.x = Math.PI / 2;
+    for (const k of [-1, 0, 1]) box(g, 0.08, 0.08, 0.06, 0xffa51f, k * 0.3 + sx * 0.0, top + 0.13, cf + o.lean - 0.02);
+    box(g, 0.12, 0.12, 0.42, CHROME, sx * 0.35, top + 0.16, (cf + o.lean + cb) / 2);
+  }
+  // Sleeper fairing on the roof, so the silhouette steps up behind the
+  // driver like a long-haul cab.
+  box(g, W * 0.9, 0.36, 0.95, RED, 0, top + 0.26, cb - 0.55);
+  box(g, W * 0.92, 0.06, 0.97, CREAM, 0, top + 0.46, cb - 0.55);
+  bake(g);
+  // The shell is centred on the full length; slide it so the cab sits
+  // over the collision centre.
+  g.position.z = -0.25;
+  const out = scaled(g);
+  // (A heavy truck: a size up from the cars, still within its collision
+  // circle's lane.)
+  g.scale.setScalar(1.0);
+  return out;
+}
+
 // Lamp positions per car (local metres, x = half the lamp spacing, y up,
 // z toward the rear), for night.js's glow dots: keys are player ids,
 // "police:<kind>", "civ:<type>" and "target". Built once per key.
 const LAMP_SPOTS = new Map();
 const LAMP_MAKERS = {
   ...PLAYER_MODELS,
-  "police:patrol": policeCar, "police:armored": policeArmored, target: targetCar,
+  "police:patrol": policeCar, "police:armored": policeArmored, target: semiTruck,
   ...Object.fromEntries(Object.entries(TRAFFIC_TYPES).map(([k, f]) => ["civ:" + k, f])),
 };
 export function lampSpot(key) {

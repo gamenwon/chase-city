@@ -1,7 +1,7 @@
 import { resetDurability, hurt, hurtImpact, hurtPolice, pushHitFx } from "./durability.js";
 import { resetItems, useItem } from "./items.js";
 import { shoveStep } from "./clear.js";
-import { updateAbilities, endAllAbilities, policeTarget, bladeFactor } from "./abilities.js";
+import { updateAbilities, endAllAbilities, policeTarget, bladeFactor, frontalFactor } from "./abilities.js";
 import { ChaseCamera } from "../render/camera.js";
 import { CONFIG, clamp, angleDelta } from "./config.js";
 import { RoadNavigation, distance } from "./navigation.js";
@@ -611,14 +611,16 @@ export class Simulation {
     if (body.isDecoy) body.lastObstacle = null;
     // (BULLDOZER: the blade's power on what it meets head-on.)
     const blade = body === this.player && this.blade ? bladeFactor(this, body.lastHitNx || 0, body.lastHitNz || 0) : 1;
+    // (ARMORED: its nose hits harder - frontalFactor.)
+    const front = body === this.player ? frontalFactor(this, body.lastHitNx || 0, body.lastHitNz || 0, "env") : 1;
     if (body.lastObstacle?.kind === "pillar" && body.lastImpact > 0) {
       const s = this.vehicle.stats;
-      const mass = body === this.player ? (s.mass || 1) * (s.env || 1) * blade : 1.2;
+      const mass = body === this.player ? (s.mass || 1) * (s.env || 1) * blade * front : 1.2;
       hitPillar(this, body.lastObstacle, body.lastImpact, mass);
     }
     // ...or on the wall of a low-rise building: it may break through.
     if (body.lastObstacle?.kind === "bcell" && body.lastImpact > 0) {
-      const mass = body === this.player ? (this.vehicle.stats.mass || 1) * (this.vehicle.stats.env || 1) * blade : body.health != null && body.role ? 1.2 : 1;
+      const mass = body === this.player ? (this.vehicle.stats.mass || 1) * (this.vehicle.stats.env || 1) * blade * front : body.health != null && body.role ? 1.2 : 1;
       // (GIANT: a hole as wide as the grown truck, little speed lost; the
       // BULLDOZER blade head-on: the speed kept too, and sparks.)
       const giant = body === this.player && this.abilities?.giant;
@@ -1084,8 +1086,12 @@ export class Simulation {
         c.x += nx * depth * share;
         c.z += nz * depth * share;
         const keep = blade > 1 ? Math.max(car.retain ?? 0, 0.92) : car.retain ?? 0;
-        p.vx -= nx * closing * 0.9 * (1 - keep);
-        p.vz -= nz * closing * 0.9 * (1 - keep);
+        // (ARMORED: the share of the closing speed that is the police car
+        // driving into it moves it less - pushResist.)
+        const policeIn = Math.min(closing, Math.max(0, -((c.vx || 0) * nx + (c.vz || 0) * nz)));
+        const pushed = closing - policeIn * (car.pushResist || 0);
+        p.vx -= nx * pushed * 0.9 * (1 - keep);
+        p.vz -= nz * pushed * 0.9 * (1 - keep);
         if (blade > 1) {
           // (To the side it is on, off the blade.)
           const fx = -Math.sin(p.angle), fz = -Math.cos(p.angle);
@@ -1108,9 +1114,13 @@ export class Simulation {
         }
         // A heavy car's hit damages the police car (more the stronger).
         // (Only the player's own hit, not a police car ramming it.)
-        if (ownHit > 8 && closing > 8 && (car.impact || 1) > 1 && c.mode !== "contain" && this.elapsed - (c.playerHitAt ?? -9) > 0.4) {
+        // (ARMORED head-on: frontal x the punch, from frontHit m/s. The
+        // BULLDOZER blade head-on wrecks an ordinary police car outright.)
+        const front = frontalFactor(this, nx, nz), minHit = front > 1 ? car.frontHit ?? 8 : 8;
+        if (ownHit > minHit && closing > minHit && (car.impact || 1) > 1 && c.mode !== "contain" && this.elapsed - (c.playerHitAt ?? -9) > 0.4) {
           c.playerHitAt = this.elapsed;
-          c.health -= ((Math.min(closing, ownHit) - 8) * 2.6 * Math.max(0, (car.impact || 1) * blade - 1)) / cm;
+          c.health -= ((Math.min(closing, ownHit) - minHit) * 2.6 * Math.max(0, (car.impact || 1) * blade * front - 1)) / cm;
+          if (blade > 1 && !c.heavy) c.health = 0;
           pushHitFx(this, { kind: "police", x: (p.x + c.x) / 2, z: (p.z + c.z) / 2 });
           if (c.health <= 0) c.lastDamageCause = "rammed";
           // (The blade: sparks where it strikes; a car it smashes does not
@@ -1132,7 +1142,7 @@ export class Simulation {
           // A heavy police car driving into the player shoves it.
           const push = -((c.vx || 0) * nx + (c.vz || 0) * nz);
           if (cm > 1 && push > 2) {
-            const k = Math.min(0.6, 0.35 * (cm - 1)) / Math.max(0.8, car.mass || 1);
+            const k = (Math.min(0.6, 0.35 * (cm - 1)) / Math.max(0.8, car.mass || 1)) * (1 - (car.pushResist || 0));
             p.vx -= nx * push * k;
             p.vz -= nz * push * k;
           }

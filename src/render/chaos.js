@@ -112,7 +112,7 @@ export class ChaosRenderer {
     const t = sim.target;
     if (sim.chaosRun) {
       // CHAOS MODE: the mission's own target(s), off screen.
-      for (const m of chaosRunView(sim)?.markers || []) out.push({ kind: "mission", x: m.x, z: m.z });
+      for (const m of chaosRunView(sim)?.markers || []) out.push({ kind: "mission", x: m.x, z: m.z, y: m.y, label: m.label, moving: m.moving });
     } else {
       if (t && t.state !== "wrecked") out.push({ kind: "target", x: t.x, z: t.z });
       if (c.carried > 0 && c.delivery) out.push({ kind: "delivery", x: c.delivery.x, z: c.delivery.z });
@@ -129,7 +129,16 @@ export class ChaosRenderer {
       this.v.set(m.x, 1, m.z).project(camera);
       const behind = this.v.z > 1;
       const onScreen = !behind && Math.abs(this.v.x) < 0.9 && Math.abs(this.v.y) < 0.85;
-      if (onScreen) continue;
+      if (onScreen) {
+        // A moving mission target in view (a police car to wreck): a name
+        // tag over it. (Buildings have the light column and arrow; the
+        // target truck and the boss their own plates.)
+        if (m.moving && m.label && !["TARGET", "BOSS"].includes(m.label)) {
+          this.v.set(m.x, (m.y ?? 3) + 0.6, m.z).project(camera);
+          marks.push({ kind: m.kind, tag: true, label: m.label, color: COLORS[m.kind], sx: 0.5 + this.v.x * 0.5, sy: 0.5 - this.v.y * 0.5 });
+        }
+        continue;
+      }
       let x = this.v.x - this.h.x, y = this.v.y - this.h.y;
       if (behind) (x = -x), (y = -y);
       const k = 1 / Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8, 1e-6);
@@ -141,6 +150,12 @@ export class ChaosRenderer {
         sx: 0.5 + (this.h.x + x * k) * 0.5,
         sy: 0.5 - (this.h.y + y * k) * 0.5,
         angle: (Math.atan2(x, y) * 180) / Math.PI,
+        // (The player's spot and the true direction, screen px ratio, for
+        // ui/edge-markers.js to re-aim a marker it moved off the HUD.)
+        hx: 0.5 + this.h.x * 0.5,
+        hy: 0.5 - this.h.y * 0.5,
+        dx: x * camera.aspect,
+        dy: -y,
         distance: Math.round(Math.hypot(m.x - p.x, m.z - p.z)),
       });
     }

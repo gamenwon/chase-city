@@ -396,7 +396,7 @@ export class AbilityEffects {
     let x = v.x - h.x, y = v.y - h.y;
     if (behind) (x = -x), (y = -y);
     const k = 1 / Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8, 1e-6);
-    return { sx: 0.5 + (h.x + x * k) * 0.5, sy: 0.5 - (h.y + y * k) * 0.5, angle: (Math.atan2(x, y) * 180) / Math.PI, distance: Math.round(Math.hypot(d.x - p.x, d.z - p.z)) };
+    return { sx: 0.5 + (h.x + x * k) * 0.5, sy: 0.5 - (h.y + y * k) * 0.5, angle: (Math.atan2(x, y) * 180) / Math.PI, hx: 0.5 + h.x * 0.5, hy: 0.5 - h.y * 0.5, dx: x * camera.aspect, dy: -y, distance: Math.round(Math.hypot(d.x - p.x, d.z - p.z)) };
   }
   updateGiant(sim, now, model) {
     const g = sim.abilities?.giant;

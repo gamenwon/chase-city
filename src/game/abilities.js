@@ -52,6 +52,7 @@ export function resetAbilities(sim) {
   sim.decoy = null;
   sim.vehicleScale = 1;
   sim.blade = null;
+  sim.blastSlides = [];
 }
 
 export const abilityActive = (sim, id) => !!sim.abilities?.[id];
@@ -98,6 +99,7 @@ export function updateAbilities(sim, dt) {
     else a.hooks.update?.(sim, a, dt);
   }
   updateBombs(sim);
+  updateBlastSlides(sim, dt);
   applyVehicleMods(sim);
 }
 
@@ -256,9 +258,70 @@ function updateBombs(sim) {
       playerZ: sim.player.z,
       bombId: b.id,
     });
+    blastWrecks(sim, b, d);
     sim.stats.explosions++;
     sim.itemStats.bombBlasts = (sim.itemStats.bombBlasts || 0) + 1;
     if (tripped) sim.itemStats.bombTripped = (sim.itemStats.bombTripped || 0) + 1;
+  }
+}
+
+// SPEED BOMB: the blast throws the wrecks and rubble round it outward (they
+// stay in the world: CLEAR is the item that removes them). Each slides
+// away from the bomb - further the closer it lay, up to def.push m - over a
+// few tenths of a second, every step checked like the BULLDOZER's pushes
+// (wreckSpot: never into a building, off the map, onto another wreck or
+// onto another level / terrace); one that meets something stops there.
+function blastWrecks(sim, b, def) {
+  const reach = def.radius + (def.pushReach ?? 2), most = def.push ?? 0;
+  if (!most) return;
+  const lvl = b.level || 0;
+  const list = lvl === 1 ? sim.wrecks.filter((w) => w.solid && w.level === 1 && w.op === b.op) : sim.nearSolids(b.x, b.z, reach + 3).filter((w) => (w.kind === "wreck" || w.kind === "rubble") && w.solid !== false && !w.level && Math.max(w.w, w.d) < 6);
+  for (const w of list) {
+    const dx = w.x - b.x, dz = w.z - b.z, r = Math.hypot(dx, dz);
+    if (r > reach + Math.max(w.w, w.d) / 2) continue;
+    if (Math.abs((w.y ?? 0) - (b.y ?? 0)) > 1.2) continue;
+    const a = r > 0.3 ? Math.atan2(dz, dx) : sim.random() * Math.PI * 2;
+    const dist = Math.max(1.2, most * (1 - Math.min(1, r / reach) * 0.6));
+    const old = (sim.blastSlides ||= []).find((q) => q.w === w);
+    if (old) Object.assign(old, { ux: Math.cos(a), uz: Math.sin(a), left: dist });
+    else sim.blastSlides.push({ w, ux: Math.cos(a), uz: Math.sin(a), left: dist, v: def.pushSpeed ?? 16 });
+  }
+}
+function updateBlastSlides(sim, dt) {
+  if (!sim.blastSlides?.length) return;
+  let moved = false;
+  for (const q of [...sim.blastSlides]) {
+    const w = q.w;
+    const stepLen = Math.min(q.left, q.v * dt);
+    let spot = null;
+    // (Blocked: a shorter step; still blocked: it stops where it is.)
+    for (const k of [1, 0.5, 0.25]) {
+      spot = wreckSpot(sim, w, w.x + q.ux * stepLen * k, w.z + q.uz * stepLen * k);
+      if (spot) {
+        q.left -= stepLen * k;
+        break;
+      }
+    }
+    if (spot) {
+      w.x = spot.x;
+      w.z = spot.z;
+      w.y = spot.y;
+      w.blastedAt = sim.elapsed;
+      moved = true;
+    }
+    q.v = Math.max(4, q.v * (1 - dt * 3));
+    if (!spot || q.left <= 0.02 || !w.solid) {
+      sim.blastSlides.splice(sim.blastSlides.indexOf(q), 1);
+      sim.itemStats.wrecksBlasted = (sim.itemStats.wrecksBlasted || 0) + 1;
+    }
+  }
+  if (moved) sim.solidGridFor = null; // re-bin: physics sees them at once
+  // (Police routes: once they have all come to rest.)
+  if (moved || !sim.blastSlides.length) {
+    if (!sim.blastSlides.length && sim.blastNavPending) {
+      sim.blastNavPending = false;
+      sim.refreshNavigation();
+    } else if (moved) sim.blastNavPending = true;
   }
 }
 
@@ -587,6 +650,20 @@ export function bladeFactor(sim, nx, nz) {
   if (l < 1e-6) return 1;
   const f = fwdOf(sim.player.angle);
   return (nx * f.x + nz * f.z) / l >= b.cos ? b.power : 1;
+}
+
+// ARMORED: its armoured nose hits harder than its flanks. The car's
+// `frontal` factor for something in the direction (nx, nz) from the car
+// (within its frontArc of straight ahead), else 1. (Data: vehicles.js.)
+// (what = "env": buildings and pillars, its frontalEnv factor.)
+export function frontalFactor(sim, nx, nz, what = "car") {
+  const st = sim.vehicle?.stats;
+  const k = what === "env" ? st?.frontalEnv ?? st?.frontal : st?.frontal;
+  if (!k || k === 1) return 1;
+  const l = Math.hypot(nx, nz);
+  if (l < 1e-6) return 1;
+  const f = fwdOf(sim.player.angle);
+  return (nx * f.x + nz * f.z) / l >= (st.frontArc ?? 0.7) ? k : 1;
 }
 
 // Wrecks and rubble in front of the blade are pushed aside (and along, if

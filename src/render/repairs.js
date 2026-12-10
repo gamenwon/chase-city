@@ -5,13 +5,21 @@
 // it flies to the car in MAGNET.pull s - lifting, spinning faster and
 // shrinking into it - then pops with green sparks at the car (and a rising
 // chime, sound.js). No reach circle is drawn round the car.
-// Damage (by durability): 60-31 % now and then a light puff from the bonnet;
-// 30-11 % steady grey engine smoke; 10-1 % thick dark smoke and flames.
+// Damage warning (by durability, every car and mode): under 50 % now and
+// then a light puff from the bonnet; 30 % and below steady darker smoke and
+// an HP bar over the car (hp-plate.js, the boss bar's); 15 % and below
+// thick dark smoke and the bar flashing (sound.js adds a warning beep);
+// 10-1 % flames too. Repaired above a tier, its effects go. Looks only:
+// the car drives the same.
 // The smoke drifts back from the car (away from the road ahead) and stays
 // thin enough to see the car through. Pooled instanced meshes.
 import * as THREE from "three";
 import { pieceGeometry, B } from "../preview/locations/parts.js";
 import { MAGNET } from "../game/magnet.js";
+import { HpPlate } from "./hp-plate.js";
+
+// Durability tiers (%) of the damage warning.
+export const HP_WARN = Object.freeze({ smoke: 50, bar: 30, critical: 15, fire: 10 });
 
 function toolbox(g) {
   B(g, 0.95, 0.5, 0.48, 0xd62f2a, 0, -0.25, 0);
@@ -31,6 +39,7 @@ function toolbox(g) {
 
 export class RepairRenderer {
   constructor(scene) {
+    this.hpBar = new HpPlate(scene, { width: 0.22, label: "HP", segments: 10, order: 41, screen: true });
     this.box = new THREE.InstancedMesh(pieceGeometry(toolbox), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, flatShading: true, emissive: 0x220000, emissiveIntensity: 0.4 }), 12);
     this.box.frustumCulled = false;
     this.box.count = 0;
@@ -116,13 +125,21 @@ export class RepairRenderer {
       }
     }
     // Damage smoke and flames from the bonnet.
-    const hp = sim.health ?? 100;
-    if (!sim.result && hp <= 60) {
-      const rate = hp > 30 ? 0.7 : hp > 10 ? 0.18 : 0.09;
+    const hp = sim.health ?? 100, W = HP_WARN;
+    // The HP bar over the car (30 % and below; flashing from 15 %).
+    const showBar = !sim.result && sim.started && hp <= W.bar && hp > 0;
+    this.hpBar.visible = showBar;
+    if (showBar) {
+      const crit = hp <= W.critical, blink = crit && Math.floor(now * 4) % 2 === 0;
+      this.hpBar.draw({ k: hp / 100, color: crit ? "#ff2a2a" : "#ff9a1a", value: `${Math.ceil(hp)}%`, labelColor: crit ? "#ff5a4a" : "#ffd23a", dim: blink });
+      this.hpBar.at(p.x, (p.y || 0) + 2.4 + ((sim.vehicleScale || 1) - 1) * 2 + (sim.vehicle?.stats.climbs ? 0.6 : 0), p.z);
+    }
+    if (!sim.result && hp < W.smoke) {
+      const rate = hp > W.bar ? 0.7 : hp > W.critical ? 0.2 : 0.08;
       if (now >= this.nextPuff || now < this.nextPuff - 2) {
         this.nextPuff = now + rate * (0.7 + Math.random() * 0.6);
         const fx = -Math.sin(p.angle), fz = -Math.cos(p.angle);
-        this.puffs.push({ x: p.x + fx * 1.2, y: (p.y || 0) + 1.2, z: p.z + fz * 1.2, vx: -(p.vx || 0) * 0.45, vz: -(p.vz || 0) * 0.45, born: now, dark: hp <= 10 ? 0x26262a : hp <= 30 ? 0x55585c : 0xa8acb0, size: hp <= 10 ? 2.4 : hp <= 30 ? 1.9 : 1.5 });
+        this.puffs.push({ x: p.x + fx * 1.2, y: (p.y || 0) + 1.2, z: p.z + fz * 1.2, vx: -(p.vx || 0) * 0.45, vz: -(p.vz || 0) * 0.45, born: now, dark: hp <= W.critical ? 0x26262a : hp <= W.bar ? 0x55585c : 0xa8acb0, size: hp <= W.critical ? 2.5 : hp <= W.bar ? 1.9 : 1.4 });
         if (this.puffs.length > 24) this.puffs.shift();
       }
     }
@@ -142,7 +159,7 @@ export class RepairRenderer {
     this.smoke.instanceMatrix.needsUpdate = true;
     if (this.smoke.instanceColor) this.smoke.instanceColor.needsUpdate = true;
     let nf = 0;
-    if (!sim.result && hp <= 10 && hp > 0) {
+    if (!sim.result && hp <= W.fire && hp > 0) {
       const fx = -Math.sin(p.angle), fz = -Math.cos(p.angle), rx = Math.cos(p.angle), rz = -Math.sin(p.angle);
       for (const [lx, lz] of [[0, 1.15], [0.35, 0.9], [-0.35, 0.95]]) {
         const f = 0.75 + 0.25 * Math.sin(now * 19 + lx * 7);

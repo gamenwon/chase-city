@@ -2,10 +2,13 @@
 // a mission starts (about 2 s) and "MISSION CLEAR!" + the reward actually
 // earned when one is done (about 1.5 s), then the next announcement.
 //
-// Presentation only: it reads the run state (missions completed, the
-// current mission's serial, the last reward), never writes to the sim, never pauses it and never takes input
-// (pointer-events: none). Timing runs on game time (sim.elapsed), so a
-// paused game also holds the banner.
+// It reads the run state (missions completed, the current mission's
+// serial, the last reward) and never writes to the sim or takes input
+// (pointer-events: none). While a card is up the game holds (main.js
+// stops stepping the sim: cars, police, mission clocks and item timers all
+// wait), so the banner keeps its own clock: real time while the game is
+// running (the options popup still pauses it). A start card shows a
+// picture of the mission's target (render/portrait.js).
 //
 // Rapid transitions: events become a queue that plays in order, one card
 // at a time. A newer start replaces a start still waiting; a clear that
@@ -15,7 +18,7 @@
 import { ITEMS } from "../game/items.js";
 
 export const BANNER = Object.freeze({
-  start: 2.0, // s, "MISSION 01" + objective
+  start: 2.5, // s, "MISSION 01" + objective (+ the target's picture)
   clear: 1.5, // s, "MISSION CLEAR!" + reward
   min: 0.6, // s, a card cut short is still shown at least this long
   rushed: 0.6, // duration factor while another clear is waiting
@@ -52,21 +55,20 @@ export class BannerQueue {
   // show now (or null). Reads the run's own state (completed count, the
   // current mission's serial), so a busy frame that overflows the event
   // list cannot lose a card.
-  update(sim) {
-    if (sim !== this.sim || (this.card && sim.elapsed < this.card.from)) this.reset(sim);
+  update(sim, now = sim.elapsed) {
+    if (sim !== this.sim || (this.card && now < this.card.from)) this.reset(sim);
     const run = sim.chaosRun;
     if (!run) return (this.card = null);
     if (run.completed > this.done) {
       // (Several cleared since the last frame: one card, the latest reward.)
       this.done = run.completed;
-      this.push(sim, this.clearCard(sim, run));
+      this.push(sim, this.clearCard(sim, run), now);
     }
     const m = run.current;
     if (m && m.serial !== this.serial) {
       this.serial = m.serial;
-      this.push(sim, this.startCard(run));
+      this.push(sim, this.startCard(run), now);
     }
-    const now = sim.elapsed;
     if (this.card && now >= this.card.until) this.card = null;
     if (!this.card && this.queue.length) {
       const next = this.queue.shift();
@@ -77,18 +79,18 @@ export class BannerQueue {
     } else if (this.card) this.card.fresh = false;
     return this.card;
   }
-  push(sim, card) {
+  push(sim, card, now = sim.elapsed) {
     if (!card) return;
     // A newer start makes a waiting start stale.
     if (card.kind === "start") this.queue = this.queue.filter((q) => q.kind !== "start");
     this.queue.push(card);
     // Something waits behind the card on screen: let it go soon.
     const c = this.card;
-    if (c) c.until = Math.min(c.until, Math.max(c.from + BANNER.min, sim.elapsed));
+    if (c) c.until = Math.min(c.until, Math.max(c.from + BANNER.min, now));
   }
   startCard(run) {
     const m = run.current;
-    return { kind: "start", title: `MISSION ${pad(run.completed + 1)}`, sub: m.def.title(m.inst), extra: "", len: BANNER.start };
+    return { kind: "start", title: `MISSION ${pad(run.completed + 1)}`, sub: m.def.title(m.inst), extra: "", len: BANNER.start, mission: m.id, serial: m.serial };
   }
   clearCard(sim, run) {
     const f = run.flash;
@@ -99,30 +101,44 @@ export class BannerQueue {
 }
 
 // The DOM side: one element, rebuilt only when the card changes.
+// update(sim, dt): dt is the real frame time while the game is running
+// (0 while paused). `holding` says the game should wait for the card.
 export class MissionBanner {
-  constructor(onCue = null) {
+  constructor(onCue = null, onPortrait = null) {
     this.queue = new BannerQueue();
     this.onCue = onCue;
+    this.onPortrait = onPortrait;
     this.shown = null;
+    this.clock = 0;
+    this.run = null;
+    this.holding = false;
     const el = document.createElement("div");
     el.id = "mission-banner";
     el.setAttribute("aria-live", "polite");
     el.hidden = true;
-    el.innerHTML = '<div class="mb-title"></div><div class="mb-sub"></div><div class="mb-extra"></div>';
+    el.innerHTML = '<div class="mb-title"></div><img class="mb-pic" alt="" hidden><div class="mb-sub"></div><div class="mb-extra"></div>';
     document.body.append(el);
     this.el = el;
-    [this.titleEl, this.subEl, this.extraEl] = el.children;
+    [this.titleEl, this.picEl, this.subEl, this.extraEl] = el.children;
   }
-  update(sim) {
-    const card = sim.chaosRun && !sim.result ? this.queue.update(sim) : null;
+  update(sim, dt = 0) {
+    if (sim.runNumber !== this.run) {
+      this.run = sim.runNumber;
+      this.clock = 0;
+      this.queue.reset(sim);
+    }
+    // (A long hitch still moves the card on, a little at a time.)
+    this.clock += Math.min(Math.max(0, dt), 0.5);
+    const card = sim.chaosRun && !sim.result ? this.queue.update(sim, this.clock) : null;
     if (!sim.chaosRun || sim.result) this.queue.reset(sim);
+    this.holding = !!card && !!sim.started && !sim.result;
     if (!card) {
       if (!this.el.hidden) this.el.hidden = true;
       this.shown = null;
       return;
     }
     // Fade out over the card's last 0.25 s.
-    const left = card.until - sim.elapsed;
+    const left = card.until - this.clock;
     this.el.classList.toggle("out", left < 0.25);
     if (this.shown === card && !card.fresh) return;
     this.shown = card;
@@ -131,6 +147,15 @@ export class MissionBanner {
     this.subEl.textContent = card.sub;
     this.extraEl.textContent = card.extra;
     this.extraEl.hidden = !card.extra;
+    // The target's picture (start cards; taken once per mission).
+    let pic = null;
+    if (card.kind === "start" && this.onPortrait) {
+      if (card.pic === undefined) card.pic = this.onPortrait(sim, card) || null;
+      pic = card.pic;
+    }
+    this.picEl.hidden = !pic;
+    if (pic) this.picEl.src = pic;
+    else this.picEl.removeAttribute("src");
     this.el.hidden = false;
     // Restart the pop-in animation.
     this.el.style.animation = "none";

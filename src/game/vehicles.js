@@ -178,7 +178,14 @@ export const VEHICLES = Object.freeze({
     // (The tracked box: 2.1 m wide, 2.75 m long; a slightly wider circle.)
     // (Tracks: the best grip and the tightest turn of the lineup, though slow
     // to answer the wheel; the mini is the quick one to react.)
-    stats: { radius: 1.2, retain: 0.7, knockResist: 0.9, impact: 2.2, env: 1.8, grip: 16, turnRate: 2.5, steerResponse: 5, roll: 0.02, engine: { pitch: 0.65, gain: 1.15 } },
+    // (Gameplay refinement: destructive frontal power. A head-on hit -
+    // within frontArc of straight ahead - counts frontal x its impact on
+    // police and the boss, frontalEnv x on buildings and overpass pillars
+    // (a wall still needs about 7.7 m/s, the blade's job below that), and
+    // police damage already from frontHit m/s, since
+    // it is the slow one; police shoving it lose pushResist of their push.
+    // No climbing: getting over obstacles stays the MONSTER's.)
+    stats: { radius: 1.2, retain: 0.7, knockResist: 0.9, impact: 2.2, env: 1.8, frontal: 1.6, frontalEnv: 1.3, frontArc: 0.7, frontHit: 6, pushResist: 0.6, grip: 16, turnRate: 2.5, steerResponse: 5, roll: 0.02, engine: { pitch: 0.65, gain: 1.15 } },
   }),
   // V2.0 data-only sample (not in the collection).
   boxy: Object.freeze({

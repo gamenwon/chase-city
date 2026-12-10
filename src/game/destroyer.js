@@ -26,7 +26,7 @@ import { updateJump } from "./jumps.js";
 import { chaosReward } from "./chaos.js";
 import { hitProps } from "./city.js";
 import { spillCoins } from "./coins.js";
-import { bossLure } from "./abilities.js";
+import { bossLure, frontalFactor } from "./abilities.js";
 import { shoveStep } from "./clear.js";
 import { avoidPoint, watchStuck, recovering, avoidSpot, recoveredNow, clearFor } from "./npcnav.js";
 
@@ -399,7 +399,8 @@ function contactPlayer(sim, d) {
     const dir = front > 0.6 ? 0.6 : front < -0.4 ? 1.3 : 1.1;
     // (Weight and punch count, compressed: the heaviest cars hit about
     // twice as hard as the lightest.)
-    const punch = 0.5 + 0.5 * Math.sqrt(pm * (st.impact || 1));
+    // (ARMORED head-on: its armoured nose counts frontal x - frontalFactor.)
+    const punch = (0.5 + 0.5 * Math.sqrt(pm * (st.impact || 1))) * frontalFactor(sim, d.x - p.x, d.z - p.z);
     const dmg = D.ramBase * Math.min(1, (carHit - D.ramMin) / D.ramFull) * punch * dir;
     d.health -= dmg;
     d.lastCause = "rammed";

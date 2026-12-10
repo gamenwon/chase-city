@@ -186,7 +186,10 @@ export function createTarget(sim, opts = {}) {
     reverse: 0,
     lastHitAt: -10,
     hits: 0,
-    hitPoints: TARGET.carrierHits,
+    hitPoints: opts.segments || TARGET.carrierHits,
+    // CHAOS mission truck: a fixed number of valid hits (one bar segment
+    // each) whatever the car or the impact; 0 for the older rules.
+    segments: opts.segments || 0,
     armed: true,
     escapes: 0,
     recoveries: 0,
@@ -477,6 +480,7 @@ export function resolveTargetContact(sim, t = sim.target) {
   // COIN RUSH carrier: its own rule (carrierHit): one BIG COIN a hit, the
   // fifth one blows it up; the car and how hard it hit do not matter.
   if (t.carrier) return carrierHit(sim, t, closing);
+  if (t.segments) return segmentHit(sim, t, closing);
   const carrier = !!sim.chaos;
   const st = sim.vehicle?.stats || {};
   const damage = carrier ? 0 : clamp((closing - 2) * 3.2, 2, 34) * Math.sqrt(st.impact || 1);
@@ -528,6 +532,32 @@ function carrierHit(sim, t, closing) {
   sim.events.push({ id: ++sim.eventId, type: "targetHit", carrier: c.id, x: (p.x + t.x) / 2, z: (p.z + t.z) / 2, strength: closing, damage: 0, stock: c.stock, time: sim.elapsed });
   if (sim.events.length > 64) sim.events.shift();
   if (c.stock === 0) {
+    t.health = 0;
+    takedown(sim, t);
+  }
+  return closing;
+}
+
+// CHAOS mission truck: every valid hit takes exactly one segment off its
+// bar (and throws out the usual coin); smoke from the second; the last
+// segment wrecks it. Health follows the segments for the HUD and smoke.
+function segmentHit(sim, t, closing) {
+  const p = sim.player;
+  t.hitPoints = Math.max(0, t.hitPoints - 1);
+  t.health = (TARGET.health * t.hitPoints) / t.segments;
+  t.lastPower = 1;
+  t.hits++;
+  t.escapes++;
+  t.biggestHit = Math.max(t.biggestHit, closing);
+  t.next = null; // pick the next junction afresh, away from the player
+  t.speed *= clamp(1 - closing * 0.03, 0.5, 0.9);
+  t.surge = TARGET.surgeTime;
+  if (sim.chaos) spillCoins(sim, t.x, t.z, SPILL.count);
+  pushHitFx(sim, { kind: "coin", x: (p.x + t.x) / 2, z: (p.z + t.z) / 2 });
+  sim.recordImpact?.(p, closing, "player-target");
+  sim.events.push({ id: ++sim.eventId, type: "targetHit", x: (p.x + t.x) / 2, z: (p.z + t.z) / 2, strength: closing, damage: 0, segments: t.hitPoints, time: sim.elapsed });
+  if (sim.events.length > 64) sim.events.shift();
+  if (t.hitPoints <= 0) {
     t.health = 0;
     takedown(sim, t);
   }

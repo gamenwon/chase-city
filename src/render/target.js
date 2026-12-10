@@ -1,12 +1,14 @@
-// TARGET HUNT: the target car on screen. The blue coin carrier (a giant
-// gold coin on the roof; cartoon.js targetCar),
-// a pulsing red marker above it and a ring on the road so it stays easy
+// TARGET HUNT / CHAOS: the target vehicle on screen. A heavy long-nose
+// road tractor (cartoon.js semiTruck) with a TARGET plate and a
+// three-segment durability bar over it (hp-plate.js, shared with the
+// boss), a pulsing red marker above it and a ring on the road so it stays easy
 // to spot in a busy street, smoke that thickens as its durability drops,
 // a flash on every hit, and the takedown: it flips and lands on its roof
 // (the persistent burning wreck is drawn by WreckRenderer). Also gives the
 // on-screen arrow when the target is off screen (like the parcels).
 import * as THREE from "three";
-import { targetCar } from "./cartoon.js";
+import { semiTruck } from "./cartoon.js";
+import { HpPlate } from "./hp-plate.js";
 import { wreckPose } from "./wrecks.js";
 import { CONFIG } from "../game/config.js";
 
@@ -16,8 +18,11 @@ export class TargetRenderer {
     this.group = new THREE.Group();
     this.group.visible = false;
     scene.add(this.group);
-    this.car = targetCar();
+    this.car = semiTruck();
     this.group.add(this.car);
+    // TARGET plate: the name and three segments (one per valid hit in a
+    // CHAOS mission; the health share elsewhere).
+    this.plate = new HpPlate(scene, { width: 0.27, label: "TARGET", segments: 3, screen: true });
     // Marker: an inverted pyramid bobbing over the roof, and a road ring.
     const markMat = new THREE.MeshBasicMaterial({ color: 0xff3048 });
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.3, 4), markMat);
@@ -58,7 +63,7 @@ export class TargetRenderer {
     if (want === (this.gfx || null)) return;
     this.gfx = want;
     const old = this.car;
-    this.car = want ? want.model(targetCar) : targetCar();
+    this.car = want ? want.model(semiTruck) : semiTruck();
     this.car.position.copy(old.position);
     this.car.rotation.copy(old.rotation);
     this.car.visible = old.visible;
@@ -71,6 +76,7 @@ export class TargetRenderer {
     this.flashAt = -9;
     for (const s of this.smoke) s.m.visible = false;
     this.flash.visible = false;
+    this.plate.visible = false;
     this.view = null;
   }
   update(sim, camera, kick) {
@@ -87,7 +93,7 @@ export class TargetRenderer {
       this.lastEvent = e.id;
       this.flashAt = now;
       this.flash.position.set(e.x, 1.1, e.z);
-      this.flashSize = 0.8 + Math.min(2.2, e.strength * 0.12);
+      this.flashSize = 1.2 + Math.min(2.4, e.strength * 0.14);
       this.shake = Math.min(1, e.strength / 14);
       kick?.(Math.min(0.5, 0.1 + e.strength / 40));
     }
@@ -110,21 +116,31 @@ export class TargetRenderer {
       this.car.rotation.set(pose.pitch, t.angle, pose.roll);
       this.car.visible = age < CONFIG.wreckSeconds;
       this.marker.visible = this.ring.visible = false;
+      this.plate.visible = false;
     } else {
       const sway = this.shake * Math.sin(now * 60) * 0.08;
       this.car.position.y = 0;
       this.car.rotation.set(0, t.angle + sway, sway * 0.6);
       this.car.visible = true;
-      this.marker.visible = this.ring.visible = true;
-      this.marker.position.y = 4.9 + 0.25 * Math.sin(now * 4); // (above the roof coin)
+      // (The TARGET plate is its marker now; the road ring stays.)
+      this.ring.visible = true;
+      this.marker.visible = false;
+      this.marker.position.y = 4.6 + 0.25 * Math.sin(now * 4);
       this.marker.rotation.y = now * 2.2;
-      // The roof coin turns slowly (it catches the light from every side).
-      if (this.car.userData.coin) this.car.userData.coin.rotation.y = now * 1.6;
+      // The plate: segments left, flashing for a moment after a hit.
+      const segs = t.segments || 3;
+      const k = t.segments ? t.hitPoints / t.segments : Math.max(0, t.health / 100);
+      const left = Math.ceil(k * segs - 1e-6);
+      const hitFlash = ft < 0.6 && Math.floor(ft * 10) % 2 === 0;
+      this.plate.visible = true;
+      this.plate.draw({ k, color: left >= 3 ? "#ffd23a" : left === 2 ? "#ff8a1a" : "#ff3a2a", value: t.segments ? `${t.hitPoints}/${t.segments}` : "", dim: hitFlash });
+      this.plate.at(t.x, (t.y || 0) + 3.6, t.z);
       const pulse = 1 + 0.1 * Math.sin(now * 6);
       this.ring.scale.setScalar(pulse);
     }
     // Smoke from the bonnet as it gets damaged (grey, then black).
-    const damage = 1 - t.health / 100;
+    // (CHAOS truck: from the second valid hit, black.)
+    const damage = t.segments ? (t.hitPoints <= t.segments - 2 ? 0.9 : 0) : 1 - t.health / 100;
     const n = wrecked ? 0 : Math.round(Math.max(0, damage - 0.25) * 13);
     this.smokeMat.color.setHex(damage > 0.7 ? 0x2a282c : 0x6a676c);
     const fx = -Math.sin(t.angle), fz = -Math.cos(t.angle);
@@ -132,7 +148,7 @@ export class TargetRenderer {
       s.m.visible = i < n;
       if (!s.m.visible) return;
       const ph = (now * 0.9 + s.phase) % 1;
-      s.m.position.set(t.x + fx * 1.4 + ph * 1.2, 1.2 + ph * 3.2, t.z + fz * 1.4 + ph * 0.6);
+      s.m.position.set(t.x + fx * 1.6 + ph * 1.2, 1.6 + ph * 3.2, t.z + fz * 1.6 + ph * 0.6);
       s.m.scale.setScalar((0.25 + ph * 0.9) * (1 - ph * 0.6));
     });
     // Arrow to the target when it is off screen (or far).

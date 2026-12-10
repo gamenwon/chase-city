@@ -15,6 +15,7 @@ import { getMap, mapLayout, mapGenerator, isStageMap, DEFAULT_MAP } from "./worl
 import { installAdBridge, PLACEMENTS } from "./platform/ads.js";
 import { Input } from "./game/input.js";
 import { CityRenderer } from "./render/scene.js";
+import { missionPortrait } from "./render/portrait.js";
 import { Interface } from "./ui/interface.js";
 import { Menus, homeMaps, trainingMissions } from "./ui/menus.js";
 import { STANDARD_MODES, CHAOS_MISSION, hasModes } from "./game/modes.js";
@@ -77,6 +78,8 @@ const startMap = getMap(getMission(firstMission).mapId);
 const ui = new Interface();
 // CHAOS MODE mission banner: its start / clear sound cues.
 ui.onMissionCue = (kind) => audio.missionCue(kind);
+// ...and the picture of the mission's target on a start card.
+ui.onMissionPortrait = (s) => (renderer ? missionPortrait(renderer, s) : null);
 const shop = new Shop({
   economy,
   onChange: () => {
@@ -643,7 +646,7 @@ function finishRun() {
 document.querySelector("#pause").addEventListener("click", pause);
 // Item slots (REPAIR / SHIELD / CLEAR): only while the game runs (a tap
 // on a paused or finished game does nothing and uses nothing).
-ui.bindItems((id) => (state === "running" ? sim.useItem(id) : { ok: false, reason: "not-running" }));
+ui.bindItems((id) => (state === "running" && !ui.holding ? sim.useItem(id) : { ok: false, reason: "not-running" }));
 // BGM and SFX: separate switches (options popup), each remembered.
 const soundKeys = { bgm: "chase-city-bgm", sfx: "chase-city-sfx" };
 const readSound = (k) => {
@@ -891,9 +894,14 @@ function frame(ms) {
   requestAnimationFrame(frame);
   meterFps(ms, ms - last);
   const dt = last ? Math.min((ms - last) / 1000, MAX_DT) : 0;
+  const last0 = last;
   if (state === "running" && last) govern(ms - last);
   last = ms;
-  if (state === "running") {
+  // CHAOS MODE: while a mission card is up the game waits (no sim steps:
+  // cars, police, mission clocks and item timers all hold) and resumes by
+  // itself when the card goes.
+  const held = state === "running" && ui.holding;
+  if (state === "running" && !held) {
     accumulator += dt;
     let steps = 0;
     while (accumulator >= STEP) {
@@ -938,14 +946,17 @@ function frame(ms) {
     frame.taken = taken;
   } else frame.taken = 0;
   ui.update(sim, renderer?.guidanceView);
+  // (The banner's clock: real time while the game runs, unclamped by
+  // MAX_DT so a slow device does not stretch the hold.)
+  ui.frameDt = state === "running" && last0 ? (ms - last0) / 1000 : 0;
   ui.chaosHud(sim, renderer?.chaosMarks);
   ui.decoyHud(renderer?.decoyMark);
   if (state === "running" || state === "ready") renderer?.locations?.render(state === "running" ? dt : 0, sim);
-  const restore = state === "running" ? applyInterp(accumulator / STEP) : () => {};
+  const restore = state === "running" && !held ? applyInterp(accumulator / STEP) : () => {};
   try {
     renderer?.render(
       sim,
-      state === "running" || state === "ready" ? dt : 0,
+      (state === "running" && !held) || state === "ready" ? dt : 0,
       state === "running",
     );
   } finally {
