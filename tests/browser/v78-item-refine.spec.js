@@ -14,7 +14,7 @@ async function start(page, map, seed, veh, mission = "cityChaos") {
   // The home screen may still be settling its own vehicle choice: select
   // right before START and check the run got that car (else go again).
   for (let attempt = 0; attempt < 3; attempt++) {
-    await page.goto(`/?debug&unlimited&seed=${seed}&map=${map}`);
+    await page.goto(`/?debug&maxdt=0.1&unlimited&seed=${seed}&map=${map}`);
     await page.waitForFunction(() => window.__CHASE__);
     await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
     await page.evaluate(([v, m]) => { window.__CHASE__.progress.selectVehicle(v); window.__CHASE__.chooseMission(m); document.querySelector("#start").click(); }, [veh, mission]);
@@ -100,7 +100,7 @@ for (const [veh, id] of Object.entries(SLOT3)) {
 
 test("?limited turns the QA flag off: counts show and run out", async ({ page }) => {
   test.setTimeout(240000);
-  await page.goto("/?debug&limited&seed=7&map=downtown");
+  await page.goto("/?debug&maxdt=0.1&limited&seed=7&map=downtown");
   await page.waitForFunction(() => window.__CHASE__);
   await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
   await page.evaluate(() => { window.__CHASE__.progress.selectVehicle("starter"); window.__CHASE__.chooseMission("cityChaos"); document.querySelector("#start").click(); });

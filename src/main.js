@@ -715,7 +715,11 @@ let last = 0,
 // full speed as the frame rate recovered - the "stutters, then suddenly
 // fast" feel. Down to 4 fps the game now keeps real time; the steps that
 // costs are cheap (a step is ~1-2 ms with 200 wrecks, navigation.js).
-const STEP = 1 / 60, MAX_DT = 0.25, MAX_STEPS = Math.round(MAX_DT / STEP);
+// (Automated browser specs that look at the game once per rendered frame
+// may pin a finer cap, ?maxdt=0.1, in a dev build only: a software-rendered
+// test frame takes ~0.4 s. Players always get 0.25 s.)
+const devMaxDt = import.meta.env.DEV ? Number(params.get("maxdt")) : NaN;
+const STEP = 1 / 60, MAX_DT = devMaxDt >= STEP && devMaxDt <= 0.25 ? devMaxDt : 0.25, MAX_STEPS = Math.round(MAX_DT / STEP);
 // Render interpolation: the moving cars and the camera are drawn between
 // their last two simulation steps (by the time left in the accumulator),
 // then put back - so a 120 / 144 Hz display, which gets a step only every

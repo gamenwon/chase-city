@@ -12,7 +12,7 @@ const OUT = "test-results/v76";
 const CLASSES = ["starter", "super", "mini", "monster", "armored"];
 
 async function start(page, map, seed, veh, mission) {
-  await page.goto(`/?debug&seed=${seed}&map=${map}`);
+  await page.goto(`/?debug&maxdt=0.1&seed=${seed}&map=${map}`);
   await page.waitForFunction(() => window.__CHASE__);
   await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
   await page.evaluate(([v, m]) => { window.__CHASE__.progress.selectVehicle(v); window.__CHASE__.chooseMission(m); }, [veh, mission]);
