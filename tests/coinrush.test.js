@@ -30,6 +30,12 @@ const calm = (s) => {
 };
 // The player's car right behind the van, faster by `extra` m/s.
 const ramFrom = (s, t, extra = 14) => {
+  // (Not while the van flies off a hill crest: a car put behind it then is
+  // clear under it - jumps.js clearAbove - and the ram would not land.)
+  for (let k = 0; k < 120 && t.air && !s.result; k++) {
+    calm(s);
+    s.update(1 / 60, {});
+  }
   const fx = -Math.sin(t.angle), fz = -Math.cos(t.angle);
   Object.assign(s.player, { x: t.x - fx * 3.2, z: t.z - fz * 3.2, angle: t.angle, vx: fx * (t.speed + extra), vz: fz * (t.speed + extra), speed: t.speed + extra });
 };
@@ -307,7 +313,9 @@ test("all five cars can catch a van, take its coins and escape (rams at the car'
         // on it, not with the car dropped inside a building.)
         const behind = () => ({ x: t.x + Math.sin(t.angle) * 3.1, z: t.z + Math.cos(t.angle) * 3.1 });
         const open = (q) => clearSegment(q, q, s.navigation.solids, 1.3);
-        for (let k = 0; k < 240 && !(open(t) && open(behind())); k++) step(s, 1);
+        // (And on the road, not flying off a hill crest: a car put behind
+        // it is clear under it then; jumps.js clearAbove.)
+        for (let k = 0; k < 240 && !(open(t) && open(behind()) && !t.air); k++) step(s, 1);
         // From behind, at this car's top speed, the van at cruise.
         t.speed = RUSH.cruise;
         const fx = -Math.sin(t.angle), fz = -Math.cos(t.angle);

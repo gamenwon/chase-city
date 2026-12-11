@@ -65,6 +65,30 @@ tests) and the reporter has confirmed it.
   the harbour or inside a shop); the drive script now starts on clear street.
 - **Still open:** keep this entry until the reporter confirms in play.
 
+### V2.0 2차 (2026-12-11) — a second cause found and fixed; awaiting confirmation
+
+- **Cause:** things lying on the road past the crest were solid at any
+  height. A police wreck (or the target's / boss truck's wreck) is a
+  ground solid box with no height test, and the TARGET / COIN RUSH truck
+  contact (`resolveTargetContact`) and the boss truck's player contact
+  (`contactPlayer`) never compared heights. A car flying over the summit
+  hit them in mid air: 24 → 5 m/s at 1.7–3 m above an ordinary hill, up to
+  7 m above a tall one (node: every hill of DOWNTOWN 1/2 and PORT 1/3;
+  browser: DOWNTOWN seed 2, 10/10 runs, traced with a speed-setter trap).
+- **Fix:** `overWreck()` in `jumps.js` (an airborne car more than 1.35 m
+  above a wreck's surface passes over it; `passesBarricade` in
+  `simulation.js`), and `clearAbove(..., TRUCK_ROOF = 3 m)` for the target
+  truck / coin vans and the boss truck. On the ground or in a low hop the
+  wreck still blocks; a car under a truck's cab still hits it; the
+  MONSTER still climbs wrecks.
+- **Evidence:** three new tests in `tests/hill-crest.test.js` (fail without
+  the fix: "over the wreck at 2.0 m (24.0 -> 5.4 m/s)", "over the truck at
+  7.3 m (24.0 -> 0.6 m/s)"); browser DOWNTOWN seed 2, starter / super /
+  armored, every hill both ways: no stop over a wreck (22–32 m/s kept).
+  PORT covered in node only. `tests/coinrush.test.js`: its ram helper now
+  waits for a van to be back on the road (it rammed a van flying 3 m up).
+- **Still open:** keep this entry until the reporter confirms in play.
+
 ## V2.0 — 오래된 브라우저 스펙(레거시) 실패: 기준 커밋에서도 실패
 
 V2.0 브랜치 전체 브라우저 스위트(78개): 신규·최근 스펙(v71–v79, 25개)은 모두 통과. 레거시 스펙 13개 파일(game, chaos, pin-arrest, v12–v19, v20-missions)은 브랜치와 기준 커밋 `f2aabea`에서 파일이 동일하며, 기준 커밋에서 같은 스펙을 따로 돌려 비교했습니다.

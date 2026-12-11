@@ -116,12 +116,24 @@ export function groundHeight(mounds, x, z) {
 // from the chase camera by the crest itself - stopped the player in mid
 // air. Cars on the ground are compared as before.)
 export const CAR_ROOF = 1.35;
-export function clearAbove(sim, a, b) {
+// (roof: how tall b stands, for a flying over it - the TARGET's semi truck
+// and the DESTROYER ram truck are TRUCK_ROOF tall; b flying over a clears
+// a car's roof.)
+export const TRUCK_ROOF = 3.0;
+export function clearAbove(sim, a, b, roof = CAR_ROOF) {
   if (!a.air && !b.air) return false;
   const mounds = sim.layout?.mounds || [];
   const ya = a.air ? a.y || 0 : a.y ?? groundHeight(mounds, a.x, a.z);
   const yb = b.air ? b.y || 0 : b.y ?? groundHeight(mounds, b.x, b.z);
-  return Math.abs(ya - yb) > CAR_ROOF;
+  return ya - yb > roof || yb - ya > CAR_ROOF;
+}
+// A wreck lying on the street (a burnt-out police car, the target's or
+// the boss truck's wreck): a car flying clear above its roof, off a hill
+// crest, passes over it. Its box was solid at any height, so a wreck just
+// past the summit stopped the car up in the air - up to 7 m above it on a
+// tall hill. On the ground, or a low hop onto it, it blocks as before.
+export function overWreck(body, b) {
+  return !!body.air && b.kind === "wreck" && (body.y || 0) - (b.y || 0) > CAR_ROOF;
 }
 
 // One body, after it has moved this step. mass: its weight (1 = a car).

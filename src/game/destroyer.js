@@ -22,7 +22,7 @@ import { CONFIG, clamp, angleDelta } from "./config.js";
 import { hurt, pushHitFx } from "./durability.js";
 import { addWreck, blastHeight } from "./wrecks.js";
 import { spawnView, inspectSpawn } from "./spawning.js";
-import { updateJump } from "./jumps.js";
+import { updateJump, clearAbove, TRUCK_ROOF } from "./jumps.js";
 import { chaosReward } from "./chaos.js";
 import { hitProps } from "./city.js";
 import { spillCoins } from "./coins.js";
@@ -338,6 +338,8 @@ export function updateDestroyer(sim, dt) {
 function contactPlayer(sim, d) {
   const p = sim.player;
   if ((d.level || 0) !== (p.level || 0) || p.falling || d.falling) return;
+  // (Flying clear over the truck off a hill crest: no contact; jumps.js.)
+  if ((p.air || d.air) && clearAbove(sim, p, d, TRUCK_ROOF)) return;
   const pr = sim.vehicle?.stats.radius || CONFIG.radius;
   const dx = p.x - d.x, dz = p.z - d.z, dd = Math.hypot(dx, dz), reach = pr + DESTROYER.radius;
   if (dd >= reach + 0.25) d.touching = false; // (apart again: the next contact is a fresh hit)

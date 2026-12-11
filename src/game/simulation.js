@@ -26,7 +26,7 @@ import { getVehicle } from "./vehicles.js";
 import { createTally, recordCityEvent } from "./tally.js";
 import { createPin, updatePin, cordonVerdict, clearCordonVerdict } from "./pin.js";
 import { updateTarget, resolveTargetContact } from "./target.js";
-import { updateJump, groundHeight, clearAbove } from "./jumps.js";
+import { updateJump, groundHeight, clearAbove, overWreck } from "./jumps.js";
 import { updateBlasts } from "./blast.js";
 import { updateHelicopter } from "./helicopter.js";
 import { CHAOS, chaosDestroyed, chaosFleet, chaosNextPoliceKind } from "./chaos.js";
@@ -477,6 +477,8 @@ export class Simulation {
     // (DESERT MINE: a cliff or retaining wall stops what is below its top;
     // a car up on the terrace above drives over the edge and drops.)
     if (b.yMax != null && (body.y || 0) >= b.yMax - 0.35) return true;
+    // (A wreck on the street: flown over clear above it, off a hill crest.)
+    if (overWreck(body, b)) return true;
     // (MINI_GAP: how much of the carriageway next to the kerb is open to
     // the mini, render/road-events.js draws cones there.)
     // (The DESTROYER, a heavy ram truck, ploughs through barricades and

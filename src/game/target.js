@@ -13,6 +13,7 @@
 // boxes touch, and the damage follows the closing speed of the impact.
 // At zero durability it crashes and explodes, and the mission is won.
 import { CONFIG, clamp, angleDelta } from "./config.js";
+import { clearAbove, TRUCK_ROOF } from "./jumps.js";
 import { policeContact } from "./police.js";
 import { addWreck, blastHeight } from "./wrecks.js";
 import { makePath, pointAt, project } from "./citygraph.js";
@@ -444,6 +445,9 @@ export function replanTarget(sim, t) {
 export function resolveTargetContact(sim, t = sim.target) {
   const p = sim.player;
   if (!t || t.state !== "fleeing" || (t.level || 0) !== (p.level || 0)) return 0;
+  // (Flying clear over the truck off a hill crest, or it over the car: no
+  // contact; jumps.js.)
+  if ((p.air || t.air) && clearAbove(sim, p, t, TRUCK_ROOF)) return 0;
   const contact = policeContact(p, t);
   if (!contact) return 0;
   t.lastContactAt = sim.elapsed;
