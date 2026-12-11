@@ -722,14 +722,73 @@ export class SoundSystem {
   // CHAOS MODE mission banner cues (ui/mission-banner.js), played when the
   // card appears: a new mission - a short rising two-note alert; a mission
   // cleared - a bright fanfare over a low thump.
+  // CHAOS MODE mission cards (ui/mission-banner.js): their own short
+  // jingles, outside the effects' voice cap so a busy chase (explosions,
+  // crashes) never swallows them; the music steps back under each one.
+  //   start  a rising two-note call with a soft swell
+  //   clear  a bright major arpeggio with a shimmer on top
+  //   fail   a falling minor figure
+  //   end    a quiet airy swish as the card leaves
   missionCue(kind) {
+    if (!this.context || this.muted || !this.available || this.context.state !== "running" || !this.compressor) return;
+    const c = this.context, t0 = c.currentTime + 0.01;
+    const note = (hz, at, len, { type = "triangle", amp = 0.09, glide = 0 } = {}) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(hz, t0 + at);
+      if (glide) o.frequency.exponentialRampToValueAtTime(hz * glide, t0 + at + len);
+      g.gain.setValueAtTime(0, t0 + at);
+      g.gain.linearRampToValueAtTime(amp, t0 + at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+      o.connect(g);
+      g.connect(this.compressor);
+      o.start(t0 + at);
+      o.stop(t0 + at + len + 0.03);
+      o.onended = () => {
+        o.disconnect();
+        g.disconnect();
+      };
+    };
+    const air = (at, len, f0, f1, amp) => {
+      if (!this.noise) return;
+      const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      src.buffer = this.noise;
+      f.type = "bandpass";
+      f.Q.value = 1.4;
+      f.frequency.setValueAtTime(f0, t0 + at);
+      f.frequency.exponentialRampToValueAtTime(f1, t0 + at + len);
+      g.gain.setValueAtTime(0, t0 + at);
+      g.gain.linearRampToValueAtTime(amp, t0 + at + len * 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+      src.connect(f);
+      f.connect(g);
+      g.connect(this.compressor);
+      src.start(t0 + at, Math.random() * 0.5);
+      src.stop(t0 + at + len + 0.03);
+      src.onended = () => {
+        src.disconnect();
+        f.disconnect();
+        g.disconnect();
+      };
+    };
     if (kind === "start") {
-      this.voice("whoosh", 0.35, 200, 0);
-      [587, 880].forEach((hz, i) => this.voice("tone", 0.5, hz, 0.02 + i * 0.11));
+      this.duck(0.35, 0.5);
+      air(0, 0.35, 500, 2600, 0.05);
+      note(587, 0.05, 0.2, { amp: 0.08 });
+      note(880, 0.17, 0.38, { amp: 0.09 });
+      note(1760, 0.17, 0.3, { type: "sine", amp: 0.025 });
     } else if (kind === "clear") {
-      this.voice("thud", 0.5, 200, 0);
-      [523, 659, 784, 1047, 1319].forEach((hz, i) => this.voice("tone", 0.6, hz, i * 0.075));
-      this.voice("tone", 0.45, 1568, 0.42);
+      this.duck(0.45, 0.8);
+      [523, 659, 784, 1047].forEach((hz, i) => note(hz, i * 0.07, 0.24, { amp: 0.085 }));
+      note(1319, 0.3, 0.55, { amp: 0.08 });
+      note(2637, 0.32, 0.45, { type: "sine", amp: 0.02 });
+      air(0.28, 0.5, 3000, 7000, 0.03);
+    } else if (kind === "fail") {
+      this.duck(0.35, 0.6);
+      [494, 415, 330].forEach((hz, i) => note(hz, i * 0.12, 0.26, { amp: 0.08 }));
+      note(247, 0.36, 0.5, { type: "sine", amp: 0.07, glide: 0.85 });
+    } else if (kind === "end") {
+      air(0, 0.3, 2400, 600, 0.03);
     }
   }
   finish(success, sim) {

@@ -7,7 +7,8 @@ import { test, expect } from "@playwright/test";
 //    out through the gate) shows the GOLD trophy popup and unlocks CHAOS;
 //  - CHAOS MODE: the mission card (title, progress, completed count, clock),
 //    a mission completed by the player's own destruction -> the green
-//    completion line, the count goes up, the next mission at once;
+//    completion card, the count goes up, the game runs on through a
+//    breather, then exactly one next mission (no pause at any point);
 //  - wrecked: the results (missions, buildings, map / car bests), RETRY.
 const OUT = "test-results/v79";
 
@@ -126,6 +127,15 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a CHAOS run
   await page.screenshot({ path: `${OUT}/${info.project.name}-chaos-clear.png` });
   v = await view();
   expect(v.done).toBe(before.done + 1);
+  // The breather: no mission, the game time still running.
+  expect(v.id).toBeFalsy();
+  const t0 = await page.evaluate(() => window.__CHASE__.sim.elapsed);
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => window.__CHASE__.sim.elapsed)).toBeGreaterThan(t0 + 0.8);
+  await expect(page.locator("#obj-label")).toHaveText("다음 미션까지");
+  // Then exactly one next mission.
+  await page.waitForFunction(() => !!window.__CHASE__.sim.chaosRun.current, null, { timeout: 15000 });
+  v = await view();
   expect(v.serial).toBe(before.serial + 1);
   expect(v.id).not.toBe("police");
   await expect(banner).toHaveClass(/start/, { timeout: 15000 });

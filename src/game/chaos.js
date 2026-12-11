@@ -216,7 +216,10 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
   addScore(c, ((S[kind] ?? S.prop) + (chainDepth > 0 ? S.chainLink : 0)) * k.multiplier);
   scorePopup(sim, c.score - before, x, y, z, kind);
   // (CHAOS MODE: the mission in play counts the player's destruction.)
-  c.onDestroyed?.({ kind, key, x, z, chainDepth });
+  // (chainAt: when the chain reaction this link belongs to began - blast.js
+  // keeps it while a chain plays out - so a mission started meanwhile
+  // can tell an old chain from one of its own.)
+  c.onDestroyed?.({ kind, key, x, z, chainDepth, chainAt: chainDepth > 0 ? sim.chainRootAt ?? now : now });
   return true;
 }
 

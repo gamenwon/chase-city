@@ -22,7 +22,9 @@ export class TargetRenderer {
     this.group.add(this.car);
     // TARGET plate: the name and three segments (one per valid hit in a
     // CHAOS mission; the health share elsewhere).
-    this.plate = new HpPlate(scene, { width: 0.27, label: "TARGET", segments: 3, screen: true });
+    // (The same size as the DESTROYER's bar: world-sized, 6 m wide.)
+    this.plate = new HpPlate(scene, { width: 6, label: "TARGET", segments: 3 });
+    this.plate.sprite.center.set(0.5, 0);
     // Marker: an inverted pyramid bobbing over the roof, and a road ring.
     const markMat = new THREE.MeshBasicMaterial({ color: 0xff3048 });
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.3, 4), markMat);

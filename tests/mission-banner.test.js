@@ -26,18 +26,19 @@ const run = (q, sim, until, dt = 1 / 60) => {
   return seen;
 };
 
-test("mission banner: start -> ~2 s card, clear -> ~1.5 s card with the reward, then the next start", () => {
+test("mission banner: start card (name, place), clear card with the reward, then the next start", () => {
   const sim = fakeSim(), q = new BannerQueue();
   sim.start("police", "경찰차 3대 파괴");
-  let seen = run(q, sim, 3);
+  let seen = run(q, sim, BANNER.start + 0.5);
   assert.equal(seen.length, 1);
   assert.deepEqual([seen[0].kind, seen[0].title, seen[0].sub], ["start", "MISSION 01", "경찰차 3대 파괴"]);
   assert.equal(seen[0].len, BANNER.start);
   assert.equal(q.update(sim), null, "gone after its time");
-  // Cleared; the next mission starts in the same step (as chaos-run does).
+  // Cleared, and (even if) the next mission started in the same step: the
+  // clear card first, then the next start - never both at once.
   sim.done({ kind: "item", item: "shield", amount: 1 }, 300, 2);
   sim.start("lighthouse", "등대 무너뜨리기");
-  seen = run(q, sim, 8);
+  seen = run(q, sim, 12);
   assert.deepEqual(seen.map((s) => s.kind), ["clear", "start"]);
   assert.deepEqual([seen[0].title, seen[0].sub, seen[0].extra], ["MISSION CLEAR!", "SHIELD +1", "BONUS +300 · STREAK ×2"]);
   assert.ok(Math.abs(seen[1].at - seen[0].at - BANNER.clear) < 0.05, "next announcement right after the clear");

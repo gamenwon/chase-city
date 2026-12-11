@@ -115,7 +115,8 @@ export class PickupRenderer {
     let best = sim.mission?.definition.guide?.(sim) || null;
     // (only: the mission's target is the one to go to, e.g. CARGO RUN's
     // drop zone with a full car; no nearer crate takes the arrow.)
-    if (!best?.only) for (const item of list)
+    // (CHAOS MODE: only the mission's own target, nothing between missions.)
+    if (!best?.only && !sim.chaosRun) for (const item of list)
       if (
         !item.taken &&
         !item.locked &&

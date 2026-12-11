@@ -1,7 +1,7 @@
 // Gameplay refinement: the CHAOS target truck (three valid hits, one bar
 // segment each), ARMORED's frontal power and push resistance, SPEED BOMB
-// throwing wrecks outward, and the mission banner's own clock (the game
-// holds while a card is up).
+// throwing wrecks outward, and the mission banner's own clock (display
+// only: the game runs on under it).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
@@ -197,15 +197,15 @@ test("SPEED BOMB: wrecks round the blast slide outward and stay in the world, ne
   assert.ok((s.itemStats.wrecksBlasted || 0) >= 1);
 });
 
-test("mission banner: runs on the clock it is given (the game holds while a card is up)", () => {
+test("mission banner: runs on the clock it is given (display only: the game never holds for it)", () => {
   const sim = { elapsed: 5, maxHp: 100, chaosRun: { completed: 0, current: { id: "targetCar", def: { title: () => "타깃 차량 처치" }, inst: {}, serial: 1 }, flash: null } };
   const q = new BannerQueue();
   // Game time frozen at 5 s; the banner's own clock moves on.
   let c = q.update(sim, 0);
   assert.equal(c.kind, "start");
   assert.equal(c.mission, "targetCar");
-  assert.equal(BANNER.start, 2.5);
-  c = q.update(sim, 2.4);
-  assert.ok(c, "still up at 2.4 s");
-  assert.equal(q.update(sim, 2.6), null, "gone after 2.5 s, with game time still at 5 s");
+  assert.equal(BANNER.start, 3);
+  c = q.update(sim, 2.9);
+  assert.ok(c, "still up at 2.9 s");
+  assert.equal(q.update(sim, 3.1), null, "gone after 3 s of its own clock");
 });

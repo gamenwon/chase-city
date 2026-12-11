@@ -69,4 +69,45 @@ export class HpPlate {
   at(x, y, z) {
     this.sprite.position.set(x, y, z);
   }
+  // Where it is on screen (NDC box) from `camera`, or null (behind it).
+  screenBox(camera, v = new THREE.Vector3()) {
+    const s = this.sprite;
+    v.copy(s.position).applyMatrix4(camera.matrixWorldInverse);
+    const depth = -v.z;
+    if (depth <= 0.1) return null;
+    const t = Math.tan(((camera.fov || 50) * Math.PI) / 360);
+    // (World-sized: shrinks with distance; screen-sized: fixed.)
+    const k = s.material.sizeAttenuation ? 1 / (depth * t) : 1 / t;
+    const h = s.scale.y * k, w = (s.scale.x * k) / (camera.aspect || 1);
+    v.copy(s.position).project(camera);
+    return { x0: v.x - w / 2, x1: v.x + w / 2, y0: v.y - s.center.y * h, h };
+  }
+}
+
+// Plates over vehicles close together (the player's HP bar by the TARGET
+// truck while ramming it, the boss next to them) must not cover each
+// other: in order, each visible plate that overlaps one already placed is
+// raised on screen (its own anchor stays) by its height until it is clear.
+const BASE_CENTER = new WeakMap();
+export function separatePlates(plates, camera) {
+  const placed = [], v = new THREE.Vector3();
+  for (const p of plates) {
+    if (!p) continue;
+    const c = p.sprite.center;
+    if (!BASE_CENTER.has(p)) BASE_CENTER.set(p, c.y);
+    c.y = BASE_CENTER.get(p);
+    if (!p.visible) continue;
+    const b = p.screenBox(camera, v);
+    if (!b) continue;
+    const gap = b.h * 0.12;
+    const hits = (y0) => placed.some((q) => b.x0 < q.x1 && b.x1 > q.x0 && y0 < q.y0 + q.h + gap && y0 + b.h + gap > q.y0);
+    let y0 = b.y0;
+    for (let k = 0; k < 4 && hits(y0); k++) {
+      // (Up past the highest plate it touches.)
+      const top = Math.max(...placed.filter((q) => b.x0 < q.x1 && b.x1 > q.x0 && y0 < q.y0 + q.h + gap && y0 + b.h + gap > q.y0).map((q) => q.y0 + q.h));
+      y0 = top + gap;
+    }
+    if (y0 !== b.y0) c.y -= (y0 - b.y0) / b.h;
+    placed.push({ x0: b.x0, x1: b.x1, y0, h: b.h });
+  }
 }

@@ -38,6 +38,7 @@ const step = (s, n = 1, input = {}) => {
 };
 // Drive the car to (x, z) on its own road (a legal teleport for the test:
 // the rules under test are the mission's, not the driving).
+const secs = (s, t) => step(s, Math.round(t * 60));
 const putAt = (s, x, z) => Object.assign(s.player, { x, z, y: 0, level: 0, vx: 0, vz: 0, speed: 0 });
 
 // ------------------------------------------------------------ registry --
@@ -273,7 +274,7 @@ test("CHAOS MODE: no helicopter, no survival score, police by time stages (cappe
   assert.equal(CHAOS_RUN.stages[0].roadblocks || CHAOS_RUN.stages[0].boss || CHAOS_RUN.stages[0].barricades, false, "an easy start");
 });
 
-test("CHAOS MODE: a long run - missions one after another, stages climb and stop, never a helicopter, survival scores nothing", { timeout: 600000 }, () => {
+test("CHAOS MODE: a long run - missions one after another (a breather between), stages climb and stop, never a helicopter, survival scores nothing", { timeout: 600000 }, () => {
   const s = make("port", 2, CHAOS_MISSION, "monster");
   const run = s.chaosRun;
   let maxFleet = 0, idle = 0, heli = 0, emptyFor = 0;
@@ -288,7 +289,8 @@ test("CHAOS MODE: a long run - missions one after another, stages climb and stop
     maxFleet = Math.max(maxFleet, s.police.length);
     if (!run.current) emptyFor++;
     else emptyFor = 0;
-    assert.ok(emptyFor < 60, "never a second without a mission");
+    // (Between missions only the breather, then a new one within a second.)
+    assert.ok(emptyFor < 60 * (CHAOS_RUN.nextDelay[1] + 1), "never long without a mission");
   }
   void idle;
   assert.equal(heli, 0, "no helicopter in CHAOS MODE");
@@ -346,7 +348,7 @@ test("CHAOS MODE: a target destroyed by someone else mid-mission -> replaced at 
   assert.equal(chaosMission("hotdog").available(s, run)?.b === b, false, "that shop is never offered again");
 });
 
-test("CHAOS MODE: the player's destruction completes destruction missions; reward + bonus at once, next mission immediately", () => {
+test("CHAOS MODE: the player's destruction completes destruction missions; reward + bonus at once, the next mission after the breather (one, never two)", () => {
   for (const [map, id] of [["downtown", "gasStation"], ["downtown", "hotdog"], ["port", "rumWarehouse"], ["port", "lighthouse"], ["downtown", "buildings"], ["downtown", "police"], ["port", "chain"]]) {
     const s = make(map, 1, CHAOS_MISSION, "starter", { live: true });
     const run = s.chaosRun;
@@ -373,8 +375,17 @@ test("CHAOS MODE: the player's destruction completes destruction missions; rewar
     assert.equal(run.completed, 1, `${map} ${id} completed`);
     assert.ok(s.chaos.score >= before + REWARDS.bonus, "mission bonus");
     assert.ok(run.history[run.history.length - 1].reward, "a reward");
-    assert.ok(run.current && run.current.serial > 1, "the next mission at once");
+    assert.equal(run.current, null, "no next mission yet: the breather");
     assert.ok(chaosRunView(s).flash, "a short completion banner");
+    const wait = run.nextAt - s.elapsed;
+    assert.ok(wait >= CHAOS_RUN.nextDelay[0] - 1.05 && wait <= CHAOS_RUN.nextDelay[1], `breather ${wait.toFixed(2)} s`);
+    // The game runs on meanwhile; nothing new is started before it ends.
+    const serial = run.serial;
+    secs(s, Math.max(0, wait - 0.3));
+    assert.equal(run.current, null, "still the breather");
+    assert.equal(run.serial, serial, "nothing picked during it");
+    secs(s, 1.5);
+    assert.ok(run.current && run.serial === serial + 1, "then exactly one next mission");
     void slots;
   }
 });
@@ -465,7 +476,7 @@ test("CHAOS MODE: BIG COIN missions use the coin vans (rammed, coins picked up);
   assert.equal(run.completed, 1);
   // BOSS: summoned; down -> done.
   s.elapsed = 100;
-  run.current.def.stop?.(s, run, run.current.inst);
+  run.current?.def.stop?.(s, run, run.current.inst);
   run.current = null;
   assert.ok(startMission(s, run, chaosMission("boss")));
   assert.equal(s.pressure.boss, true);
@@ -492,6 +503,78 @@ test("CHAOS MODE: only player-made destruction scores; combo and chain bonus; ma
   const now = s.chaos.score;
   chaosDestroyed(s, "prop", "c", p.x + 3, p.z, 0, true);
   assert.equal(s.chaos.score, now);
+});
+
+test("CHAOS MODE: a chain mission counts only chain explosions that began after it started", () => {
+  const s = make("downtown", 2, CHAOS_MISSION, "starter");
+  const run = s.chaosRun;
+  run.current.def.stop?.(s, run, run.current.inst);
+  run.current = null;
+  const p = s.player;
+  // A chain reaction set off before the mission: its links go off after.
+  s.chainRootAt = s.elapsed;
+  secs(s, 0.5);
+  assert.ok(startMission(s, run, chaosMission("chain")));
+  const m = run.current.inst;
+  for (let k = 0; k < 4; k++) chaosDestroyed(s, "police", `old-${k}`, p.x + 3, p.z, 1 + (k % 2), true);
+  s.chainRootAt = undefined;
+  secs(s, 0.2);
+  assert.equal(m.have, 0, "the old chain's links are not this mission's");
+  assert.equal(run.completed, 0, "not completed at its start");
+  // A chain the player sets off now: counted.
+  secs(s, 0.5);
+  s.chainRootAt = s.elapsed;
+  for (let k = 0; k < m.need; k++) chaosDestroyed(s, "police", `new-${k}`, p.x + 3, p.z, 1, true);
+  s.chainRootAt = undefined;
+  secs(s, 0.2);
+  assert.equal(run.completed, 1, "its own chain completes it");
+});
+
+test("CHAOS MODE: blasts carry when their chain began (chainAt) down every link", () => {
+  const s = make("downtown", 2, CHAOS_MISSION, "starter");
+  const p = s.player;
+  const p0 = { x: p.x, z: p.z };
+  secs(s, 1);
+  const t0 = s.elapsed;
+  s.events.push({ id: ++s.eventId, type: "explosion", cause: "player", x: p0.x + 40, z: p0.z, time: t0, delay: 0, chainDepth: 0 });
+  const roots = [];
+  const was = s.chaos.onDestroyed;
+  s.chaos.onDestroyed = (ev) => {
+    if (ev.chainDepth > 0) roots.push(ev.chainAt);
+    was(ev);
+  };
+  // Park police cars round the blast so it sets off links.
+  for (const [i, c] of s.police.slice(0, 2).entries()) Object.assign(c, { x: p0.x + 40 + (i ? 2 : -2), z: p0.z + 1, health: 5, state: "active" });
+  secs(s, 3);
+  // (Only this blast's links: the ones round it.)
+  const links = s.events.filter((e) => e.type === "explosion" && e.chainDepth > 0 && Math.hypot(e.x - (p0.x + 40), e.z - p0.z) < 15);
+  assert.ok(links.length >= 1, "the blast set off a link");
+  for (const e of links) assert.equal(e.chainAt, t0, "a link keeps its chain's start");
+  assert.ok(roots.includes(t0), "reported with it");
+});
+
+test("CHAOS MODE: a timed mission whose clock runs out is lost - no reward, streak broken, the next one after the breather", () => {
+  const s = make("downtown", 3, CHAOS_MISSION, "starter");
+  s.policeEnabled = false;
+  s.police = [];
+  const run = s.chaosRun;
+  run.current.def.stop?.(s, run, run.current.inst);
+  run.current = null;
+  assert.ok(startMission(s, run, chaosMission("checkpoint")));
+  const m = run.current.inst;
+  assert.ok(m.limit >= 20 && m.limit <= 45, `a clock (${m.limit} s)`);
+  assert.ok(chaosRunView(s).time, "shown on the card");
+  run.streak = 3;
+  secs(s, m.limit + 0.2);
+  assert.equal(run.failed, 1);
+  assert.equal(run.completed, 0);
+  assert.equal(run.streak, 0);
+  const last = run.history[run.history.length - 1];
+  assert.deepEqual([last.how, last.reward], ["timeout", null], "no reward");
+  assert.equal(run.current, null, "the breather");
+  assert.ok(!s.pickups.includes(m.cp), "its checkpoint cleared away");
+  secs(s, CHAOS_RUN.nextDelay[1] + 1);
+  assert.ok(run.current, "then the next mission");
 });
 
 test("CHAOS MODE: the pool is data - every entry has the fields the sequencer needs", () => {

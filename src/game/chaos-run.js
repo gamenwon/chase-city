@@ -7,7 +7,9 @@
 //               world as it is now (never a destroyed or missing target,
 //               not the same kind twice in a row), revalidated every half
 //               second; an impossible one is replaced at once with no
-//               penalty; the next one starts the moment one is done
+//               penalty; after one is done (or its clock runs out) the
+//               next one comes after a short breather (nextDelay), the
+//               game running on meanwhile
 //   rewards     REWARDS: on each completion, one item (or a repair) and a
 //               mission bonus; never past an item's cap
 //   difficulty  STAGES: by survival time, capped (police cars, armoured
@@ -42,6 +44,10 @@ export const CHAOS_RUN = Object.freeze({
   weights: Object.freeze({ destroy: 3, combat: 2, collect: 2, deliver: 1.5, escape: 1.5 }),
   uniqueBonus: 1.5,
   avoidRecent: 2, // the last n mission ids are not picked again (if anything else can be)
+  // After a mission is cleared (or failed): this many seconds [min, max]
+  // of free play before the next one starts. One mission at a time: none
+  // is picked while the wait runs.
+  nextDelay: Object.freeze([6, 8]),
 });
 
 export const REWARDS = Object.freeze({
@@ -89,6 +95,9 @@ export function createChaosRun(sim) {
     bestStreak: 0,
     rewards: { heal: 0, repair: 0, shield: 0, exclusive: 0, score: 0 },
     flash: null, // { text, reward, at } the completion banner
+    failed: 0, // timed missions whose clock ran out
+    failFlash: null, // { text, at } the last one
+    nextAt: 0, // no mission is started before this (the breather)
     feed: [],
   };
   sim.chaosRun = run;
@@ -124,6 +133,9 @@ export function createChaosRun(sim) {
 export function chaosRunEvent(sim, ev) {
   const run = sim.chaosRun, m = run?.current;
   if (!m || sim.result) return;
+  // (A link of a chain reaction that began before this mission started -
+  // the last one's explosions still going off - is not this mission's.)
+  if (ev.type === "destroyed" && ev.chainDepth > 0 && ev.chainAt != null && ev.chainAt < m.startedAt - 1e-6) return;
   m.def.event?.(sim, run, m.inst, ev);
 }
 
@@ -205,7 +217,30 @@ function complete(sim, run) {
   sim.events.push({ id: ++sim.eventId, type: "chaosMission", phase: "done", mission: m.id, reward: reward.kind, bonus, time: now });
   if (sim.events.length > 64) sim.events.shift();
   stopMission(sim, run, "done");
-  nextMission(sim, run);
+  breather(sim, run);
+}
+
+// The wait before the next mission (the game runs on; nothing is picked
+// until it is over).
+function breather(sim, run) {
+  const [a, b] = CHAOS_RUN.nextDelay;
+  run.nextAt = Math.round((sim.elapsed + a + sim.random() * (b - a)) * 100) / 100;
+  run.checkAt = run.nextAt;
+}
+
+// A timed mission whose clock ran out: no reward, the streak broken, the
+// next one after the same breather.
+function fail(sim, run) {
+  const m = run.current, c = sim.chaos, now = sim.elapsed;
+  run.failed = (run.failed || 0) + 1;
+  run.streak = 0;
+  run.failFlash = { text: m.def.title(m.inst), at: now };
+  c.feed.push({ text: "TIME OVER", kind: "mission", time: now });
+  if (c.feed.length > 6) c.feed.shift();
+  sim.events.push({ id: ++sim.eventId, type: "chaosMission", phase: "fail", mission: m.id, time: now });
+  if (sim.events.length > 64) sim.events.shift();
+  stopMission(sim, run, "timeout");
+  breather(sim, run);
 }
 
 // The mission's reward: its preferred item, else a repair, else score.
@@ -251,7 +286,8 @@ export function updateChaosRun(sim) {
   // The mission in play.
   const m = run.current;
   if (!m) {
-    if (now >= run.checkAt) {
+    // (The breather after a mission: nothing new until it is over.)
+    if (now >= run.checkAt && now >= (run.nextAt ?? 0)) {
       run.checkAt = now + CHAOS_RUN.checkEvery;
       nextMission(sim, run);
     }
@@ -259,6 +295,7 @@ export function updateChaosRun(sim) {
   }
   m.def.tick?.(sim, run, m.inst);
   if (m.inst.have >= m.inst.need) return complete(sim, run);
+  if (m.inst.limit && now - m.startedAt >= m.inst.limit) return fail(sim, run);
   if (now >= run.checkAt) {
     run.checkAt = now + CHAOS_RUN.checkEvery;
     if (!m.def.valid(sim, run, m.inst)) {
@@ -276,11 +313,17 @@ export function chaosRunView(sim) {
   const run = sim.chaosRun;
   if (!run) return null;
   const m = run.current;
+  const wait = !m && run.nextAt > sim.elapsed ? Math.ceil(run.nextAt - sim.elapsed - 1e-6) : 0;
+  const limit = m?.inst.limit || 0;
   return {
-    title: m ? m.def.title(m.inst) : "다음 미션 준비 중",
+    title: m ? m.def.title(m.inst) : wait ? `다음 미션까지 ${wait}초` : "다음 미션 준비 중",
     category: m?.category || null,
     have: m?.inst.have ?? 0,
     need: m?.inst.need ?? 0,
+    wait,
+    // (A timed mission: its clock.)
+    time: limit ? { left: Math.max(0, limit - (sim.elapsed - m.startedAt)), total: limit } : null,
+    failed: run.failed || 0,
     completed: run.completed,
     elapsed: sim.elapsed,
     stage: run.stage.index + 1,
@@ -288,9 +331,26 @@ export function chaosRunView(sim) {
     markers: m ? m.def.markers?.(sim, run, m.inst) || [] : [],
   };
 }
+// The guide panel's names for the markers' labels (a brand's name - a
+// landmark, a shop - is shown as it is).
+const GUIDE_NAMES = Object.freeze({
+  GAS: "주유소",
+  LIGHTHOUSE: "등대",
+  BUILDING: "건물",
+  PILLAR: "고가도로 기둥",
+  POLICE: "경찰차",
+  BOSS: "보스 트럭",
+  BOOM: "폭발물",
+  TARGET: "타깃 트럭",
+  "BIG COIN": "BIG COIN",
+  "COIN VAN": "코인 밴",
+  CARGO: "화물",
+  DROP: "배달 목적지",
+  CHECKPOINT: "체크포인트",
+});
 export function chaosRunGuide(sim) {
   const v = chaosRunView(sim);
   const q = v?.markers?.[0];
-  return q ? { x: q.x, z: q.z, y: q.y, name: q.label, only: true, color: 0xff5a3c } : null;
+  return q ? { x: q.x, z: q.z, y: q.y, name: GUIDE_NAMES[q.label] || q.label || "목표", only: true } : null;
 }
 export { chaosMission, ITEM_CONFIG };

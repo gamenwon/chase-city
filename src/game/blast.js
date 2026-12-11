@@ -47,7 +47,23 @@ const jitter = (sim) => BLAST.delay[0] + Math.random() * (BLAST.delay[1] - BLAST
 // Called every simulation step (after cars have moved and crashed).
 export function updateBlasts(sim) {
   const now = sim.elapsed;
-  const later = (seconds, run) => (sim.blastQueue ||= []).push({ at: now + seconds, run });
+  // Each blast and each delayed link keeps the time its chain reaction
+  // began (the first explosion's): while one runs, sim.chainRootAt says it,
+  // and explosions it sets off carry it on (chainAt). CHAOS MODE uses it
+  // to keep a chain that began before a mission out of its count.
+  let root = null;
+  const later = (seconds, run) => (sim.blastQueue ||= []).push({ at: now + seconds, run, root });
+  const within = (r, fn) => {
+    const before = sim.eventId, prev = sim.chainRootAt;
+    root = r;
+    sim.chainRootAt = r;
+    try {
+      fn();
+    } finally {
+      sim.chainRootAt = prev;
+    }
+    for (const n of sim.events) if (n.id > before && n.type === "explosion" && n.chainAt == null) n.chainAt = r;
+  };
   for (const e of sim.events) {
     if (e.type !== "explosion" || e.blasted) continue;
     // A dust cloud (a structure coming down) is not a blast: what it hits
@@ -58,12 +74,12 @@ export function updateBlasts(sim) {
     }
     if (now + 1e-9 < e.time + (e.delay || 0)) continue;
     e.blasted = true;
-    applyBlast(sim, e, later);
+    within(e.chainAt ?? e.time, () => applyBlast(sim, e, later));
   }
   if (sim.blastQueue?.length) {
     const due = sim.blastQueue.filter((q) => now + 1e-9 >= q.at);
     sim.blastQueue = sim.blastQueue.filter((q) => now + 1e-9 < q.at);
-    for (const q of due) q.run();
+    for (const q of due) within(q.root ?? now, q.run);
   }
 }
 
@@ -99,6 +115,9 @@ export function applyBlast(sim, e, later) {
       c.doomed = true;
       c.lastDamageCause = e.bomb ? "bomb" : "blast";
       c.blastDepth = depth;
+      // (The chain it belongs to, however it goes up - the queued link
+      // below or its own crash first.)
+      c.blastRootAt = sim.chainRootAt ?? e.chainAt ?? e.time;
       later(jitter(sim), () => {
         c.doomed = false;
         if (c.state === "active") sim.explodePolice(c);

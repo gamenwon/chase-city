@@ -642,8 +642,13 @@ export class Simulation {
     const c = car;
     const depth = c.blastDepth || 0;
     this.stats.explosions++;
+    // (A link of a chain: the time its chain began, for CHAOS MODE - blast.js.)
+    const rootAt = depth > 0 ? c.blastRootAt ?? this.chainRootAt : null;
+    const outerRoot = this.chainRootAt;
+    if (rootAt != null) this.chainRootAt = rootAt;
     // (CITY CHAOS: a car the player rammed or crushed is the player's.)
     if (this.chaos) chaosDestroyed(this, "police", `police:${c.id}:${c.generation ?? 0}`, c.x, c.z, depth, ["rammed", "crushed", "bomb"].includes(c.lastDamageCause), (c.y || 0) + 2.4);
+    this.chainRootAt = outerRoot;
     awardCoins(this, `police:${c.id}:${c.generation ?? 0}`, "police", c.x, c.z, depth, (c.y || 0) + 2.4);
     if (c.lastDamageCause === "blast") this.stats.chainExplosions++;
     const crashSpeed = Math.hypot(c.vx, c.vz);
@@ -676,6 +681,7 @@ export class Simulation {
       time: this.elapsed,
       delay: 0,
       chainDepth: depth,
+      ...(rootAt != null ? { chainAt: rootAt } : {}),
       playerX: this.player.x,
       playerZ: this.player.z,
     };
@@ -1078,8 +1084,13 @@ export class Simulation {
         // a legitimate arrest.)
         const cordon = c.mode === "contain" || this.arrest > 0;
         // BULLDOZER: a police car met by the blade is shoved aside (not in
-        // a cordon holding the car for an arrest: that stays one).
-        const blade = this.blade && !cordon ? bladeFactor(this, nx, nz) : 1;
+        // a cordon holding the car for an arrest: that stays one). The
+        // cordon's own cars drive as blockers (mode "block", not
+        // "contain"): they are that cordon too, before the countdown
+        // starts - else the blade (and the arrest's escape probe, which
+        // drives the same blade) breaks every cordon before it can arrest.
+        const arrestCordon = cordon || (c.blockKind === "cordon" && !!c.blockId);
+        const blade = this.blade && !arrestCordon ? bladeFactor(this, nx, nz) : 1;
         const share = braced ? (car.breakBlocks && !cordon ? (blade > 1 ? 0.45 : 0.12) : 0) : cordon ? Math.min(0.2, 0.2 * mass) : blade > 1 ? 0.9 : Math.min(0.75, Math.max(0.08, 0.2 + ((mass - 1) / 1.5) * 0.5));
         p.x -= nx * (depth * (1 - share) + 0.001);
         p.z -= nz * (depth * (1 - share) + 0.001);

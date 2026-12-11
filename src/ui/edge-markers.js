@@ -9,7 +9,7 @@
 // arrow is re-aimed from where it ended up toward the target, so the
 // direction stays true. Markers also keep apart from each other.
 
-const HUD_PARTS = ["#hud-score", "#objective", "#pause", "#hp-box", "#items .item", "#touch .steering button", "#mission-banner", "#chaos-pop"];
+const HUD_PARTS = ["#hud-score", "#objective", "#pause", "#hp-box", "#items .item", "#touch .steering button", "#mission-banner", "#chaos-pop", "#escape-guidance"];
 const PAD = 6; // px kept round a HUD box
 const SIZE = 46; // px a marker takes (arrow and distance)
 const EDGE = 28; // px from the screen edge

@@ -92,8 +92,12 @@ export class Interface {
       b.addEventListener("contextmenu", (e) => e.preventDefault());
     });
     window.addEventListener("keydown", (e) => {
-      const slot = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
-      if (slot != null && !e.repeat && document.body.classList.contains("playing")) fire(slot);
+      // (By the key's position, or by the character it types: keyboards
+      // whose top row is not plain digits.)
+      const slot = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code] ?? { 1: 0, 2: 1, 3: 2 }[e.key];
+      if (slot == null || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !document.body.classList.contains("playing")) return;
+      e.preventDefault();
+      fire(slot);
     });
   }
   // The car's slots (sim.slots): the third button becomes its own item.
@@ -121,10 +125,6 @@ export class Interface {
     });
     this.slotIds = [...slots];
     this.itemButtons = Object.fromEntries(slots.map((id, i) => [id, this.slotButtons[i]]));
-  }
-  // CHAOS MODE: a mission card is up (the game waits for it).
-  get holding() {
-    return !!this.banner?.holding;
   }
   update(sim, escapeView = null) {
     const e = this.elements;
@@ -183,6 +183,7 @@ export class Interface {
     if (notice.textContent !== note) notice.textContent = note;
     const guidance = document.querySelector("#escape-guidance");
     // (Not over the result screen.)
+    const wasHidden = guidance.hidden;
     guidance.hidden = !escapeView || !!sim.result;
     if (escapeView && !sim.result) {
       document.querySelector("#escape-arrow").style.transform =
@@ -190,6 +191,15 @@ export class Interface {
       document.querySelector("#escape-distance").textContent =
         `${Math.ceil(escapeView.distance)} m`;
       document.querySelector("#escape-name").textContent = escapeView.name;
+      // (Right under the mission card, whatever height it has in this
+      // layout: never over it.)
+      const now = performance.now();
+      if (wasHidden || now - (this.guideTopAt || 0) > 250) {
+        this.guideTopAt = now;
+        const ob = document.getElementById("objective")?.getBoundingClientRect();
+        const top = ob && ob.height ? `${Math.round(ob.bottom + 6)}px` : "";
+        if (guidance.style.top !== top) guidance.style.top = top;
+      }
       // (CARGO RUN: the arrow in its target's colour.)
       const col = escapeView.color != null ? "#" + escapeView.color.toString(16).padStart(6, "0") : "";
       const arrow = document.querySelector("#escape-arrow");
@@ -324,8 +334,8 @@ export class Interface {
     }
     const E = this.chaosEls;
     // CHAOS MODE: the centred mission start / clear banner.
-    // (frameDt: real time while the game runs, from main.js; the game holds
-    // while a card is up - see holding.)
+    // (frameDt: real time while the game runs, from main.js; the game never
+    // waits for a card.)
     if (sim.chaosRun || this.banner)
       (this.banner ||= new MissionBanner((kind) => this.onMissionCue?.(kind), (s, card) => this.onMissionPortrait?.(s, card))).update(sim, this.frameDt || 0);
     if (!c) {
@@ -371,13 +381,19 @@ export class Interface {
       m.dataset.kind = q.kind;
       drawMarker(m, placeMarker(q, rects, placed, W, H), q.distance);
     });
+    // (Tags of targets close together stack instead of covering each other.)
+    const tagBoxes = [];
     E.tags.forEach((t, i) => {
       const q = tagged[i];
       t.hidden = !q;
       if (!q) return;
       t.style.setProperty("--c", q.color);
-      t.style.left = `${(q.sx * W).toFixed(0)}px`;
-      t.style.top = `${(q.sy * H).toFixed(0)}px`;
+      const x = q.sx * W;
+      let y = q.sy * H;
+      for (let k = 0; k < 4 && tagBoxes.some((b) => Math.abs(b.x - x) < 64 && Math.abs(b.y - y) < 20); k++) y -= 22;
+      tagBoxes.push({ x, y });
+      t.style.left = `${x.toFixed(0)}px`;
+      t.style.top = `${y.toFixed(0)}px`;
       if (t.textContent !== q.label) t.textContent = q.label;
     });
     this.markPlaced = placed;

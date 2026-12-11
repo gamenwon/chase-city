@@ -44,7 +44,19 @@ export const POOL = Object.freeze({
   // A destruction target's footprint margin for matching (m).
   margin: 4,
   bossCooldown: 150, // s between two BOSS missions
+  // Clocks (s) for the missions that are a run somewhere or a chase: a
+  // base plus so much per metre (straight line) or per coin. Run out and
+  // the mission is lost (no reward, streak broken; chaos-run.js), so a
+  // trip across town is a race, not a stroll.
+  limits: Object.freeze({
+    checkpoint: Object.freeze({ base: 12, perMetre: 0.15 }),
+    delivery: Object.freeze({ base: 20, perMetre: 0.15 }),
+    targetCar: 75,
+    bigCoins: Object.freeze({ base: 20, perCoin: 15 }),
+  }),
 });
+const L = POOL.limits;
+const clockOf = (q, metres) => Math.round(q.base + q.perMetre * metres);
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pickInt = (sim, [a, b]) => a + Math.floor(sim.random() * (b - a + 1));
@@ -310,7 +322,7 @@ export const CHAOS_MISSIONS = Object.freeze([
       if (!t) return null;
       t.serial = (sim.chaos.targetSerial = (sim.chaos.targetSerial || 0) + 1);
       sim.target = t;
-      return { need: 1, have: 0, t };
+      return { need: 1, have: 0, t, limit: L.targetCar };
     },
     tick(sim, run, m) {
       if (m.t.state === "wrecked") m.have = 1;
@@ -328,7 +340,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     reward: "repair",
     available: (sim) => (sim.layout.graph ? { n: pickInt(sim, POOL.bigCoins) } : null),
     start(sim, run, d) {
-      const m = { need: d.n, have: 0, base: bigTaken(sim), van: null };
+      const m = { need: d.n, have: 0, base: bigTaken(sim), van: null, limit: L.bigCoins.base + L.bigCoins.perCoin * d.n };
       spawnVan(sim, run, m);
       return m.van ? m : null;
     },
@@ -367,7 +379,7 @@ export const CHAOS_MISSIONS = Object.freeze([
       const box = { id: `chaos-box-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, cargo: true, chaos: true, tint: 0xf08a3c, state: "waiting", name: "CARGO" };
       const drop = { id: `chaos-drop-${run.serial}`, x: d.b.x, z: d.b.z, y: 0, taken: false, drop: true, locked: true, chaos: true, tint: 0xf08a3c, name: "DROP" };
       sim.pickups.push(box, drop);
-      return { need: 1, have: 0, box, drop, carried: false };
+      return { need: 1, have: 0, box, drop, carried: false, limit: clockOf(L.delivery, dist(sim.player, box) + dist(box, drop)) };
     },
     tick(sim, run, m) {
       const p = sim.player, D = POOL.delivery;
@@ -416,7 +428,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     start(sim, run, d) {
       const cp = { id: `chaos-cp-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, drop: true, chaos: true, tint: 0x4cd9a0, name: "CHECKPOINT" };
       sim.pickups.push(cp);
-      return { need: 1, have: 0, cp };
+      return { need: 1, have: 0, cp, limit: clockOf(L.checkpoint, dist(sim.player, cp)) };
     },
     tick(sim, run, m) {
       const p = sim.player;
@@ -457,4 +469,32 @@ function spawnVan(sim, run, m) {
   sim.carriers = sim.carriers.filter((q) => q.state === "wrecked").concat(t);
   m.van = t;
   m.vans = (m.vans || 0) + 1;
+}
+
+// Where a mission is played, for its start card: a short place name and
+// how far its marker is now.
+const PLACES = Object.freeze({
+  gasStation: "주유소",
+  hotdog: "핫도그 가게",
+  rumWarehouse: "럼 창고",
+  landmark: "랜드마크",
+  lighthouse: "항구 등대",
+  buildings: "주변 건물",
+  overpass: "고가도로 기둥",
+  police: "추격 중인 경찰차",
+  boss: "도심 도로 · 보스 트럭",
+  chain: "폭발물 주변",
+  targetCar: "도주 중인 타깃 트럭",
+  bigCoins: "코인 밴",
+  delivery: "화물 픽업 지점",
+  checkpoint: "체크포인트",
+});
+export function missionPlace(sim, run, m) {
+  if (!m) return "";
+  let name = PLACES[m.id] || "";
+  if (m.id === "landmark" && m.inst.label) name = `랜드마크 · ${m.inst.label}`;
+  if (m.id === "chain") name = m.def.markers(sim, run, m.inst)[0] ? "주유소 · 가스 저장소 주변" : "경찰차가 모인 곳";
+  const q = m.def.markers?.(sim, run, m.inst)?.[0];
+  const d = q ? Math.round(dist(q, sim.player)) : null;
+  return d != null ? `📍 ${name} · ${d} m` : name ? `📍 ${name}` : "";
 }

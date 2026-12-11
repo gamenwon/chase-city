@@ -39,7 +39,9 @@ function toolbox(g) {
 
 export class RepairRenderer {
   constructor(scene) {
-    this.hpBar = new HpPlate(scene, { width: 0.22, label: "HP", segments: 10, order: 41, screen: true });
+    // (The same size as the DESTROYER's bar: world-sized, 6 m wide.)
+    this.hpBar = new HpPlate(scene, { width: 6, label: "HP", segments: 10, order: 41 });
+    this.hpBar.sprite.center.set(0.5, 0);
     this.box = new THREE.InstancedMesh(pieceGeometry(toolbox), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, flatShading: true, emissive: 0x220000, emissiveIntensity: 0.4 }), 12);
     this.box.frustumCulled = false;
     this.box.count = 0;

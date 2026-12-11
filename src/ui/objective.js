@@ -45,12 +45,17 @@ export function objectiveView(sim) {
       // done and how long the run has lasted (no clock: it counts up).
       const v = chaosRunView(sim);
       if (!v) return { label: "CHAOS MODE", value: formatTime(sim.elapsed), bar: null, time: null, note: null };
+      const note = `✔ ${v.completed} · ⏱ ${formatTime(sim.elapsed)}`;
+      // (Between missions: the breather's countdown.)
+      if (!v.need) return { label: v.wait ? "다음 미션까지" : v.title, value: v.wait ? `${v.wait}초` : "-", bar: null, time: null, note, chaos: true };
       return {
         label: v.title,
         value: `${Math.min(v.have, v.need)} / ${v.need}`,
         bar: v.need > 1 ? { share: Math.min(1, v.have / v.need), kind: "progress" } : null,
-        time: null,
-        note: `✔ ${v.completed} · ⏱ ${formatTime(sim.elapsed)}`,
+        // (A timed mission - a checkpoint run, a delivery, a chase: its clock.)
+        time: v.time ? { left: v.time.left, total: v.time.total, text: formatTime(Math.ceil(v.time.left)), share: v.time.left / v.time.total } : null,
+        urgent: !!v.time && v.time.left < 8,
+        note,
         chaos: true,
       };
     }

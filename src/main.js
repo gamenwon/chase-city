@@ -646,7 +646,7 @@ function finishRun() {
 document.querySelector("#pause").addEventListener("click", pause);
 // Item slots (REPAIR / SHIELD / CLEAR): only while the game runs (a tap
 // on a paused or finished game does nothing and uses nothing).
-ui.bindItems((id) => (state === "running" && !ui.holding ? sim.useItem(id) : { ok: false, reason: "not-running" }));
+ui.bindItems((id) => (state === "running" ? sim.useItem(id) : { ok: false, reason: "not-running" }));
 // BGM and SFX: separate switches (options popup), each remembered.
 const soundKeys = { bgm: "chase-city-bgm", sfx: "chase-city-sfx" };
 const readSound = (k) => {
@@ -897,11 +897,8 @@ function frame(ms) {
   const last0 = last;
   if (state === "running" && last) govern(ms - last);
   last = ms;
-  // CHAOS MODE: while a mission card is up the game waits (no sim steps:
-  // cars, police, mission clocks and item timers all hold) and resumes by
-  // itself when the card goes.
-  const held = state === "running" && ui.holding;
-  if (state === "running" && !held) {
+  // (CHAOS MODE's mission cards never hold the game: it runs on under them.)
+  if (state === "running") {
     accumulator += dt;
     let steps = 0;
     while (accumulator >= STEP) {
@@ -947,16 +944,16 @@ function frame(ms) {
   } else frame.taken = 0;
   ui.update(sim, renderer?.guidanceView);
   // (The banner's clock: real time while the game runs, unclamped by
-  // MAX_DT so a slow device does not stretch the hold.)
+  // MAX_DT so a slow device does not stretch a card.)
   ui.frameDt = state === "running" && last0 ? (ms - last0) / 1000 : 0;
   ui.chaosHud(sim, renderer?.chaosMarks);
   ui.decoyHud(renderer?.decoyMark);
   if (state === "running" || state === "ready") renderer?.locations?.render(state === "running" ? dt : 0, sim);
-  const restore = state === "running" && !held ? applyInterp(accumulator / STEP) : () => {};
+  const restore = state === "running" ? applyInterp(accumulator / STEP) : () => {};
   try {
     renderer?.render(
       sim,
-      (state === "running" && !held) || state === "ready" ? dt : 0,
+      state === "running" || state === "ready" ? dt : 0,
       state === "running",
     );
   } finally {

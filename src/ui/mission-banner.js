@@ -1,14 +1,15 @@
-// CHAOS MODE mission banner: a large centred "MISSION 01" + objective when
-// a mission starts (about 2 s) and "MISSION CLEAR!" + the reward actually
-// earned when one is done (about 1.5 s), then the next announcement.
+// CHAOS MODE mission banner: a centred "MISSION 01" + the mission's name,
+// where it is played and a picture of its target (render/portrait.js) when
+// a mission starts, "MISSION CLEAR!" + the reward actually earned when one
+// is done, "TIME OVER" when a timed one runs out. The next mission comes
+// after a breather (chaos-run.js nextDelay), so its card follows later.
 //
-// It reads the run state (missions completed, the current mission's
-// serial, the last reward) and never writes to the sim or takes input
-// (pointer-events: none). While a card is up the game holds (main.js
-// stops stepping the sim: cars, police, mission clocks and item timers all
-// wait), so the banner keeps its own clock: real time while the game is
-// running (the options popup still pauses it). A start card shows a
-// picture of the mission's target (render/portrait.js).
+// Display only: it reads the run state (missions completed and failed,
+// the current mission's serial, the last reward), never writes to the sim
+// and never takes input (pointer-events: none). The game never holds for
+// it: cars, police, clocks and items all run on while a card is up. Its
+// own clock is real time while the game is running (the options popup
+// pauses it).
 //
 // Rapid transitions: events become a queue that plays in order, one card
 // at a time. A newer start replaces a start still waiting; a clear that
@@ -16,10 +17,12 @@
 // so the clear is never late; with clears backed up, each plays shorter.
 // Nothing overlaps and the latest mission is always announced.
 import { ITEMS } from "../game/items.js";
+import { missionPlace } from "../game/chaos-missions.js";
 
 export const BANNER = Object.freeze({
-  start: 2.5, // s, "MISSION 01" + objective (+ the target's picture)
-  clear: 1.5, // s, "MISSION CLEAR!" + reward
+  start: 3, // s, "MISSION 01" + objective, place (+ the target's picture)
+  clear: 2.2, // s, "MISSION CLEAR!" + reward
+  fail: 2, // s, "TIME OVER" + the mission lost
   min: 0.6, // s, a card cut short is still shown at least this long
   rushed: 0.6, // duration factor while another clear is waiting
 });
@@ -47,6 +50,7 @@ export class BannerQueue {
     this.sim = sim;
     // (Nothing announced yet for this sim: its first mission gets a card.)
     this.done = 0;
+    this.failed = 0;
     this.serial = null;
     this.queue = [];
     this.card = null; // { kind, title, sub, extra, from, until }
@@ -64,17 +68,21 @@ export class BannerQueue {
       this.done = run.completed;
       this.push(sim, this.clearCard(sim, run), now);
     }
+    if ((run.failed || 0) > this.failed) {
+      this.failed = run.failed;
+      this.push(sim, { kind: "fail", title: "TIME OVER", sub: run.failFlash?.text ? `${run.failFlash.text} 실패` : "미션 실패", extra: "", len: BANNER.fail }, now);
+    }
     const m = run.current;
     if (m && m.serial !== this.serial) {
       this.serial = m.serial;
-      this.push(sim, this.startCard(run), now);
+      this.push(sim, this.startCard(run, sim), now);
     }
     if (this.card && now >= this.card.until) this.card = null;
     if (!this.card && this.queue.length) {
       const next = this.queue.shift();
       // (A clear followed by its next start is the normal pair; another
       // clear already waiting is a backlog - play shorter to catch up.)
-      const len = next.len * (this.queue.some((q) => q.kind === "clear") ? BANNER.rushed : 1);
+      const len = next.len * (this.queue.some((q) => q.kind === "clear" || q.kind === "fail") ? BANNER.rushed : 1);
       this.card = { ...next, from: now, until: now + len, fresh: true };
     } else if (this.card) this.card.fresh = false;
     return this.card;
@@ -88,9 +96,11 @@ export class BannerQueue {
     const c = this.card;
     if (c) c.until = Math.min(c.until, Math.max(c.from + BANNER.min, now));
   }
-  startCard(run) {
+  startCard(run, sim = this.sim) {
     const m = run.current;
-    return { kind: "start", title: `MISSION ${pad(run.completed + 1)}`, sub: m.def.title(m.inst), extra: "", len: BANNER.start, mission: m.id, serial: m.serial };
+    // (Numbered by missions started: a lost one still took its number.)
+    const n = run.completed + (run.failed || 0) + 1;
+    return { kind: "start", title: `MISSION ${pad(n)}`, sub: m.def.title(m.inst), place: sim ? missionPlace(sim, run, m) : "", extra: "", len: BANNER.start, mission: m.id, serial: m.serial };
   }
   clearCard(sim, run) {
     const f = run.flash;
@@ -102,7 +112,8 @@ export class BannerQueue {
 
 // The DOM side: one element, rebuilt only when the card changes.
 // update(sim, dt): dt is the real frame time while the game is running
-// (0 while paused). `holding` says the game should wait for the card.
+// (0 while paused). onCue(kind): "start" / "clear" / "fail" as a card
+// appears, "end" as the last one leaves.
 export class MissionBanner {
   constructor(onCue = null, onPortrait = null) {
     this.queue = new BannerQueue();
@@ -111,15 +122,28 @@ export class MissionBanner {
     this.shown = null;
     this.clock = 0;
     this.run = null;
-    this.holding = false;
     const el = document.createElement("div");
     el.id = "mission-banner";
     el.setAttribute("aria-live", "polite");
     el.hidden = true;
-    el.innerHTML = '<div class="mb-title"></div><img class="mb-pic" alt="" hidden><div class="mb-sub"></div><div class="mb-extra"></div>';
+    el.innerHTML = '<div class="mb-title"></div><div class="mb-sub"></div><div class="mb-place" hidden></div><img class="mb-pic" alt="" hidden><div class="mb-extra"></div>';
     document.body.append(el);
     this.el = el;
-    [this.titleEl, this.picEl, this.subEl, this.extraEl] = el.children;
+    [this.titleEl, this.subEl, this.placeEl, this.picEl, this.extraEl] = el.children;
+  }
+  // Its top edge just under the mission card and the guide panel (their
+  // heights differ by layout, the panel can come and go), so it never
+  // covers them.
+  place() {
+    let top = 0;
+    for (const sel of ["#objective", "#escape-guidance"]) {
+      const e = document.querySelector(sel);
+      if (!e || e.hidden) continue;
+      const r = e.getBoundingClientRect();
+      if (r.height) top = Math.max(top, r.bottom);
+    }
+    const t = top ? `${Math.round(top + 8)}px` : "";
+    if (this.el.style.top !== t) this.el.style.top = t;
   }
   update(sim, dt = 0) {
     if (sim.runNumber !== this.run) {
@@ -133,15 +157,17 @@ export class MissionBanner {
     this.clock += Math.min(Math.max(0, dt), 1);
     const card = sim.chaosRun && !sim.result ? this.queue.update(sim, this.clock) : null;
     if (!sim.chaosRun || sim.result) this.queue.reset(sim);
-    this.holding = !!card && !!sim.started && !sim.result;
     if (!card) {
       if (!this.el.hidden) this.el.hidden = true;
+      // (The card leaving on its own: a soft closing cue.)
+      if (this.shown && sim.chaosRun && !sim.result) this.onCue?.("end");
       this.shown = null;
       return;
     }
     // Fade out over the card's last 0.25 s.
     const left = card.until - this.clock;
     this.el.classList.toggle("out", left < 0.25);
+    this.place();
     if (this.shown === card && !card.fresh) return;
     this.shown = card;
     this.el.className = card.kind;
@@ -149,6 +175,8 @@ export class MissionBanner {
     this.subEl.textContent = card.sub;
     this.extraEl.textContent = card.extra;
     this.extraEl.hidden = !card.extra;
+    this.placeEl.textContent = card.place || "";
+    this.placeEl.hidden = !card.place;
     // The target's picture (start cards; taken once per mission).
     let pic = null;
     if (card.kind === "start" && this.onPortrait) {

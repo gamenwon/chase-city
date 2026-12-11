@@ -139,6 +139,9 @@ export class ChaosRenderer {
         }
         continue;
       }
+      // (CHAOS MODE: the mission's target off screen is the guide panel's
+      // under the mission card - ui/interface.js - not an edge arrow.)
+      if (m.kind === "mission") continue;
       let x = this.v.x - this.h.x, y = this.v.y - this.h.y;
       if (behind) (x = -x), (y = -y);
       const k = 1 / Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8, 1e-6);

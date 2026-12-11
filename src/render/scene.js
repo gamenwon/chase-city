@@ -25,6 +25,7 @@ import { OverpassRenderer } from "./overpass.js";
 import { HelicopterRenderer } from "./helicopter.js";
 import { CoinRenderer } from "./coins.js";
 import { RepairRenderer } from "./repairs.js";
+import { separatePlates } from "./hp-plate.js";
 import { ChaosRenderer } from "./chaos.js";
 import { TOON_MODELS, policeSuv } from "./toon-vehicles.js";
 import { PLAYER_MODELS, policeCar as cartoonPolice, policeArmored } from "./cartoon.js";
@@ -495,6 +496,7 @@ export class CityRenderer {
   }
   render(sim, dt, running = sim.started && !sim.result) {
     this.lastSimChaos = !!sim.chaos;
+    this.lastSimChaosRun = !!sim.chaosRun;
     this.measureSafeArea();
     const p = sim.player;
     this.lastPlayer = p;
@@ -611,6 +613,9 @@ export class CityRenderer {
     this.gfx.update(sim);
     this.coins.update(sim, dt, this.tod === "night");
     this.repairs.update(sim, dt);
+    // (Vehicle plates kept off each other on screen: the player's HP bar
+    // first, then the TARGET truck's, then the boss's.)
+    separatePlates([this.repairs.hpBar, this.targetView.plate, this.destroyerView.bar], this.camera);
     this.cells.update(sim, dt);
     // A low-rise building with a hole in it: its lit windows go out.
     if (sim.buildingCells?.version !== this.cellsNightVersion) {
@@ -678,7 +683,9 @@ export class CityRenderer {
   }
   // V2.0: the on-screen arrow (escape gate, or the mission's next item).
   get guidanceView() {
-    // (CITY CHAOS: screen-edge markers instead, see chaosMarks.)
+    // (CITY CHAOS: screen-edge markers instead, see chaosMarks. CHAOS MODE:
+    // the panel points at the mission's target - chaos-run.js chaosRunGuide.)
+    if (this.lastSimChaosRun) return this.pickups.view;
     if (this.lastSimChaos) return null;
     return this.roadEvents.view || this.pickups.view || this.targetView.view;
   }
