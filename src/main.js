@@ -706,12 +706,16 @@ let last = 0,
   accumulator = 0;
 // Fixed-step loop (1/60 s steps; game time never runs ahead of real time).
 //   STEP       one simulation step
-//   MAX_DT     a frame longer than this counts as this much (a hitch or a
+//   MAX_DT     a frame longer than this counts as this much (a stall or a
 //              background tab is not replayed)
-//   MAX_STEPS  at most this many steps in one frame (= MAX_DT: a slow
-//              device down to 10 fps still plays at full speed; fewer
-//              would slow the game itself there)
-const STEP = 1 / 60, MAX_DT = 0.1, MAX_STEPS = Math.round(MAX_DT / STEP);
+//   MAX_STEPS  at most this many steps in one frame (= MAX_DT)
+// V2.0 performance: 0.1 s -> 0.25 s. With 0.1 s, every frame slower than
+// 10 fps (a burst of explosions over a pile of wrecks) lost time: cars,
+// police and mission clocks went into slow motion, then snapped back to
+// full speed as the frame rate recovered - the "stutters, then suddenly
+// fast" feel. Down to 4 fps the game now keeps real time; the steps that
+// costs are cheap (a step is ~1-2 ms with 200 wrecks, navigation.js).
+const STEP = 1 / 60, MAX_DT = 0.25, MAX_STEPS = Math.round(MAX_DT / STEP);
 // Render interpolation: the moving cars and the camera are drawn between
 // their last two simulation steps (by the time left in the accumulator),
 // then put back - so a 120 / 144 Hz display, which gets a step only every

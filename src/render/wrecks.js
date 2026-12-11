@@ -78,8 +78,16 @@ export class WreckRenderer {
     this.createSlot = () => {
       const group = new THREE.Group();
       group.visible = false;
+      const parts = [];
+      // (Every part is drawn through the shared batches - see draw(); the
+      // slot's own meshes only hold its transforms.)
+      const part = (m, geo, mat) => {
+        m.visible = false;
+        parts.push({ m, key: `${geo}:${mat}` });
+        return m;
+      };
       const box = (parent, x, y, z, w, h, d, mat = 0) => {
-        const m = new THREE.Mesh(this.geometry, this.materials[mat]);
+        const m = part(new THREE.Mesh(this.geometry, this.materials[mat]), "box", mat);
         m.position.set(x, y, z);
         m.scale.set(w, h, d);
         parent.add(m);
@@ -97,12 +105,12 @@ export class WreckRenderer {
       box(body, 0.4, 1.65, 0.2, 0.65, 0.22, 0.4, 7);
       for (const x of [-0.95, 0.95])
         for (const z of [-1.05, 1.05]) box(body, x, 0.4, z, 0.3, 0.65, 0.65, 1);
-      const scorch = new THREE.Mesh(this.disc, this.materials[8]);
+      const scorch = part(new THREE.Mesh(this.disc, this.materials[8]), "disc", 8);
       scorch.rotation.x = -Math.PI / 2;
       scorch.position.y = 0.2;
       scorch.scale.setScalar(3.4);
       group.add(scorch);
-      const glow = new THREE.Mesh(this.disc, this.materials[9]);
+      const glow = part(new THREE.Mesh(this.disc, this.materials[9]), "disc", 9);
       glow.rotation.x = -Math.PI / 2;
       glow.position.y = 0.22;
       group.add(glow);
@@ -120,22 +128,30 @@ export class WreckRenderer {
         m.rotation.y = i;
       }
       const flames = Array.from({ length: FLAME_COUNT }, (_, i) => {
-        const m = new THREE.Mesh(this.puff, this.materials[2 + (i % 2)]);
+        const m = part(new THREE.Mesh(this.puff, this.materials[2 + (i % 2)]), "puff", 2 + (i % 2));
         group.add(m);
         return m;
       });
       const smoke = Array.from({ length: SMOKE_COUNT }, (_, i) => {
-        const m = new THREE.Mesh(this.puff, this.materials[4 + (i % 2)]);
+        const m = part(new THREE.Mesh(this.puff, this.materials[4 + (i % 2)]), "puff", 4 + (i % 2));
         group.add(m);
         return m;
       });
       const embers = Array.from({ length: EMBER_COUNT }, () => {
-        const m = new THREE.Mesh(this.puff, this.materials[10]);
+        const m = part(new THREE.Mesh(this.puff, this.materials[10]), "puff", 10);
         group.add(m);
         return m;
       });
-      return { group, body, glow, flames, smoke, embers, id: null };
+      return { group, body, glow, flames, smoke, embers, parts, id: null };
     };
+    // V2.0 performance: all wrecks are drawn as one instanced batch per
+    // (shape, material) - the same parts, transforms and shared materials
+    // as before, a dozen draw calls however many wrecks burn on screen
+    // (each wreck's ~34 parts used to be one draw call each). Created in
+    // the order the parts were (scorch before glow before sparks, as the
+    // transparent ones were drawn within a wreck).
+    this.batches = new Map();
+    this.batchRoot = null;
     this.pool = Array.from(
       { length: CONFIG.initialWreckSlots },
       this.createSlot,
@@ -244,6 +260,58 @@ export class WreckRenderer {
           this.slots.delete(id);
         }
     }
+    this.draw();
+  }
+  // The batch for one (shape, material), grown (doubled) when full.
+  batch(key, need) {
+    let b = this.batches.get(key);
+    if (b && b.instanceMatrix.count >= need) return b;
+    const [geo, mat] = key.split(":");
+    const size = Math.max(64, 2 ** Math.ceil(Math.log2(need)));
+    const geometry = geo === "box" ? this.geometry : geo === "disc" ? this.disc : this.puff;
+    const next = new THREE.InstancedMesh(geometry, this.materials[+mat], size);
+    next.frustumCulled = false; // (each wreck is culled on its own above)
+    next.count = 0;
+    next.name = `wreck-batch-${key}`;
+    // (The see-through ground decals - scorch, glow - first among the
+    // see-through things, as the ground they lie on; additive sparks do
+    // not care.)
+    if (geo === "disc") next.renderOrder = -1;
+    if (b) {
+      this.batchRoot?.remove(b);
+      b.dispose(); // (its instance buffer; shape and material are shared)
+    }
+    this.batches.set(key, next);
+    this.batchRoot?.add(next);
+    return next;
+  }
+  // Copy every on-screen wreck part's world matrix into its batch.
+  draw() {
+    const shown = [];
+    for (const slot of this.slots.values()) if (slot.group.parent && slot.group.visible) shown.push(slot);
+    if (!shown.length) {
+      if (this.batchRoot?.parent) this.scene.remove(this.batchRoot);
+      return;
+    }
+    if (!this.batchRoot) {
+      this.batchRoot = new THREE.Group();
+      this.batchRoot.name = "wreck-batches";
+      this.batchRoot.matrixAutoUpdate = false;
+      // (Batches made in the parts' order: the first slot lists them.)
+      for (const { key } of this.pool[0]?.parts || []) this.batch(key, 1);
+    }
+    if (!this.batchRoot.parent) this.scene.add(this.batchRoot);
+    const need = new Map();
+    for (const { key } of shown[0].parts) need.set(key, (need.get(key) || 0) + shown.length);
+    for (const [key, n] of need) this.batch(key, n).count = 0;
+    for (const slot of shown) {
+      slot.group.updateMatrixWorld(true);
+      for (const { m, key } of slot.parts) {
+        const b = this.batches.get(key);
+        b.setMatrixAt(b.count++, m.matrixWorld);
+      }
+    }
+    for (const b of this.batches.values()) b.instanceMatrix.needsUpdate = true;
   }
   reset() {
     this.slots.clear();
@@ -251,6 +319,10 @@ export class WreckRenderer {
       s.id = null;
       s.group.visible = false;
       this.scene.remove(s.group);
+    }
+    if (this.batchRoot) {
+      this.scene.remove(this.batchRoot);
+      for (const b of this.batches.values()) b.count = 0;
     }
   }
 }

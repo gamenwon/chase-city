@@ -13,6 +13,39 @@ function segmentDistance(a, b, p) {
   );
   return Math.hypot(a.x + vx * t - p.x, a.z + vz * t - p.z);
 }
+// Does `box` (grown by radius) meet the segment a-b? The slab test of
+// clearSegment for one box.
+function boxBlocks(a, b, box, radius, minX, maxX, minZ, maxZ) {
+  if (
+    maxX < box.x - box.w / 2 ||
+    minX > box.x + box.w / 2 ||
+    maxZ < box.z - box.d / 2 ||
+    minZ > box.z + box.d / 2
+  )
+    return false;
+  let near = 0,
+    far = 1;
+  for (const key of ["x", "z"]) {
+    const half = (key === "x" ? box.w : box.d) / 2 + radius,
+      lo = box[key] - half,
+      hi = box[key] + half,
+      d = b[key] - a[key];
+    if (Math.abs(d) < 1e-9) {
+      if (a[key] < lo || a[key] > hi) {
+        near = 2;
+        break;
+      }
+      continue;
+    }
+    let u = (lo - a[key]) / d,
+      v = (hi - a[key]) / d;
+    if (u > v) [u, v] = [v, u];
+    near = Math.max(near, u);
+    far = Math.min(far, v);
+    if (near > far) break;
+  }
+  return near <= far && near <= 1 && far >= 0;
+}
 export function clearSegment(
   a,
   b,
@@ -23,37 +56,7 @@ export function clearSegment(
     maxX = Math.max(a.x, b.x) + radius,
     minZ = Math.min(a.z, b.z) - radius,
     maxZ = Math.max(a.z, b.z) + radius;
-  for (const box of solids) {
-    if (
-      maxX < box.x - box.w / 2 ||
-      minX > box.x + box.w / 2 ||
-      maxZ < box.z - box.d / 2 ||
-      minZ > box.z + box.d / 2
-    )
-      continue;
-    let near = 0,
-      far = 1;
-    for (const key of ["x", "z"]) {
-      const half = (key === "x" ? box.w : box.d) / 2 + radius,
-        lo = box[key] - half,
-        hi = box[key] + half,
-        d = b[key] - a[key];
-      if (Math.abs(d) < 1e-9) {
-        if (a[key] < lo || a[key] > hi) {
-          near = 2;
-          break;
-        }
-        continue;
-      }
-      let u = (lo - a[key]) / d,
-        v = (hi - a[key]) / d;
-      if (u > v) [u, v] = [v, u];
-      near = Math.max(near, u);
-      far = Math.min(far, v);
-      if (near > far) break;
-    }
-    if (near <= far && near <= 1 && far >= 0) return false;
-  }
+  for (const box of solids) if (boxBlocks(a, b, box, radius, minX, maxX, minZ, maxZ)) return false;
   return true;
 }
 // Points along a polyline at most `step` apart (both ends included).
@@ -65,6 +68,75 @@ export function resample(pts, step) {
     for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
   }
   return out;
+}
+// A 10 m grid over the solids for route checks: a segment is tested only
+// against the boxes in the cells its swept box touches. Exactly the same
+// answer as testing the whole list (clearSegment rejects every box whose
+// AABB misses the swept box; those are the only ones the grid leaves out),
+// without walking every building and wreck of the map for each link.
+const CELL = 10;
+class SolidGrid {
+  constructor(solids) {
+    this.solids = solids;
+    this.cells = new Map();
+    this.mark = new Uint32Array(solids.length);
+    this.stamp = 0;
+    solids.forEach((b, i) => {
+      const x0 = Math.floor((b.x - b.w / 2) / CELL), x1 = Math.floor((b.x + b.w / 2) / CELL);
+      const z0 = Math.floor((b.z - b.d / 2) / CELL), z1 = Math.floor((b.z + b.d / 2) / CELL);
+      for (let gx = x0; gx <= x1; gx++)
+        for (let gz = z0; gz <= z1; gz++) {
+          const k = gx * 4096 + gz;
+          let list = this.cells.get(k);
+          if (!list) this.cells.set(k, (list = []));
+          list.push(i);
+        }
+    });
+  }
+  // clearSegment(a, b, solids, radius) with the same answer, testing only
+  // the boxes in the cells the swept segment passes through (every box it
+  // can meet lies in one of them), nearest the start first so a line
+  // blocked close by is answered at once.
+  clear(a, b, radius) {
+    const minX = Math.min(a.x, b.x) - radius, maxX = Math.max(a.x, b.x) + radius;
+    const minZ = Math.min(a.z, b.z) - radius, maxZ = Math.max(a.z, b.z) + radius;
+    const c0 = Math.floor(minX / CELL), c1 = Math.floor(maxX / CELL);
+    if (!Number.isFinite(c0 + c1 + minZ + maxZ) || c1 - c0 > 4096) return clearSegment(a, b, this.solids, radius);
+    if (++this.stamp === 0xffffffff) (this.mark.fill(0), (this.stamp = 1));
+    const dx = b.x - a.x, dz = b.z - a.z, e = 1e-6;
+    const step = dx < 0 ? -1 : 1;
+    for (let gx = step > 0 ? c0 : c1; step > 0 ? gx <= c1 : gx >= c0; gx += step) {
+      // The part of the segment whose swept square reaches this column.
+      let t0 = 0, t1 = 1;
+      if (Math.abs(dx) > 1e-12) {
+        const u = (gx * CELL - radius - e - a.x) / dx, v = ((gx + 1) * CELL + radius + e - a.x) / dx;
+        t0 = Math.max(0, Math.min(u, v));
+        t1 = Math.min(1, Math.max(u, v));
+        if (t0 > t1) continue;
+      }
+      const za = a.z + dz * t0, zb = a.z + dz * t1;
+      const r0 = Math.floor((Math.min(za, zb) - radius - e) / CELL), r1 = Math.floor((Math.max(za, zb) + radius + e) / CELL);
+      const rs = dz < 0 ? -1 : 1;
+      for (let gz = rs > 0 ? r0 : r1; rs > 0 ? gz <= r1 : gz >= r0; gz += rs) {
+        const list = this.cells.get(gx * 4096 + gz);
+        if (!list) continue;
+        for (const i of list) {
+          if (this.mark[i] === this.stamp) continue;
+          this.mark[i] = this.stamp;
+          if (boxBlocks(a, b, this.solids[i], radius, minX, maxX, minZ, maxZ)) return false;
+        }
+      }
+    }
+    return true;
+  }
+}
+// list.filter(ok).slice(0, k), in place, without testing the rest once k
+// have passed (ok has no side effects: the same links either way).
+function firstClear(list, k, ok) {
+  let kept = 0;
+  for (let i = 0; i < list.length && kept < k; i++) if (ok(list[i])) list[kept++] = list[i];
+  list.length = kept;
+  return list;
 }
 export class RoadNavigation {
   // graph: a generated city's road graph (world/citygen.js): nodes along
@@ -113,7 +185,7 @@ export class RoadNavigation {
       let n = this.map.get(k);
       if (n) return n;
       n = { x, z, id: this.nodes.length, neighbors: [] };
-      if (!this.allowed(n) || !clearSegment(n, n, this.solids)) return null;
+      if (!this.allowed(n) || !this.solidGrid().clear(n, n, CONFIG.policeRadius + 0.25)) return null;
       this.nodes.push(n);
       this.map.set(k, n);
       return n;
@@ -185,6 +257,7 @@ export class RoadNavigation {
     this.graph = graph;
   }
   stripBypasses() {
+    this.selfClear = null; // (node ids are about to be reused)
     this.baseNodeCount ??= this.nodes.length;
     this.nodes.length = this.baseNodeCount;
     for (const n of this.nodes)
@@ -200,9 +273,8 @@ export class RoadNavigation {
         .filter((o) => !o.level)
         .map((o) => ({ o, d: distance(n, o) }))
         .filter((v) => v.d < 14 && v.d > 0.5)
-        .sort((a, b) => a.d - b.d)
-        .filter((v) => this.clear(n, v.o))
-        .slice(0, 8);
+        .sort((a, b) => a.d - b.d);
+      firstClear(links, 8, (v) => this.clear(n, v.o));
       if (!links.length) continue;
       this.nodes.push(n);
       for (const { o } of links) {
@@ -210,19 +282,36 @@ export class RoadNavigation {
         o.neighbors.push(n.id);
       }
     }
-    for (const w of this.solids.filter((b) => b.kind === "wreck"))
+    // (The nodes within 28 m of a corner: from a 28 m bucket grid of the
+    // nodes instead of measuring to every node; sorted by distance, ties in
+    // node order, as a stable sort of the whole list gives.)
+    const R = 28, buckets = new Map(), key = (gx, gz) => gx * 65536 + gz;
+    const file = (o) => {
+      const k = key(Math.floor(o.x / R), Math.floor(o.z / R));
+      let list = buckets.get(k);
+      if (!list) buckets.set(k, (list = []));
+      list.push(o);
+    };
+    const wrecks = this.solids.filter((b) => b.kind === "wreck");
+    if (wrecks.length) for (const o of this.nodes) file(o);
+    for (const w of wrecks)
       for (const x of [w.x - w.w / 2 - 1.8, w.x + w.w / 2 + 1.8])
         for (const z of [w.z - w.d / 2 - 1.8, w.z + w.d / 2 + 1.8]) {
           const n = { x, z, id: this.nodes.length, neighbors: [] };
           if (!this.clear(n, n)) continue;
-          const links = this.nodes
-            .map((o) => ({ o, d: distance(n, o) }))
-            .filter((v) => v.d < 28)
-            .sort((a, b) => a.d - b.d)
-            .filter((v) => this.clear(n, v.o))
-            .slice(0, 12);
+          const links = [];
+          const gx = Math.floor(x / R), gz = Math.floor(z / R);
+          for (let i = gx - 1; i <= gx + 1; i++)
+            for (let j = gz - 1; j <= gz + 1; j++)
+              for (const o of buckets.get(key(i, j)) || []) {
+                const d = distance(n, o);
+                if (d < R) links.push({ o, d });
+              }
+          links.sort((a, b) => a.d - b.d || a.o.id - b.o.id);
+          firstClear(links, 12, (v) => this.clear(n, v.o));
           if (!links.length) continue;
           this.nodes.push(n);
+          file(n);
           for (const { o } of links) {
             n.neighbors.push(o.id);
             o.neighbors.push(n.id);
@@ -301,7 +390,36 @@ export class RoadNavigation {
     for (const n of this.nodes) if (n.op === id && n.level === 1) n.dead = true;
     this.revision++;
   }
+  // The solids' grid, rebuilt when the list is replaced or a box in it
+  // was moved (solidsMoved(): a shoved wreck - its box must be found where
+  // it lies now, as a scan of the list would).
+  solidGrid() {
+    if (!this.grid || this.grid.solids !== this.solids || this.grid.size !== this.solids.length) {
+      this.grid = new SolidGrid(this.solids);
+      this.grid.size = this.solids.length;
+    }
+    return this.grid;
+  }
+  solidsMoved() {
+    this.grid = null;
+  }
   clear(a, b, radius) {
+    if (a.dead || b.dead) return false;
+    // A node's own spot (is it clear at all?): the same answer until the
+    // solids change or move, so it is worked out once per node.
+    if (a === b && radius === undefined && !a.level && a.id != null && this.nodes[a.id] === a) {
+      const grid = this.solidGrid();
+      let c = this.selfClear;
+      if (!c || c.grid !== grid || c.revision !== this.revision || c.ok.length < this.nodes.length) c = this.selfClear = { grid, revision: this.revision, ok: new Int8Array(this.nodes.length + 64) };
+      const known = c.ok[a.id];
+      if (known) return known === 1;
+      const ok = this.clearUncached(a, b, radius);
+      c.ok[a.id] = ok ? 1 : 2;
+      return ok;
+    }
+    return this.clearUncached(a, b, radius);
+  }
+  clearUncached(a, b, radius) {
     if (a.dead || b.dead) return false;
     const la = a.level || 0, lb = b.level || 0;
     if (la === 1 || lb === 1) {
@@ -315,7 +433,8 @@ export class RoadNavigation {
     }
     if (!this.allowed(a) || !this.allowed(b)) return false;
     if (this.ground && !this.level(a, b)) return false;
-    return clearSegment(a, b, this.solids, radius);
+    const r = radius === undefined ? CONFIG.policeRadius + 0.25 : radius;
+    return this.solidGrid().clear(a, b, r);
   }
   // No step steeper than an ordinary car climbs along the straight line.
   level(a, b) {
@@ -333,16 +452,38 @@ export class RoadNavigation {
     // (DESERT MINE: a junction on the same level as the point first; one
     // up or down a cliff only when there is none.)
     const gy = this.ground ? this.ground(point.x, point.z) : 0;
-    const candidates = this.nodes
-      .filter((n) => !n.dead && (n.level || 0) === level)
-      .map((n) => ({ n, d: distance(n, point) + (this.ground && Math.abs(this.ground(n.x, n.z) - gy) > 3 ? 400 : 0) }))
-      .sort((a, b) => a.d - b.d);
-    for (const { n } of candidates)
-      if (
-        this.clear(n, n) &&
-        (!visibleFrom || this.clear(visibleFrom, n, radius))
-      )
-        return n;
+    // Nodes in order of distance (ties: node order), taken one at a time
+    // from a heap until one is clear - the answer is usually among the
+    // first few, so the whole list is never sorted.
+    const cand = [], ds = [];
+    for (const n of this.nodes)
+      if (!n.dead && (n.level || 0) === level) {
+        cand.push(n);
+        ds.push(distance(n, point) + (this.ground && Math.abs(this.ground(n.x, n.z) - gy) > 3 ? 400 : 0));
+      }
+    const m = cand.length, heap = new Int32Array(m);
+    for (let i = 0; i < m; i++) heap[i] = i;
+    const less = (i, j) => ds[i] < ds[j] || (ds[i] === ds[j] && i < j);
+    const down = (k, size) => {
+      for (;;) {
+        const l = 2 * k + 1, r = l + 1;
+        let top = k;
+        if (l < size && less(heap[l], heap[top])) top = l;
+        if (r < size && less(heap[r], heap[top])) top = r;
+        if (top === k) return;
+        const t = heap[k];
+        heap[k] = heap[top];
+        heap[top] = t;
+        k = top;
+      }
+    };
+    for (let k = (m >> 1) - 1; k >= 0; k--) down(k, m);
+    for (let size = m; size > 0; ) {
+      const n = cand[heap[0]];
+      heap[0] = heap[--size];
+      down(0, size);
+      if (this.clear(n, n) && (!visibleFrom || this.clear(visibleFrom, n, radius))) return n;
+    }
     return null;
   }
   // `avoid` ({x, z, radius, penalty}) adds cost near a point so V1.8 front

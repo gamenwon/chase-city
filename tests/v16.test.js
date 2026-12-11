@@ -176,7 +176,11 @@ test("more than the old render cap expands slots without evicting, and offscreen
   r.update(s, camera);
   assert.equal(r.slots.get(1), first);
   assert.equal(first.group.visible, true);
-  assert.equal(scene.children.length, 48);
+  // (48 wrecks; the instanced batches that draw them hang under one root.)
+  assert.equal(scene.children.filter((o) => o !== r.batchRoot).length, 48);
+  assert.ok(scene.children.includes(r.batchRoot));
+  for (const b of r.batches.values()) assert.equal(b.count % 48, 0);
+  assert.equal([...r.batches.values()].reduce((n, b) => n + b.count, 0), 48 * first.parts.length);
   assert.ok(first.smoke.some((m, i) => m.position.y !== before[i]));
   assert.equal(first.group.position.x, s.wrecks[0].x);
   assert.equal(first.group.position.z, s.wrecks[0].z);

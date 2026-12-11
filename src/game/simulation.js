@@ -591,6 +591,7 @@ export class Simulation {
           w.z = nz;
           moved = true;
           this.solidGridFor = null; // re-bin the solids
+          this.navigation?.solidsMoved?.();
         }
         // Wedged in (an alley sealed by a pile of wrecks): pressing one
         // that cannot move for 3 s flattens it (still there, no longer

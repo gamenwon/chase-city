@@ -465,7 +465,7 @@ function contactOthers(sim, d, dt) {
     w.z = nz;
     shoved = true;
   }
-  if (shoved) sim.solidGridFor = null;
+  if (shoved) (sim.solidGridFor = null), sim.navigation?.solidsMoved?.();
   // A police barricade in its way: smashed aside (it is gone, in a burst
   // of dust and a crunch), the truck losing speed to it. Buildings stop it
   // as they stop every car.

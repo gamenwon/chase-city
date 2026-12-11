@@ -315,7 +315,7 @@ function updateBlastSlides(sim, dt) {
       sim.itemStats.wrecksBlasted = (sim.itemStats.wrecksBlasted || 0) + 1;
     }
   }
-  if (moved) sim.solidGridFor = null; // re-bin: physics sees them at once
+  if (moved) (sim.solidGridFor = null), sim.navigation?.solidsMoved?.(); // re-bin: physics (and route checks) see them at once
   // (Police routes: once they have all come to rest.)
   if (moved || !sim.blastSlides.length) {
     if (!sim.blastSlides.length && sim.blastNavPending) {
@@ -713,6 +713,7 @@ function bladeSweep(sim, def, dt) {
   }
   if (moved) {
     sim.solidGridFor = null; // re-bin: physics sees them at once
+    sim.navigation?.solidsMoved?.();
     sim.bladeNavDirty = true;
     // (Police routes and the deck wreck list: refreshed at most once a
     // second while pushing, and once more when the blade retracts.)
