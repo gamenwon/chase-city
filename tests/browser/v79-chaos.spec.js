@@ -130,11 +130,17 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a CHAOS run
   // The breather: no mission, the game time still running.
   expect(v.id).toBeFalsy();
   const t0 = await page.evaluate(() => window.__CHASE__.sim.elapsed);
-  await page.waitForTimeout(1500);
-  expect(await page.evaluate(() => window.__CHASE__.sim.elapsed)).toBeGreaterThan(t0 + 0.8);
+  // (Game seconds, not wall time: a software-rendered frame is slow.)
+  const ran = await page.evaluate((t0) => new Promise((res) => {
+    const s = window.__CHASE__.sim;
+    const f = () => (s.elapsed > t0 + 0.8 || s.chaosRun.current ? res({ t: s.elapsed - t0, next: !!s.chaosRun.current }) : requestAnimationFrame(f));
+    requestAnimationFrame(f);
+  }), t0);
+  expect(ran.next, "still in the breather after 0.8 s of game time").toBe(false);
   await expect(page.locator("#obj-label")).toHaveText("다음 미션까지");
   // Then exactly one next mission.
-  await page.waitForFunction(() => !!window.__CHASE__.sim.chaosRun.current, null, { timeout: 15000 });
+  // (6-8 game seconds: far longer in wall time with a software renderer.)
+  await page.waitForFunction(() => !!window.__CHASE__.sim.chaosRun.current, null, { timeout: 120000 });
   v = await view();
   expect(v.serial).toBe(before.serial + 1);
   expect(v.id).not.toBe("police");
