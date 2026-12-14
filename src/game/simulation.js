@@ -61,6 +61,7 @@ export class Simulation {
     this.reinforcementsEnabled = options.reinforcements !== false;
     this.helicopterOption = options.helicopter;
     this.destroyerOption = options.destroyer; // (on in CITY CHAOS anyway)
+    this.destroyerSetting = options.destroyer; // (what each run starts from)
     if (options.destroyerFirstAt != null) this.destroyerFirstAt = options.destroyerFirstAt;
     this.barricadesEnabled = options.barricades !== false;
     // V1.9 city life (props, pedestrians, traffic). On in the real game
@@ -181,6 +182,9 @@ export class Simulation {
     this.pressure = null; // (a mission's own police pressure: fleet, boss)
     this.barricadeTimes = null; // (a mission's own barricade times)
     resetDestroyer(this); // the hostile ram truck (destroyer.js)
+    // (A CHAOS BOSS mission's summonDestroyer switched the boss on: back to
+    // the game's own setting, so the next run's mode has no boss it lacks.)
+    this.destroyerOption = this.destroyerSetting;
     this.chaos = null; // CITY CHAOS state (chaos.js), set by its setup
     // (CHAOS MODE run state, set by its setup: cleared here so a mission
     // played after a CHAOS MODE run is not read as one.)
