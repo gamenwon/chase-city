@@ -186,10 +186,17 @@ export class Interface {
     const wasHidden = guidance.hidden;
     guidance.hidden = !escapeView || !!sim.result;
     if (escapeView && !sim.result) {
-      document.querySelector("#escape-arrow").style.transform =
-        `rotate(${escapeView.angle}deg)`;
-      document.querySelector("#escape-distance").textContent =
-        `${Math.ceil(escapeView.distance)} m`;
+      // (CHAOS HIDDEN OBJECT: "?" in place of the arrow, the proximity
+      // hint - or "탐색 중" - in place of the distance.)
+      const hidden = !!escapeView.hidden;
+      guidance.classList.toggle("hidden-hunt", hidden);
+      const arrowEl = document.querySelector("#escape-arrow");
+      const glyph = hidden ? "?" : "↑";
+      if (arrowEl.textContent !== glyph) arrowEl.textContent = glyph;
+      arrowEl.style.transform = hidden ? "" : `rotate(${escapeView.angle}deg)`;
+      document.querySelector("#escape-distance").textContent = hidden
+        ? escapeView.hint || "탐색 중"
+        : `${Math.ceil(escapeView.distance)} m`;
       document.querySelector("#escape-name").textContent = escapeView.name;
       // (Right under the mission card, whatever height it has in this
       // layout: never over it.)

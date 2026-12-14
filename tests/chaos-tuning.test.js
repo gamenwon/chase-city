@@ -7,13 +7,13 @@ import { Simulation } from "../src/game/simulation.js";
 import { random } from "../scripts/autoplay.js";
 import { generateCity } from "../src/world/citygen.js";
 import { createLayout } from "../src/world/layout.js";
-import { CHAOS_MISSIONS, MISSION_TUNING, MISSION_STAGES, missionTuning, chaosMission } from "../src/game/chaos-missions.js";
+import { CHAOS_MISSIONS, TEST_MISSIONS, MISSION_TUNING, MISSION_STAGES, missionTuning, chaosMission } from "../src/game/chaos-missions.js";
 import { nextMission, startMission } from "../src/game/chaos-run.js";
 
-test("one tuning entry per mission (14), with quantity, time, vehicles and repeat; no stage overrides yet", () => {
+test("one tuning entry per mission (14, plus the test missions), with quantity, time, vehicles and repeat; no stage overrides yet", () => {
   assert.equal(CHAOS_MISSIONS.length, 14);
-  assert.deepEqual(Object.keys(MISSION_TUNING).sort(), CHAOS_MISSIONS.map((d) => d.id).sort());
-  for (const d of CHAOS_MISSIONS) {
+  assert.deepEqual(Object.keys(MISSION_TUNING).sort(), [...CHAOS_MISSIONS, ...TEST_MISSIONS].map((d) => d.id).sort());
+  for (const d of [...CHAOS_MISSIONS, ...TEST_MISSIONS]) {
     const T = MISSION_TUNING[d.id];
     assert.ok(T.quantity != null && "time" in T && Number.isInteger(T.vehicles) && T.repeat, d.id);
     assert.equal(d.repeatable, T.repeat.allowed, d.id);

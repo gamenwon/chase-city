@@ -17,6 +17,7 @@ const MODEL_OF = {
   police: "policeCar",
   boss: "destroyerTruck",
   bigCoins: "targetCar",
+  hiddenObject: "piggyBank",
 };
 
 const models = new Map();

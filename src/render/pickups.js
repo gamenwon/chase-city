@@ -130,6 +130,11 @@ export class PickupRenderer {
       this.view = null;
       return;
     }
+    // (CHAOS HIDDEN OBJECT: no direction, no distance - "?" and a hint.)
+    if (best.hidden) {
+      this.view = { hidden: true, name: best.name, hint: best.hint || "" };
+      return;
+    }
     this.point.set(best.x, 1, best.z).project(camera);
     this.heroPoint.set(p.x, 1, p.z).project(camera);
     let dx = this.point.x - this.heroPoint.x,

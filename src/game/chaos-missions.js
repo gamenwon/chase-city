@@ -73,6 +73,8 @@ export const MISSION_TUNING = Object.freeze({
   bigCoins: Object.freeze({ quantity: Object.freeze([3, 5]), time: Object.freeze({ base: 20, perCoin: 15 }), vehicles: 1, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
   delivery: Object.freeze({ quantity: 1, time: Object.freeze({ base: 20, perMetre: 0.15 }), vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
   checkpoint: Object.freeze({ quantity: 1, time: Object.freeze({ base: 12, perMetre: 0.15 }), vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  // (Test mission, not in the pool yet: TEST_MISSIONS.)
+  hiddenObject: Object.freeze({ quantity: 1, time: 120, vehicles: 0, spawn: Object.freeze({ min: 70, max: 170 }), findRadius: 3.5, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
 });
 // Per-stage overrides, for later: [{ from: { missions: n } or { at: s },
 // missions: { id: { ...fields of MISSION_TUNING to replace } } }], the
@@ -500,7 +502,109 @@ export const CHAOS_MISSIONS = Object.freeze([
   }),
 ]);
 
-export const chaosMission = (id) => CHAOS_MISSIONS.find((d) => d.id === id) || null;
+// ---- test missions: playable on demand (chaosMission(id), the options
+// panel's test button, ?chaosmission=), never picked by the CHAOS run ----
+
+// HIDDEN OBJECT: a small golden piggy bank is hidden somewhere the car can
+// reach (beside a road, off the lane, at ground level). Its picture is on
+// the start card; the guide panel shows "?" and no direction or distance -
+// the player explores. A proximity hint (options, HIDDEN_HINT) can say how
+// close the car is.
+//   mode  "off": no hint at all; "near": only when it is right there;
+//         "warm": warmer and colder as the car gets closer
+export const HIDDEN_HINT = { mode: "near", near: 20, warm: 45, far: 90 };
+export const HIDDEN_HINT_MODES = Object.freeze(["off", "near", "warm"]);
+export function hiddenHint(d, hint = HIDDEN_HINT) {
+  if (hint.mode === "off") return "";
+  if (d <= hint.near) return "바로 근처!";
+  if (hint.mode !== "warm") return "";
+  if (d <= hint.warm) return "가까워요";
+  if (d <= hint.far) return "조금 멀어요";
+  return "멀어요";
+}
+// A spot for it: a reachable road point in the distance band, then just
+// off the lane (a kerb, a plaza, a car park) where the car can still get
+// to it; the road point itself if nothing beside it is clear.
+function hiddenSpot(sim, T, avoid = []) {
+  const p = sim.player, nav = sim.navigation;
+  const all = reachableSpots(sim).filter((q) => !blocked(sim, q) && avoid.every((a) => dist(a, q) > 30));
+  let list = all.filter((q) => dist(q, p) >= T.spawn.min && dist(q, p) <= T.spawn.max);
+  if (!list.length) list = all.filter((q) => dist(q, p) >= T.spawn.min * 0.6);
+  if (!list.length) return null;
+  const q = pick(sim, list);
+  const a0 = sim.random() * Math.PI * 2;
+  for (const r of [6, 4.5])
+    for (let k = 0; k < 8; k++) {
+      const a = a0 + (k * Math.PI) / 4, c = { x: q.x + Math.cos(a) * r, z: q.z + Math.sin(a) * r };
+      if (nav.allowed(c) && !blocked(sim, c, 1.4) && nav.clear(q, c, 1.0)) return c;
+    }
+  return { x: q.x, z: q.z };
+}
+const HIDDEN_OBJECT = Object.freeze({
+  id: "hiddenObject",
+  category: "collect",
+  title: (m) => (m.need > 1 ? `숨은 물건 찾기 ${m.need}개` : "숨은 물건 찾기"),
+  quantity: MISSION_TUNING.hiddenObject.quantity,
+  repeatable: MISSION_TUNING.hiddenObject.repeat.allowed,
+  reward: "exclusive",
+  test: true,
+  available(sim, run) {
+    const T = tune(sim, run, "hiddenObject");
+    const n = quantityOf(sim, T.quantity), spots = [];
+    for (let k = 0; k < n; k++) {
+      const q = hiddenSpot(sim, T, spots);
+      if (!q) return null;
+      spots.push(q);
+    }
+    return { spots };
+  },
+  start(sim, run, d) {
+    const T = tune(sim, run, "hiddenObject");
+    const objs = d.spots.map((q, k) => ({ id: `chaos-hidden-${run.serial}-${k}`, x: q.x, z: q.z, y: 0, found: false, foundAt: null }));
+    sim.hiddenObjects = objs;
+    return { need: objs.length, have: 0, objs, limit: timeOf(T.time) };
+  },
+  tick(sim, run, m) {
+    const p = sim.player, R = tune(sim, run, "hiddenObject").findRadius;
+    if ((p.y || 0) > 3) return;
+    for (const o of m.objs) {
+      if (o.found || dist(o, p) > R) continue;
+      o.found = true;
+      o.foundAt = sim.elapsed;
+      m.have++;
+      sim.events.push({ id: ++sim.eventId, type: "hiddenFound", x: o.x, z: o.z, time: sim.elapsed });
+      if (sim.events.length > 64) sim.events.shift();
+    }
+  },
+  // (Rubble or a wreck over it: moved to the nearest clear road point.)
+  valid(sim, run, m) {
+    for (const o of m.objs) {
+      if (o.found || !blocked(sim, o, 1.2)) continue;
+      const s = reachableSpots(sim).filter((r) => !blocked(sim, r)).sort((a, b) => dist(a, o) - dist(b, o))[0];
+      if (!s) return false;
+      o.x = s.x;
+      o.z = s.z;
+      run.relocated++;
+    }
+    return true;
+  },
+  // No world marker, no edge marker: it is hidden.
+  markers: () => [],
+  // The guide panel: "?" and the hint (no direction, no distance).
+  guide(sim, run, m) {
+    const p = sim.player;
+    const left = m.objs.filter((o) => !o.found);
+    const d = left.length ? Math.min(...left.map((o) => dist(o, p))) : Infinity;
+    return { hidden: true, name: "숨은 물건", hint: hiddenHint(d) };
+  },
+  stop(sim, run, m) {
+    // (A found one stays a moment for its pop: render/hidden-object.js.)
+    sim.hiddenObjects = (sim.hiddenObjects || []).filter((o) => o.found);
+  },
+});
+export const TEST_MISSIONS = Object.freeze([HIDDEN_OBJECT]);
+
+export const chaosMission = (id) => CHAOS_MISSIONS.find((d) => d.id === id) || TEST_MISSIONS.find((d) => d.id === id) || null;
 
 // A coin van for a BIG COIN mission (COIN RUSH's carrier, one of them).
 function spawnVan(sim, run, m) {
@@ -535,6 +639,7 @@ const PLACES = Object.freeze({
   bigCoins: "코인 밴",
   delivery: "화물 픽업 지점",
   checkpoint: "체크포인트",
+  hiddenObject: "도시 어딘가 · 직접 찾아보세요",
 });
 export function missionPlace(sim, run, m) {
   if (!m) return "";

@@ -152,7 +152,15 @@ function weightOf(def) {
 // Pick and start the next mission. Never the same id as one of the last
 // few, and not the same category as the last one, while anything else
 // can be played; nothing that is not available now.
+// Development / QA: the first mission of a run, by id (?chaosmission= on
+// the page URL; a test mission too). null: picked as usual.
+export const CHAOS_DEV = { first: null };
 export function nextMission(sim, run = sim.chaosRun, { exclude = [] } = {}) {
+  if (CHAOS_DEV.first && !run.history.length && !run.devFirstDone) {
+    run.devFirstDone = true;
+    const def = chaosMission(CHAOS_DEV.first);
+    if (def && startMission(sim, run, def)) return run.current;
+  }
   const lastCat = run.history[run.history.length - 1]?.category;
   const tries = [
     (d) => !run.recent.includes(d.id) && d.category !== lastCat && !exclude.includes(d.id),
@@ -355,6 +363,9 @@ const GUIDE_NAMES = Object.freeze({
   CHECKPOINT: "체크포인트",
 });
 export function chaosRunGuide(sim) {
+  // (A mission with its own guide: HIDDEN OBJECT's "?" and hint.)
+  const m = sim.chaosRun?.current;
+  if (m?.def.guide) return sim.result ? null : m.def.guide(sim, sim.chaosRun, m.inst);
   const v = chaosRunView(sim);
   const q = v?.markers?.[0];
   return q ? { x: q.x, z: q.z, y: q.y, name: GUIDE_NAMES[q.label] || q.label || "목표", only: true } : null;

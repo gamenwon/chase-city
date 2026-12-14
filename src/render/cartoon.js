@@ -1421,6 +1421,35 @@ export function semiTrailerRig() {
   return g;
 }
 
+// CHAOS HIDDEN OBJECT: a small golden piggy bank (about 1.4 m long, so it
+// can hide by a kerb), a coin slot on its back, an outlined snout, ears,
+// stubby legs and a curly tail. Original prop design; world metres.
+export function piggyBank() {
+  const GOLD = 0xffc61a, GOLD2 = 0xe09a00, PINK = 0xff8fb0, DARK = 0x3a2a10;
+  const lit = { emissive: 0x6b4a00, emissiveIntensity: 0.35 };
+  const g = new THREE.Group();
+  const body = add(g, new THREE.IcosahedronGeometry(0.55, 1), GOLD, 0, 0.72, 0, { ...lit, flatShading: true });
+  body.scale.set(0.95, 0.85, 1.25);
+  const snout = add(g, new THREE.CylinderGeometry(0.2, 0.22, 0.2, 10), GOLD2, 0, 0.72, -0.72, lit);
+  snout.rotation.x = Math.PI / 2;
+  for (const sx of [-1, 1]) {
+    box(g, 0.05, 0.08, 0.03, DARK, sx * 0.07, 0.68, -0.83);
+    const ear = add(g, new THREE.ConeGeometry(0.13, 0.24, 4), GOLD2, sx * 0.26, 1.18, -0.35, lit);
+    ear.rotation.set(-0.3, Math.PI / 4, sx * -0.25);
+    box(g, 0.08, 0.1, 0.04, DARK, sx * 0.2, 0.92, -0.62);
+    box(g, 0.03, 0.04, 0.02, 0xffffff, sx * 0.21, 0.95, -0.645);
+    for (const z of [-0.35, 0.38]) add(g, new THREE.CylinderGeometry(0.11, 0.13, 0.34, 8), GOLD2, sx * 0.27, 0.17, z, lit);
+    box(g, 0.1, 0.06, 0.03, PINK, sx * 0.3, 0.56, -0.68);
+  }
+  box(g, 0.08, 0.03, 0.4, DARK, 0, 1.18, 0.05);
+  const tail = add(g, new THREE.TorusGeometry(0.1, 0.03, 6, 10, Math.PI * 1.6), GOLD2, 0, 0.85, 0.72, lit);
+  tail.rotation.y = Math.PI / 2;
+  // A coin waiting in the slot.
+  const coin = add(g, new THREE.CylinderGeometry(0.16, 0.16, 0.04, 14), 0xfff07a, 0, 1.27, 0.05, { emissive: 0x806000, emissiveIntensity: 0.5 });
+  coin.rotation.z = Math.PI / 2;
+  return g;
+}
+
 // Lamp positions per car (local metres, x = half the lamp spacing, y up,
 // z toward the rear), for night.js's glow dots: keys are player ids,
 // "police:<kind>", "civ:<type>" and "target". Built once per key.

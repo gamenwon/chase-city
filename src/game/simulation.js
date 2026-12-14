@@ -173,6 +173,7 @@ export class Simulation {
     this.tally = createTally();
     this.pin = createPin();
     this.pickups = [];
+    this.hiddenObjects = []; // CHAOS HIDDEN OBJECT (chaos-missions.js)
     this.checkpoints = []; // driving practice (training)
     this.target = null; // TARGET HUNT: the fleeing car (target.js)
     this.carriers = []; // COIN RUSH: the three coin carriers (coinrush.js)

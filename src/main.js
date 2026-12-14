@@ -21,6 +21,8 @@ import { Menus, homeMaps, trainingMissions } from "./ui/menus.js";
 import { STANDARD_MODES, CHAOS_MISSION, hasModes } from "./game/modes.js";
 import { showTrophies } from "./ui/trophy.js";
 import { cityBudget } from "./game/city.js";
+import { HIDDEN_HINT, HIDDEN_HINT_MODES, chaosMission } from "./game/chaos-missions.js";
+import { CHAOS_DEV, startMission } from "./game/chaos-run.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
 // the mobile budget (fewer pedestrians/cars, lighter rendering).
 const mobile =
@@ -246,6 +248,46 @@ function setBgm(track, remember = true) {
 }
 audio.onTrack = (playing) => menus.setBgm(bgmTrack, playing);
 setBgm(bgmTrack, false);
+// CHAOS HIDDEN OBJECT (test mission, chaos-missions.js): its proximity
+// hint (off / near / warm) in the options popup, remembered; ?hint= too.
+// The row's START button swaps the CHAOS mission in play for it;
+// ?chaosmission=<id> makes it (or any mission) a run's first one.
+const hintKey = "chase-city-hidden-hint";
+function setHint(mode, remember = true) {
+  if (!HIDDEN_HINT_MODES.includes(mode)) return;
+  HIDDEN_HINT.mode = mode;
+  for (const b of document.querySelectorAll("[data-hint]")) b.setAttribute("aria-pressed", String(b.dataset.hint === mode));
+  if (remember)
+    try {
+      localStorage.setItem(hintKey, mode);
+    } catch {}
+}
+{
+  let saved = null;
+  try {
+    saved = localStorage.getItem(hintKey);
+  } catch {}
+  setHint(params.get("hint") || saved || HIDDEN_HINT.mode, false);
+  for (const b of document.querySelectorAll("[data-hint]")) b.addEventListener("click", () => setHint(b.dataset.hint));
+  if (params.get("chaosmission")) CHAOS_DEV.first = params.get("chaosmission");
+  const test = document.getElementById("opt-hidden-test");
+  const opts = document.getElementById("options");
+  const sync = () => (test.disabled = !sim?.chaosRun || !!sim.result);
+  if (test && opts) {
+    new MutationObserver(sync).observe(opts, { attributes: true, attributeFilter: ["hidden"] });
+    test.addEventListener("click", () => {
+      const run = sim?.chaosRun;
+      if (!run || sim.result) return;
+      if (run.current) {
+        run.current.def.stop?.(sim, run, run.current.inst);
+        run.current = null;
+      }
+      run.nextAt = 0;
+      startMission(sim, run, chaosMission("hiddenObject"));
+      document.getElementById("opt-resume")?.click();
+    });
+  }
+}
 try {
   renderer = new CityRenderer(document.querySelector("#game"), sim.layout, {
     mobile,
