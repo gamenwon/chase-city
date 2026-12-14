@@ -142,7 +142,7 @@ export class WreckRenderer {
         group.add(m);
         return m;
       });
-      return { group, body, glow, flames, smoke, embers, parts, id: null };
+      return { group, body, scorch, glow, flames, smoke, embers, parts, id: null };
     };
     // V2.0 performance: all wrecks are drawn as one instanced batch per
     // (shape, material) - the same parts, transforms and shared materials
@@ -196,6 +196,13 @@ export class WreckRenderer {
         // car does not jump when the crash animation hands over to the wreck.
         slot.body.rotation.set(Math.PI, w.angle, WRECK_ROLL);
         slot.body.position.y = WRECK_LIFT;
+        // The target truck's container trailer: the same burnt shell
+        // stretched to its 6.2 x 2.1 m box and crushed onto its roof;
+        // a wider scorch. (Pooled slots: always set back.)
+        const long = w.shape === "trailer";
+        slot.body.scale.set(long ? 1.17 : 1, long ? 2 : 1, long ? 1.82 : 1);
+        if (long) slot.body.position.y = 2.05;
+        slot.scorch.scale.setScalar(long ? 5 : 3.4);
       }
       // (On the surface it lies on: a deck, a slope, the street. A wreck
       // can be shoved, or drop with a fallen deck span.)

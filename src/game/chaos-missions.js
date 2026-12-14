@@ -318,7 +318,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     reward: "repair",
     available: (sim) => (sim.layout.graph ? {} : null),
     start(sim) {
-      const t = createTarget(sim, { min: 70, max: 120, segments: 3 });
+      const t = createTarget(sim, { min: 70, max: 120, segments: 3, trailer: true });
       if (!t) return null;
       t.serial = (sim.chaos.targetSerial = (sim.chaos.targetSerial || 0) + 1);
       sim.target = t;

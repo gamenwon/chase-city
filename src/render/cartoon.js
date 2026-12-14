@@ -1306,9 +1306,11 @@ export function semiTruck() {
   }
   // Rear frame: dark rails, the fifth-wheel plate, mudflaps.
   box(g, W - 0.3, 0.06, zb - cb - 0.1, 0x2b2a30, 0, belt + 0.03, (zb + cb) / 2);
-  const fw = add(g, ni(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 14)), 0x3a3940, 0, belt + 0.1, 1.55);
+  // (The fifth wheel sits where the CHAOS truck's trailer hitches:
+  // game/target.js TRAILER.hitch, 1.38 m behind the centre.)
+  const fw = add(g, ni(new THREE.CylinderGeometry(0.45, 0.45, 0.1, 14)), 0x3a3940, 0, belt + 0.1, 1.85);
   fw.userData.part = "fifth";
-  box(g, 0.24, 0.06, 0.5, 0x1d1c21, 0, belt + 0.16, 1.85);
+  box(g, 0.24, 0.06, 0.4, 0x1d1c21, 0, belt + 0.16, 1.6);
   for (const sx of [-1, 1]) box(g, 0.42, 0.5, 0.04, 0x1d1c21, sx * (W / 2 - 0.1), clear + 0.05, zb + 0.02);
   // Twin chrome exhaust stacks behind the cab, chrome fuel tanks below
   // the doors, amber roof marker lamps and air horns.
@@ -1334,6 +1336,89 @@ export function semiTruck() {
   // circle's lane.)
   g.scale.setScalar(1.0);
   return out;
+}
+
+// CHAOS target truck's container trailer (V2.0 3rd round): a teal
+// corrugated box container on a dark skeletal chassis behind semiTruck,
+// with a cream TARGET band on the sides, rear doors with chrome lock bars,
+// red/white hazard stripes on the underride bar, landing legs and a
+// tandem axle. Unlike the civilian cargo truck (white/orange box on one
+// chassis) and the boss truck (black, giant wheels). Built in world
+// metres (no car scale), centred on its own collision box (6.2 x 2.1 m,
+// game/target.js TRAILER), front -z.
+export function containerTrailer() {
+  const TEAL = 0x14857a, RIB = 0x0f6d64, FRAME = 0x0b4b45, CREAM = 0xffe7b0, DARKF = 0x2b2a30, RED = 0xd8262f;
+  const g = new THREE.Group();
+  const L = 6.2, W = 2.1, y0 = 1.2, H = 1.85, y1 = y0 + H, zf = -L / 2, zb = L / 2;
+  // Chassis: two rails, cross members, the kingpin plate under the front.
+  for (const sx of [-1, 1]) box(g, 0.16, 0.2, L - 0.3, DARKF, sx * 0.55, y0 - 0.22, 0);
+  for (let z = zf + 0.6; z < zb - 0.3; z += 1.1) box(g, W - 0.5, 0.08, 0.1, DARKF, 0, y0 - 0.1, z);
+  box(g, 1.0, 0.08, 1.0, 0x3a3940, 0, y0 - 0.16, zf + 0.55);
+  // The container: body, top and bottom frame rails, corner posts and
+  // castings, vertical corrugation ribs along both sides.
+  box(g, W, H, L, TEAL, 0, y0, 0);
+  for (const y of [y0, y1 - 0.1]) for (const sx of [-1, 1]) box(g, 0.06, 0.1, L + 0.02, FRAME, sx * (W / 2 + 0.01), y, 0);
+  box(g, W + 0.02, 0.08, 0.08, FRAME, 0, y1 - 0.08, zf - 0.01);
+  box(g, W + 0.02, 0.08, 0.08, FRAME, 0, y1 - 0.08, zb + 0.01);
+  for (const sx of [-1, 1])
+    for (const z of [zf, zb]) {
+      box(g, 0.1, H, 0.1, FRAME, sx * (W / 2 - 0.03), y0, z - Math.sign(z) * 0.03);
+      for (const y of [y0 - 0.02, y1 - 0.12]) box(g, 0.16, 0.14, 0.16, 0x3a3940, sx * (W / 2 - 0.05), y, z - Math.sign(z) * 0.05);
+    }
+  for (const sx of [-1, 1])
+    for (let z = zf + 0.35; z < zb - 0.2; z += 0.36) box(g, 0.04, H - 0.24, 0.12, RIB, sx * (W / 2 + 0.015), y0 + 0.12, z);
+  for (let x = -W / 2 + 0.3; x < W / 2 - 0.2; x += 0.36) box(g, 0.12, H - 0.24, 0.04, RIB, x, y0 + 0.12, zf - 0.015);
+  // Roof seams.
+  for (let z = zf + 0.8; z < zb - 0.4; z += 1.2) box(g, W - 0.1, 0.03, 0.06, RIB, 0, y1, z);
+  // Cream band with TARGET on both sides (over the ribs).
+  for (const sx of [-1, 1]) box(g, 0.03, 0.42, L - 0.9, CREAM, sx * (W / 2 + 0.045), y0 + 0.7, 0.1);
+  sideDecal(g, decal("TARGET", null, "#d8262f", 3.0, 0.4), W / 2 + 0.065, y0 + 0.91, 0.1);
+  // Rear doors: the split, four chrome lock bars with handles, hinges.
+  box(g, 0.04, H - 0.2, 0.04, FRAME, 0, y0 + 0.1, zb + 0.02);
+  for (const x of [-0.75, -0.3, 0.3, 0.75]) {
+    box(g, 0.05, H - 0.3, 0.05, CHROME, x, y0 + 0.15, zb + 0.05);
+    box(g, 0.08, 0.2, 0.08, CHROME, x + Math.sign(x) * -0.06, y0 + 0.7, zb + 0.08);
+  }
+  for (const sx of [-1, 1]) for (const y of [y0 + 0.3, y0 + 0.95, y0 + 1.6]) box(g, 0.12, 0.1, 0.06, DARKF, sx * (W / 2 - 0.08), y, zb + 0.04);
+  // Underride bar with hazard stripes, tail and marker lamps, mudflaps.
+  box(g, W - 0.1, 0.18, 0.1, DARKF, 0, 0.5, zb - 0.05);
+  for (let i = 0; i < 6; i++) box(g, 0.3, 0.16, 0.02, i % 2 ? 0xf4f4f0 : RED, -W / 2 + 0.3 + i * ((W - 0.6) / 5), 0.51, zb + 0.01);
+  for (const sx of [-1, 1]) {
+    box(g, 0.08, 0.5, 0.08, DARKF, sx * 0.8, 0.55, zb - 0.06);
+    lamp(g, 0.3, 0.14, sx * (W / 2 - 0.25), y0 - 0.32, zb + 0.02, 0xff2a2a, TAIL, 1);
+    box(g, 0.08, 0.08, 0.04, 0xffa51f, sx * (W / 2 - 0.02), y1 - 0.2, zb + 0.03, LAMP);
+    box(g, 0.04, 0.08, 0.08, 0xffa51f, sx * (W / 2 + 0.03), y0 + 0.2, 0, LAMP);
+    box(g, 0.42, 0.5, 0.04, RUBBER, sx * (W / 2 - 0.2), 0.12, zb - 0.55);
+  }
+  // Landing legs (cranked up) and their feet.
+  for (const sx of [-1, 1]) {
+    box(g, 0.12, 0.66, 0.12, 0x55535c, sx * 0.62, 0.3, zf + 1.6);
+    box(g, 0.24, 0.06, 0.24, DARKF, sx * 0.62, 0.26, zf + 1.6);
+  }
+  box(g, 1.3, 0.06, 0.06, 0x55535c, 0, 0.62, zf + 1.6);
+  // Tandem axle under the rear: four wheels, the axle beams, a toolbox.
+  const r = 0.48, axleZ = zb - 1.4;
+  for (const dz of [-0.55, 0.55]) {
+    box(g, W - 0.3, 0.12, 0.14, DARKF, 0, r - 0.06, axleZ + dz);
+    for (const sx of [-1, 1]) wheel(g, sx * (W / 2 - 0.2), axleZ + dz, r, 0.4);
+  }
+  box(g, 0.5, 0.4, 0.9, 0x3a3940, 0.45, 0.6, zf + 2.8);
+  bake(g);
+  const out = new THREE.Group();
+  out.add(g);
+  out.userData.wheels = g.userData.wheels;
+  return out;
+}
+
+// The whole CHAOS target rig (the mission picture): the tractor and its
+// trailer straight behind it (hitch 1.38 m + kingpin to centre 2.7 m).
+export function semiTrailerRig() {
+  const g = new THREE.Group();
+  g.add(semiTruck());
+  const tr = containerTrailer();
+  tr.position.z = 1.38 + 2.7;
+  g.add(tr);
+  return g;
 }
 
 // Lamp positions per car (local metres, x = half the lamp spacing, y up,

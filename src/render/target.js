@@ -7,9 +7,9 @@
 // (the persistent burning wreck is drawn by WreckRenderer). Also gives the
 // on-screen arrow when the target is off screen (like the parcels).
 import * as THREE from "three";
-import { semiTruck } from "./cartoon.js";
+import { semiTruck, containerTrailer } from "./cartoon.js";
 import { HpPlate } from "./hp-plate.js";
-import { wreckPose } from "./wrecks.js";
+import { wreckPose, WRECK_LIFT } from "./wrecks.js";
 import { CONFIG } from "../game/config.js";
 
 export class TargetRenderer {
@@ -20,6 +20,13 @@ export class TargetRenderer {
     scene.add(this.group);
     this.car = semiTruck();
     this.group.add(this.car);
+    // CHAOS mission truck: its container trailer (own pose: game/target.js
+    // updateTrailer), shown only when the target has one.
+    this.trailerRoot = new THREE.Group();
+    this.trailerRoot.visible = false;
+    scene.add(this.trailerRoot);
+    this.trailer = containerTrailer();
+    this.trailerRoot.add(this.trailer);
     // TARGET plate: the name and three segments (one per valid hit in a
     // CHAOS mission; the health share elsewhere).
     // (The same size as the DESTROYER's bar: world-sized, 6 m wide.)
@@ -71,15 +78,45 @@ export class TargetRenderer {
     this.car.visible = old.visible;
     this.group.remove(old);
     this.group.add(this.car);
+    const oldT = this.trailer;
+    this.trailer = want ? want.model(containerTrailer) : containerTrailer();
+    this.trailer.position.copy(oldT.position);
+    this.trailer.rotation.copy(oldT.rotation);
+    this.trailerRoot.remove(oldT);
+    this.trailerRoot.add(this.trailer);
   }
   reset() {
     this.group.visible = false;
+    this.trailerRoot.visible = false;
     this.lastEvent = 0;
     this.flashAt = -9;
     for (const s of this.smoke) s.m.visible = false;
     this.flash.visible = false;
     this.plate.visible = false;
     this.view = null;
+  }
+  // The trailer on its own pose; on the takedown it flips with the cab
+  // (the same crash pose, lifted for its height), then WreckRenderer's
+  // trailer wreck takes over.
+  drawTrailer(t, now, wrecked) {
+    const tr = t.trailer;
+    this.trailerRoot.visible = !!tr;
+    if (!tr) return;
+    this.trailerRoot.position.set(tr.x, tr.y || t.y || 0, tr.z);
+    const m = this.trailer;
+    if (wrecked) {
+      const age = now - t.wreckedAt;
+      const pose = wreckPose(age);
+      // (Container top 3.05 m: on its roof it rests that high.)
+      m.position.y = pose.y * (3.05 / WRECK_LIFT);
+      m.rotation.set(pose.pitch, tr.angle, pose.roll);
+      m.visible = age < CONFIG.wreckSeconds;
+    } else {
+      const sway = this.shake * Math.sin(now * 60 + 1) * 0.05;
+      m.position.y = 0;
+      m.rotation.set(0, tr.angle, sway);
+      m.visible = true;
+    }
   }
   update(sim, camera, kick) {
     const t = sim.target;
@@ -109,6 +146,7 @@ export class TargetRenderer {
     this.group.visible = true;
     this.group.position.set(t.x, t.y || 0, t.z);
     const wrecked = t.state === "wrecked";
+    this.drawTrailer(t, now, wrecked);
     if (wrecked) {
       // Crash: thrown up, flipped onto its roof (then WreckRenderer's wreck
       // takes over in the same pose).

@@ -13,7 +13,7 @@ export const PORTRAIT = Object.freeze({ width: 320, height: 200 });
 
 // Missions whose target is a vehicle: its model builder.
 const MODEL_OF = {
-  targetCar: "semiTruck",
+  targetCar: "semiTrailerRig",
   police: "policeCar",
   boss: "destroyerTruck",
   bigCoins: "targetCar",

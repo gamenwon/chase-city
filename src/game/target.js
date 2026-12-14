@@ -48,6 +48,26 @@ export const TARGET = Object.freeze({
   winDelay: 1.6, // s from the takedown to the result screen
 });
 
+// CHAOS mission truck (V2.0 3rd round): a container trailer on the
+// tractor's fifth wheel. It follows the hitch like a real semi-trailer
+// (its axle is dragged toward the kingpin, so it cuts a little inside the
+// corners and folds when the tractor backs out of a stall), is solid to
+// the player's car (a ram into it counts like one into the cab, by the
+// same rules) and leaves its own burnt-out wreck. The target's AI and its
+// collision with the world stay the tractor's own.
+export const TRAILER = Object.freeze({
+  hitch: 1.38, // m behind the tractor's centre: the fifth wheel
+  kingpin: 0.4, // m from the trailer's front to its kingpin
+  length: 6.2,
+  width: 2.1,
+  axle: 1.4, // m from its rear to the middle of the tandem axle
+  jackknife: 1.25, // rad: the most it folds against the tractor
+});
+// (From the kingpin back to the trailer's centre, and from the centre back
+// to its axle.)
+const TRAILER_CENTRE = TRAILER.length / 2 - TRAILER.kingpin;
+const TRAILER_AXLE = TRAILER.length / 2 - TRAILER.axle;
+
 const SPACING = CONFIG.spacing;
 const LINES = [-90, -60, -30, 0, 30, 60, 90];
 const key = (n) => `${n.x},${n.z}`;
@@ -167,7 +187,7 @@ export function createTarget(sim, opts = {}) {
     }
   }
   const pos = lanePoint(pick.from, pick.to, segLength(pick.from, pick.to) / 2);
-  return {
+  const t = {
     x: pos.x,
     z: pos.z,
     angle: headingTo(pick.from.x, pick.from.z, pick.to.x, pick.to.z),
@@ -203,6 +223,74 @@ export function createTarget(sim, opts = {}) {
     anchor: { x: pos.x, z: pos.z, at: 0 },
     wreckedAt: null,
   };
+  if (opts.trailer) t.trailer = makeTrailer(t);
+  return t;
+}
+
+// The trailer: straight behind the tractor at first, then dragged by its
+// hitch (see TRAILER).
+function hitchOf(t) {
+  const f = fwd(t.angle);
+  return { x: t.x - f.x * TRAILER.hitch, z: t.z - f.z * TRAILER.hitch };
+}
+function placeTrailer(t, tr) {
+  const h = hitchOf(t), f = fwd(tr.angle);
+  tr.x = h.x - f.x * TRAILER_CENTRE;
+  tr.z = h.z - f.z * TRAILER_CENTRE;
+  tr.level = t.level || 0;
+  tr.y = t.y;
+  tr.air = t.air;
+}
+function makeTrailer(t) {
+  const tr = { angle: t.angle, x: 0, z: 0, vx: 0, vz: 0 };
+  placeTrailer(t, tr);
+  return tr;
+}
+export function updateTrailer(t, dt) {
+  const tr = t.trailer;
+  if (!tr) return;
+  const h = hitchOf(t), f = fwd(tr.angle);
+  const ax = tr.x - f.x * TRAILER_AXLE, az = tr.z - f.z * TRAILER_AXLE;
+  const heading = Math.hypot(h.x - ax, h.z - az) > 1e-6 ? headingTo(ax, az, h.x, h.z) : tr.angle;
+  const ox = tr.x, oz = tr.z;
+  tr.angle = t.angle + clamp(angleDelta(heading, t.angle), -TRAILER.jackknife, TRAILER.jackknife);
+  placeTrailer(t, tr);
+  if (dt > 0) {
+    tr.vx = (tr.x - ox) / dt;
+    tr.vz = (tr.z - oz) / dt;
+  }
+}
+// Box against box (separating axes), each { x, z, angle } with half
+// width/length: the push-out normal (from a to b) and depth, or null.
+function boxContact(a, ahw, ahl, b, bhw, bhl) {
+  const basis = (c) => [
+    { x: Math.cos(c.angle), z: -Math.sin(c.angle) },
+    { x: -Math.sin(c.angle), z: -Math.cos(c.angle) },
+  ];
+  const aa = basis(a), bb = basis(b), dx = b.x - a.x, dz = b.z - a.z;
+  let depth = Infinity, normal = null;
+  for (const axis of [...aa, ...bb]) {
+    const ext = (ax, hw, hl) => Math.abs(axis.x * ax[0].x + axis.z * ax[0].z) * hw + Math.abs(axis.x * ax[1].x + axis.z * ax[1].z) * hl;
+    const offset = dx * axis.x + dz * axis.z;
+    const overlap = ext(aa, ahw, ahl) + ext(bb, bhw, bhl) - Math.abs(offset);
+    if (overlap <= 0) return null;
+    if (overlap < depth) {
+      depth = overlap;
+      const sign = offset >= 0 ? 1 : -1;
+      normal = { x: axis.x * sign, z: axis.z * sign };
+    }
+  }
+  return { depth, ...normal };
+}
+export function trailerContact(p, tr) {
+  const k = p.giantScale || 1;
+  return boxContact(p, 1.05 * k, 1.8 * k, tr, TRAILER.width / 2, TRAILER.length / 2);
+}
+// How far a point is from the trailer's box (0 inside).
+function trailerGap(q, tr) {
+  const c = Math.cos(tr.angle), s = Math.sin(tr.angle), dx = q.x - tr.x, dz = q.z - tr.z;
+  const lx = Math.abs(dx * c - dz * s) - TRAILER.width / 2, lz = Math.abs(-dx * s - dz * c) - TRAILER.length / 2;
+  return Math.hypot(Math.max(0, lx), Math.max(0, lz));
 }
 
 // Is the lane from a to b clear for the van (barricades, standing wrecks,
@@ -326,7 +414,9 @@ export function updateTarget(sim, dt, t = sim.target) {
   // (A COIN RUSH carrier: only after the cars have really come apart; the
   // time rule needs them out of contact too, so holding the bumper against
   // it never pays twice.)
-  const apart = Math.hypot(sim.player.x - t.x, sim.player.z - t.z) > TARGET.rearm;
+  // (With a trailer: apart from it too - as far from its box as from the
+  // cab's, the player's half length plus the same gap.)
+  const apart = Math.hypot(sim.player.x - t.x, sim.player.z - t.z) > TARGET.rearm && (!t.trailer || trailerGap(sim.player, t.trailer) > TARGET.rearm - 1.8);
   const free = !t.carrier || sim.elapsed - (t.lastContactAt ?? -9) > TARGET.carrierFree;
   if (!t.armed && (apart || (free && sim.elapsed - t.lastHitAt > TARGET.rearmTime))) t.armed = true;
   // Something solid right ahead (a wreck in the street, a collapsed span,
@@ -403,6 +493,17 @@ export function updateTarget(sim, dt, t = sim.target) {
     t.x -= (dx / dist) * push * 0.4;
     t.z -= (dz / dist) * push * 0.4;
   }
+  updateTrailer(t, dt);
+  // (Civilian cars against the trailer: pushed out sideways.)
+  const tr = t.trailer;
+  if (tr)
+    for (const c of sim.city?.traffic || []) {
+      if (Math.abs(c.x - tr.x) > 5 || Math.abs(c.z - tr.z) > 5) continue;
+      const hit = boxContact(tr, TRAILER.width / 2, TRAILER.length / 2, { x: c.x, z: c.z, angle: c.angle || 0 }, 1, 1.9);
+      if (!hit) continue;
+      c.x += hit.x * hit.depth;
+      c.z += hit.z * hit.depth;
+    }
 }
 
 // The road it was on is blocked (a stall, a barricade ahead): block it for
@@ -448,22 +549,34 @@ export function resolveTargetContact(sim, t = sim.target) {
   // (Flying clear over the truck off a hill crest, or it over the car: no
   // contact; jumps.js.)
   if ((p.air || t.air) && clearAbove(sim, p, t, TRUCK_ROOF)) return 0;
-  const contact = policeContact(p, t);
+  // (The cab first; then the trailer, if it has one: a ram into the
+  // trailer counts the same, by the same rules.)
+  let contact = policeContact(p, t), body = t;
+  if (!contact && t.trailer) {
+    contact = trailerContact(p, t.trailer);
+    body = t.trailer;
+  }
   if (!contact) return 0;
   t.lastContactAt = sim.elapsed;
   const { x: nx, z: nz, depth } = contact;
-  // Separate (the target is a little lighter than the player's car).
-  p.x -= nx * depth * 0.45;
-  p.z -= nz * depth * 0.45;
-  t.x += nx * depth * 0.55;
-  t.z += nz * depth * 0.55;
-  const closing = (p.vx - t.vx) * nx + (p.vz - t.vz) * nz;
+  const onTrailer = body !== t;
+  // Separate (the target is a little lighter than the player's car; the
+  // loaded trailer is not: the car takes the whole push-out).
+  const give = onTrailer ? 1 : 0.45;
+  p.x -= nx * depth * give;
+  p.z -= nz * depth * give;
+  if (!onTrailer) {
+    t.x += nx * depth * 0.55;
+    t.z += nz * depth * 0.55;
+  }
+  const closing = (p.vx - body.vx) * nx + (p.vz - body.vz) * nz;
   if (closing <= 0) return 0;
-  // Momentum: the player loses some, the target is shoved along the hit.
+  // Momentum: the player loses some, the target is shoved along the hit
+  // (less through the trailer).
   p.vx -= nx * closing * 0.55;
   p.vz -= nz * closing * 0.55;
-  t.vx += nx * closing * 0.75;
-  t.vz += nz * closing * 0.75;
+  t.vx += nx * closing * (onTrailer ? 0.4 : 0.75);
+  t.vz += nz * closing * (onTrailer ? 0.4 : 0.75);
   if (closing < TARGET.minHit || sim.elapsed - t.lastHitAt < TARGET.hitCooldown) return 0;
   // CITY CHAOS: a hit counts only with real impact and after the cars
   // have come apart since the last one (no coin stream from contact).
@@ -589,8 +702,9 @@ function takedown(sim, t = sim.target) {
     playerZ: sim.player.z,
   });
   if (sim.events.length > 64) sim.events.shift();
-  // The burnt-out shell stays where it stopped.
+  // The burnt-out shell stays where it stopped (and its trailer's).
   addWreck(sim, t);
+  if (t.trailer) addWreck(sim, t.trailer, 0, { w: TRAILER.width, l: TRAILER.length, shape: "trailer" });
   // (CITY CHAOS coin carrier: a last shower of big coins; chaos.js adds
   // its takedown reward.)
   if (sim.chaos) spillCoins(sim, t.x, t.z, TARGET.wreckCoins);
