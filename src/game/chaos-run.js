@@ -19,7 +19,7 @@
 //               score for just surviving
 //
 // All numbers are here; nothing below is per map.
-import { CHAOS_MISSIONS, chaosMission } from "./chaos-missions.js";
+import { CHAOS_MISSIONS, chaosMission, missionTuning } from "./chaos-missions.js";
 import { grantItem, ITEM_CONFIG } from "./items.js";
 import { heal } from "./durability.js";
 import { scorePopup } from "./scorefx.js";
@@ -139,6 +139,12 @@ export function chaosRunEvent(sim, ev) {
   m.def.event?.(sim, run, m.inst, ev);
 }
 
+// A mission played its most times this run (MISSION_TUNING repeat.maxPerRun;
+// a replaced one did not count).
+function capped(sim, run, def) {
+  const max = missionTuning(def.id, run, sim.elapsed)?.repeat?.maxPerRun;
+  return max != null && run.history.filter((h) => h.id === def.id && h.how !== "replaced").length >= max;
+}
 function weightOf(def) {
   return (CHAOS_RUN.weights[def.category] || 1) * (def.repeatable ? 1 : CHAOS_RUN.uniqueBonus);
 }
@@ -156,7 +162,7 @@ export function nextMission(sim, run = sim.chaosRun, { exclude = [] } = {}) {
   for (const ok of tries) {
     const options = [];
     for (const def of CHAOS_MISSIONS) {
-      if (!ok(def) || (def.maps && !def.maps.includes(sim.mapId))) continue;
+      if (!ok(def) || (def.maps && !def.maps.includes(sim.mapId)) || capped(sim, run, def)) continue;
       const data = def.available(sim, run);
       if (data) options.push({ def, data, w: weightOf(def) });
     }

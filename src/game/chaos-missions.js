@@ -32,10 +32,6 @@ import { summonDestroyer } from "./destroyer.js";
 import { bigTaken, RUSH } from "./coinrush.js";
 
 export const POOL = Object.freeze({
-  buildings: Object.freeze([3, 5]),
-  police: Object.freeze([2, 4]),
-  chain: Object.freeze([2, 3]),
-  bigCoins: Object.freeze([3, 5]),
   // A target this far away at most (no cross-map treks), at least this
   // close for a counted spot.
   reach: 170,
@@ -44,19 +40,66 @@ export const POOL = Object.freeze({
   // A destruction target's footprint margin for matching (m).
   margin: 4,
   bossCooldown: 150, // s between two BOSS missions
-  // Clocks (s) for the missions that are a run somewhere or a chase: a
-  // base plus so much per metre (straight line) or per coin. Run out and
-  // the mission is lost (no reward, streak broken; chaos-run.js), so a
-  // trip across town is a race, not a stroll.
-  limits: Object.freeze({
-    checkpoint: Object.freeze({ base: 12, perMetre: 0.15 }),
-    delivery: Object.freeze({ base: 20, perMetre: 0.15 }),
-    targetCar: 75,
-    bigCoins: Object.freeze({ base: 20, perCoin: 15 }),
-  }),
 });
-const L = POOL.limits;
-const clockOf = (q, metres) => Math.round(q.base + q.perMetre * metres);
+
+// V2.0 3rd round: every mission's difficulty numbers in one table, ready
+// to be tuned per mission (and per stage of a run, below) after play
+// testing. The values are the ones the missions always used: nothing
+// plays differently until they are changed.
+//   quantity   how many to destroy / collect: [min, max] picked at random
+//              per mission, or a fixed number (1: a single target)
+//   time       the mission's clock (s), run out = lost (chaos-run.js):
+//              null = no clock; a number; { base, perMetre } (+ per metre
+//              of the trip, straight line); { base, perCoin }
+//   vehicles   mission vehicles it brings on: the target truck, the coin
+//              van, the boss (only 1 is built for now: more than one
+//              fleeing vehicle or boss at once is a later step)
+//   repeat     may it come again in a run once done (a specific target
+//              never does: nothing is rebuilt), and at most how many
+//              times in one run (null: no cap)
+//   + per mission: targetCar hits (bar segments) and spawn distance band.
+export const MISSION_TUNING = Object.freeze({
+  hotdog: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
+  rumWarehouse: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
+  landmark: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
+  gasStation: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
+  lighthouse: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
+  buildings: Object.freeze({ quantity: Object.freeze([3, 5]), time: null, vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  overpass: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
+  police: Object.freeze({ quantity: Object.freeze([2, 4]), time: null, vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  boss: Object.freeze({ quantity: 1, time: null, vehicles: 1, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  chain: Object.freeze({ quantity: Object.freeze([2, 3]), time: null, vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  targetCar: Object.freeze({ quantity: 1, time: 75, vehicles: 1, hits: 3, spawn: Object.freeze({ min: 70, max: 120 }), repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  bigCoins: Object.freeze({ quantity: Object.freeze([3, 5]), time: Object.freeze({ base: 20, perCoin: 15 }), vehicles: 1, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  delivery: Object.freeze({ quantity: 1, time: Object.freeze({ base: 20, perMetre: 0.15 }), vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  checkpoint: Object.freeze({ quantity: 1, time: Object.freeze({ base: 12, perMetre: 0.15 }), vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+});
+// Per-stage overrides, for later: [{ from: { missions: n } or { at: s },
+// missions: { id: { ...fields of MISSION_TUNING to replace } } }], the
+// last entry reached applies (by missions completed in the run, or the
+// run's time). Empty: the table above as it is, all run long.
+export const MISSION_STAGES = Object.freeze([]);
+
+// A mission's numbers now (the table, with the stage's overrides).
+// (run.tuningStages: a run's own list instead - a test or a dev session
+// trying stage values.)
+export function missionTuning(id, run = null, elapsed = 0, stages = run?.tuningStages || MISSION_STAGES) {
+  const base = MISSION_TUNING[id];
+  if (!base || !stages.length) return base;
+  let over = null;
+  for (const st of stages) {
+    const f = st.from || {};
+    const reached = (f.missions == null || (run?.completed || 0) >= f.missions) && (f.at == null || elapsed >= f.at);
+    if (reached && st.missions?.[id]) over = st.missions[id];
+  }
+  return over ? { ...base, ...over } : base;
+}
+const tune = (sim, run, id) => missionTuning(id, run, sim?.elapsed || 0);
+// How many: a [min, max] range picked at random, or a fixed number.
+const quantityOf = (sim, q) => (Array.isArray(q) ? pickInt(sim, q) : q);
+// A mission's clock (s) for a trip of so many metres / so many coins.
+const timeOf = (t, { metres = 0, coins = 0 } = {}) => (t == null ? 0 : typeof t === "number" ? t : t.perMetre != null ? Math.round(t.base + t.perMetre * metres) : t.base + (t.perCoin || 0) * coins);
+
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pickInt = (sim, [a, b]) => a + Math.floor(sim.random() * (b - a + 1));
@@ -128,7 +171,7 @@ function buildingMission({ id, title, test, reward = "exclusive" }) {
     id,
     category: "destroy",
     title: (m) => (typeof title === "function" ? title(m) : title),
-    repeatable: false,
+    repeatable: MISSION_TUNING[id].repeat.allowed,
     reward,
     available(sim, run) {
       if (!live(sim)) return null;
@@ -153,7 +196,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "gasStation",
     category: "destroy",
     title: () => "주유소 폭파",
-    repeatable: false,
+    repeatable: MISSION_TUNING.gasStation.repeat.allowed,
     reward: "shield",
     available(sim, run) {
       const g = sim.layout.locations?.gas;
@@ -175,7 +218,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "lighthouse",
     category: "destroy",
     title: () => "등대 무너뜨리기",
-    repeatable: false,
+    repeatable: MISSION_TUNING.lighthouse.repeat.allowed,
     reward: "exclusive",
     available(sim, run) {
       if (!live(sim)) return null;
@@ -193,12 +236,12 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "buildings",
     category: "destroy",
     title: (m) => `건물 ${m.need}채 파괴`,
-    quantity: POOL.buildings,
-    repeatable: true,
+    quantity: MISSION_TUNING.buildings.quantity,
+    repeatable: MISSION_TUNING.buildings.repeat.allowed,
     reward: "repair",
     available(sim, run) {
       if (!live(sim)) return null;
-      const n = pickInt(sim, POOL.buildings);
+      const n = quantityOf(sim, tune(sim, run, "buildings").quantity);
       return buildingTargets(sim, run, () => true).length >= n + 3 ? { n } : null;
     },
     start: (sim, run, d) => ({ need: d.n, have: 0, hit: new Set() }),
@@ -221,7 +264,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "overpass",
     category: "destroy",
     title: () => "고가도로 붕괴",
-    repeatable: false,
+    repeatable: MISSION_TUNING.overpass.repeat.allowed,
     reward: "exclusive",
     available(sim) {
       const list = (sim.overpasses || []).flatMap((op) => (op.pillars || []).filter((q) => q.alive).map((q) => ({ op, q })));
@@ -244,10 +287,10 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "police",
     category: "combat",
     title: (m) => `경찰차 ${m.need}대 파괴`,
-    quantity: POOL.police,
-    repeatable: true,
+    quantity: MISSION_TUNING.police.quantity,
+    repeatable: MISSION_TUNING.police.repeat.allowed,
     reward: "shield",
-    available: (sim) => (sim.policeEnabled ? { n: pickInt(sim, POOL.police) } : null),
+    available: (sim, run) => (sim.policeEnabled ? { n: quantityOf(sim, tune(sim, run, "police").quantity) } : null),
     start: (sim, run, d) => ({ need: d.n, have: 0 }),
     event(sim, run, m, ev) {
       if (ev.type === "destroyed" && ev.kind === "police") m.have = Math.min(m.need, m.have + 1);
@@ -263,7 +306,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "boss",
     category: "combat",
     title: () => "보스 트럭 격파",
-    repeatable: true,
+    repeatable: MISSION_TUNING.boss.repeat.allowed,
     reward: "repair",
     available(sim, run) {
       if (!sim.policeEnabled || sim.elapsed < 60) return null;
@@ -293,10 +336,10 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "chain",
     category: "combat",
     title: (m) => `연쇄 폭발 ${m.need}회`,
-    quantity: POOL.chain,
-    repeatable: true,
+    quantity: MISSION_TUNING.chain.quantity,
+    repeatable: MISSION_TUNING.chain.repeat.allowed,
     reward: "exclusive",
-    available: (sim) => ({ n: pickInt(sim, POOL.chain) }),
+    available: (sim, run) => ({ n: quantityOf(sim, tune(sim, run, "chain").quantity) }),
     start: (sim, run, d) => ({ need: d.n, have: 0 }),
     event(sim, run, m, ev) {
       if (ev.type === "destroyed" && ev.chainDepth > 0) m.have = Math.min(m.need, m.have + 1);
@@ -314,15 +357,16 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "targetCar",
     category: "combat",
     title: () => "타깃 차량 처치",
-    repeatable: true,
+    repeatable: MISSION_TUNING.targetCar.repeat.allowed,
     reward: "repair",
     available: (sim) => (sim.layout.graph ? {} : null),
-    start(sim) {
-      const t = createTarget(sim, { min: 70, max: 120, segments: 3, trailer: true });
+    start(sim, run) {
+      const T = tune(sim, run, "targetCar");
+      const t = createTarget(sim, { min: T.spawn.min, max: T.spawn.max, segments: T.hits, trailer: true });
       if (!t) return null;
       t.serial = (sim.chaos.targetSerial = (sim.chaos.targetSerial || 0) + 1);
       sim.target = t;
-      return { need: 1, have: 0, t, limit: L.targetCar };
+      return { need: 1, have: 0, t, limit: timeOf(T.time) };
     },
     tick(sim, run, m) {
       if (m.t.state === "wrecked") m.have = 1;
@@ -335,12 +379,12 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "bigCoins",
     category: "collect",
     title: (m) => `BIG COIN ${m.need}개`,
-    quantity: POOL.bigCoins,
-    repeatable: true,
+    quantity: MISSION_TUNING.bigCoins.quantity,
+    repeatable: MISSION_TUNING.bigCoins.repeat.allowed,
     reward: "repair",
-    available: (sim) => (sim.layout.graph ? { n: pickInt(sim, POOL.bigCoins) } : null),
+    available: (sim, run) => (sim.layout.graph ? { n: quantityOf(sim, tune(sim, run, "bigCoins").quantity) } : null),
     start(sim, run, d) {
-      const m = { need: d.n, have: 0, base: bigTaken(sim), van: null, limit: L.bigCoins.base + L.bigCoins.perCoin * d.n };
+      const m = { need: d.n, have: 0, base: bigTaken(sim), van: null, limit: timeOf(tune(sim, run, "bigCoins").time, { coins: d.n }) };
       spawnVan(sim, run, m);
       return m.van ? m : null;
     },
@@ -367,7 +411,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "delivery",
     category: "deliver",
     title: (m) => (m.carried ? "화물 배달 · 목적지로" : "화물 배달 · 화물 픽업"),
-    repeatable: true,
+    repeatable: MISSION_TUNING.delivery.repeat.allowed,
     reward: "shield",
     available(sim) {
       const D = POOL.delivery;
@@ -379,7 +423,7 @@ export const CHAOS_MISSIONS = Object.freeze([
       const box = { id: `chaos-box-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, cargo: true, chaos: true, tint: 0xf08a3c, state: "waiting", name: "CARGO" };
       const drop = { id: `chaos-drop-${run.serial}`, x: d.b.x, z: d.b.z, y: 0, taken: false, drop: true, locked: true, chaos: true, tint: 0xf08a3c, name: "DROP" };
       sim.pickups.push(box, drop);
-      return { need: 1, have: 0, box, drop, carried: false, limit: clockOf(L.delivery, dist(sim.player, box) + dist(box, drop)) };
+      return { need: 1, have: 0, box, drop, carried: false, limit: timeOf(tune(sim, run, "delivery").time, { metres: dist(sim.player, box) + dist(box, drop) }) };
     },
     tick(sim, run, m) {
       const p = sim.player, D = POOL.delivery;
@@ -421,7 +465,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     id: "checkpoint",
     category: "escape",
     title: () => "체크포인트 돌파",
-    repeatable: true,
+    repeatable: MISSION_TUNING.checkpoint.repeat.allowed,
     reward: "repair",
     available(sim) {
       const C = POOL.checkpoint;
@@ -431,7 +475,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     start(sim, run, d) {
       const cp = { id: `chaos-cp-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, drop: true, chaos: true, tint: 0x4cd9a0, name: "CHECKPOINT" };
       sim.pickups.push(cp);
-      return { need: 1, have: 0, cp, limit: clockOf(L.checkpoint, dist(sim.player, cp)) };
+      return { need: 1, have: 0, cp, limit: timeOf(tune(sim, run, "checkpoint").time, { metres: dist(sim.player, cp) }) };
     },
     tick(sim, run, m) {
       const p = sim.player;
