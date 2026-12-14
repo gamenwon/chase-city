@@ -67,6 +67,10 @@ export const REWARDS = Object.freeze({
 
 const REWARD_LABEL = Object.freeze({ heal: "+HP", repair: "+REPAIR", shield: "+SHIELD", exclusive: "+ITEM", score: "+BONUS" });
 
+// What run.gone always keeps (the missions' fixed targets: chaos-missions.js
+// goneAt, gasStation).
+const KEEP_GONE = new Set(["shop", "building", "sculpture", "gas"]);
+
 export function chaosStage(elapsed) {
   let s = CHAOS_RUN.stages[0], i = 0;
   CHAOS_RUN.stages.forEach((q, k) => {
@@ -119,7 +123,14 @@ export function createChaosRun(sim) {
   c.onSeen = (ev) => {
     run.gone.push({ ...ev, at: sim.elapsed });
     run.goneKeys.add(ev.key);
-    if (run.gone.length > 600) run.gone.shift();
+    // (Capped: the oldest props, cars and the like go first. A building,
+    // a shop, a sculpture or the gas station is kept - it never comes
+    // back, and its destruction is reported only once (chaos.js seen), so
+    // a mission on it offered again could never be completed.)
+    if (run.gone.length > 600) {
+      const k = run.gone.findIndex((g) => !KEEP_GONE.has(g.kind));
+      run.gone.splice(k < 0 ? 0 : k, 1);
+    }
   };
   c.onBoss = () => chaosRunEvent(sim, { type: "boss" });
   // (Nothing waits from the start: chaos.js placed no target; the first
