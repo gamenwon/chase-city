@@ -75,6 +75,8 @@ export function resample(pts, step) {
 // AABB misses the swept box; those are the only ones the grid leaves out),
 // without walking every building and wreck of the map for each link.
 const CELL = 10;
+// Bucket size of the node grid nearest() searches from.
+const NEAR_CELL = 20;
 class SolidGrid {
   constructor(solids) {
     this.solids = solids;
@@ -129,6 +131,15 @@ class SolidGrid {
     }
     return true;
   }
+}
+// Two bypassInputs() the same (the same boxes, numbers and the rest)?
+function sameInputs(a, b) {
+  if (a.solidCount !== b.solidCount || a.boxes.length !== b.boxes.length || a.at.length !== b.at.length || a.decks.length !== b.decks.length) return false;
+  if (a.deadOps !== b.deadOps || a.exit !== b.exit || a.base !== b.base || a.nodes !== b.nodes) return false;
+  for (let i = 0; i < a.boxes.length; i++) if (a.boxes[i] !== b.boxes[i]) return false;
+  for (let i = 0; i < a.decks.length; i++) if (a.decks[i] !== b.decks[i]) return false;
+  for (let i = 0; i < a.at.length; i++) if (!Object.is(a.at[i], b.at[i])) return false;
+  return true;
 }
 // list.filter(ok).slice(0, k), in place, without testing the rest once k
 // have passed (ok has no side effects: the same links either way).
@@ -258,6 +269,7 @@ export class RoadNavigation {
   }
   stripBypasses() {
     this.selfClear = null; // (node ids are about to be reused)
+    this.linkClear = null;
     this.baseNodeCount ??= this.nodes.length;
     this.nodes.length = this.baseNodeCount;
     for (const n of this.nodes)
@@ -346,11 +358,35 @@ export class RoadNavigation {
     }
   }
   setSolids(solids) {
-    this.stripBypasses();
-    this.solids = solids;
-    this.buildBypasses();
-    this.buildDeckBypasses();
+    // (V2.0 4th round: handed the same boxes where they were, the same
+    // holes and deck wrecks as the bypasses were last built for - a police
+    // car going up refreshes before its wreck is solid - the bypasses would
+    // come out exactly as they are: kept. Everything else a refresh does,
+    // the new revision included, happens as before.)
+    const sig = this.bypassInputs(solids);
+    if (!this.builtFor || !sameInputs(this.builtFor, sig)) {
+      this.stripBypasses();
+      this.solids = solids;
+      this.buildBypasses();
+      this.buildDeckBypasses();
+      // (The node list as it now stands: anything added to it since is a
+      // change too.)
+      sig.base = this.baseNodeCount;
+      sig.nodes = this.nodes.length;
+      this.builtFor = sig;
+    } else this.solids = solids;
     this.revision++;
+  }
+  // What the bypass nodes are built from: every box (and where it is),
+  // the holes, the deck wrecks, the decks, the dead decks, the exit, and
+  // the node list they were built onto.
+  bypassInputs(solids) {
+    const boxes = [...solids, ...(this.deckWrecks || [])];
+    const at = new Float64Array(boxes.length * 5 + (this.holes?.length || 0) * 2);
+    let k = 0;
+    for (const b of boxes) (at[k++] = b.x), (at[k++] = b.z), (at[k++] = b.w), (at[k++] = b.d), (at[k++] = b.op ?? -1);
+    for (const h of this.holes || []) (at[k++] = h.x), (at[k++] = h.z);
+    return { boxes, solidCount: solids.length, at, decks: [...(this.decks || [])], deadOps: this.deadOps?.size || 0, exit: this.exit, base: this.baseNodeCount, nodes: this.nodes.length };
   }
   addExit(exit) {
     this.stripBypasses();
@@ -419,6 +455,20 @@ export class RoadNavigation {
     }
     return this.clearUncached(a, b, radius);
   }
+  // A link of the graph (a node to one of its neighbours, at the police
+  // car's clearance): the same answer as clear() until the solids change
+  // or move, so a route search works each link out once, not once per
+  // search (V2.0 4th round: most of a long CHAOS run's route time).
+  link(a, b) {
+    if (a.dead || b.dead) return false;
+    const grid = this.solidGrid();
+    let c = this.linkClear;
+    if (!c || c.grid !== grid || c.revision !== this.revision) c = this.linkClear = { grid, revision: this.revision, ok: new Map() };
+    const k = a.id * 1048576 + b.id;
+    let ok = c.ok.get(k);
+    if (ok === undefined) c.ok.set(k, (ok = this.clearUncached(a, b)));
+    return ok;
+  }
   clearUncached(a, b, radius) {
     if (a.dead || b.dead) return false;
     const la = a.level || 0, lb = b.level || 0;
@@ -448,6 +498,102 @@ export class RoadNavigation {
     return true;
   }
   nearest(point, visibleFrom = null, radius = CONFIG.policeRadius - 0.02) {
+    // (V2.0 4th round: the nodes are taken from a grid round the point,
+    // nearest cells first, in exactly the order the scan of every node
+    // below gives - a node is handed out only once no node outside the
+    // cells looked at can be as near.)
+    if (!this.ground && Number.isFinite(point.x) && Number.isFinite(point.z)) {
+      const ng = this.nodeGrid();
+      if (point.x >= ng.x0 - NEAR_CELL && point.x <= ng.x1 + NEAR_CELL && point.z >= ng.z0 - NEAR_CELL && point.z <= ng.z1 + NEAR_CELL)
+        return this.nearestGrid(ng, point, visibleFrom, radius);
+    }
+    return this.nearestScan(point, visibleFrom, radius);
+  }
+  // Every node in buckets of NEAR_CELL m (built again when the node list
+  // changes: the bypass nodes come and go with the solids).
+  nodeGrid() {
+    const g = this.nodeBuckets;
+    if (g && g.revision === this.revision && g.count === this.nodes.length && g.nodes === this.nodes) return g;
+    const cells = new Map();
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    this.nodes.forEach((n, i) => {
+      const k = Math.floor(n.x / NEAR_CELL) * 65536 + Math.floor(n.z / NEAR_CELL);
+      let list = cells.get(k);
+      if (!list) cells.set(k, (list = []));
+      list.push(i);
+      x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); z0 = Math.min(z0, n.z); z1 = Math.max(z1, n.z);
+    });
+    return (this.nodeBuckets = { revision: this.revision, count: this.nodes.length, nodes: this.nodes, cells, x0, x1, z0, z1, gx0: Math.floor(x0 / NEAR_CELL), gx1: Math.floor(x1 / NEAR_CELL), gz0: Math.floor(z0 / NEAR_CELL), gz1: Math.floor(z1 / NEAR_CELL) });
+  }
+  nearestGrid(ng, point, visibleFrom, radius) {
+    const level = point.level || 0;
+    const cx = Math.floor(point.x / NEAR_CELL), cz = Math.floor(point.z / NEAR_CELL);
+    // Found nodes: a heap by (distance, node order), as the scan's.
+    const ds = [], ids = [];
+    const less = (i, j) => ds[i] < ds[j] || (ds[i] === ds[j] && ids[i] < ids[j]);
+    const swap = (i, j) => {
+      let t = ds[i]; ds[i] = ds[j]; ds[j] = t;
+      t = ids[i]; ids[i] = ids[j]; ids[j] = t;
+    };
+    const add = (d, i) => {
+      let k = ds.length;
+      ds.push(d); ids.push(i);
+      while (k > 0) {
+        const up = (k - 1) >> 1;
+        if (!less(k, up)) break;
+        swap(k, up);
+        k = up;
+      }
+    };
+    const take = () => {
+      swap(0, ds.length - 1);
+      const i = ids.pop();
+      ds.pop();
+      for (let k = 0, n = ds.length; ; ) {
+        const l = 2 * k + 1, r = l + 1;
+        let top = k;
+        if (l < n && less(l, top)) top = l;
+        if (r < n && less(r, top)) top = r;
+        if (top === k) break;
+        swap(k, top);
+        k = top;
+      }
+      return i;
+    };
+    const cell = (gx, gz) => {
+      const list = ng.cells.get(gx * 65536 + gz);
+      if (list) for (const i of list) {
+        const n = this.nodes[i];
+        if (!n.dead && (n.level || 0) === level) add(distance(n, point), i);
+      }
+    };
+    // Rings of cells round the point's; `bound`: how near a node outside
+    // the rings looked at can be (Infinity once they cover every node).
+    let ring = -1, bound = -Infinity;
+    const grow = () => {
+      ring++;
+      const k = ring;
+      if (k === 0) cell(cx, cz);
+      else
+        for (let gx = cx - k; gx <= cx + k; gx++) {
+          if (gx < ng.gx0 || gx > ng.gx1) continue;
+          if (gx === cx - k || gx === cx + k) for (let gz = cz - k; gz <= cz + k; gz++) cell(gx, gz);
+          else (cell(gx, cz - k), cell(gx, cz + k));
+        }
+      const covers = cx - k <= ng.gx0 && cx + k >= ng.gx1 && cz - k <= ng.gz0 && cz + k >= ng.gz1;
+      bound = covers
+        ? Infinity
+        : Math.min(point.x - (cx - k) * NEAR_CELL, (cx + k + 1) * NEAR_CELL - point.x, point.z - (cz - k) * NEAR_CELL, (cz + k + 1) * NEAR_CELL - point.z) - 1e-6;
+    };
+    for (;;) {
+      while (bound !== Infinity && (!ds.length || ds[0] >= bound)) grow();
+      if (!ds.length) return null;
+      const n = this.nodes[take()];
+      if (this.clear(n, n) && (!visibleFrom || this.clear(visibleFrom, n, radius))) return n;
+    }
+  }
+  // The plain order: every node by distance (ties: node order).
+  nearestScan(point, visibleFrom = null, radius = CONFIG.policeRadius - 0.02) {
     const level = point.level || 0;
     // (DESERT MINE: a junction on the same level as the point first; one
     // up or down a cliff only when there is none.)
@@ -524,20 +670,54 @@ export class RoadNavigation {
     // once instead of walking the whole graph again for every police car.
     const miss = this.unreachable?.get(to.id);
     if (miss && miss.revision === this.revision && miss.explored.has(from.id)) return [];
-    const open = new Set([from.id]),
+    // A* over the graph. The open list is a binary heap ordered by f and
+    // then by the order nodes joined it - the node the plain scan of an
+    // insertion-ordered set took (the lowest f, the first-added on a tie),
+    // so every route is the one that scan gave. A node whose cost drops
+    // while open keeps its place in that order (a new heap entry; the
+    // stale one is skipped).
+    const open = new Map([[from.id, 0]]), // id -> order it joined
       came = new Map(),
       g = new Map([[from.id, 0]]);
     const h = (n) => distance(n, to);
-    while (open.size) {
-      let id = -1,
-        best = Infinity;
-      for (const candidate of open) {
-        const f = g.get(candidate) + h(this.nodes[candidate]);
-        if (f < best) {
-          best = f;
-          id = candidate;
-        }
+    let joined = 0;
+    const hf = [g.get(from.id) + h(from)], hs = [0], hi = [from.id];
+    const before = (i, j) => hf[i] < hf[j] || (hf[i] === hf[j] && hs[i] < hs[j]);
+    const swap = (i, j) => {
+      let t = hf[i]; hf[i] = hf[j]; hf[j] = t;
+      t = hs[i]; hs[i] = hs[j]; hs[j] = t;
+      t = hi[i]; hi[i] = hi[j]; hi[j] = t;
+    };
+    const push = (f, seq, id) => {
+      let k = hf.length;
+      hf.push(f); hs.push(seq); hi.push(id);
+      while (k > 0) {
+        const up = (k - 1) >> 1;
+        if (!before(k, up)) break;
+        swap(k, up);
+        k = up;
       }
+    };
+    const pop = () => {
+      const last = hf.length - 1;
+      swap(0, last);
+      const id = hi.pop(), f = hf.pop(), seq = hs.pop();
+      for (let k = 0, n = hf.length; ; ) {
+        const l = 2 * k + 1, r = l + 1;
+        let top = k;
+        if (l < n && before(l, top)) top = l;
+        if (r < n && before(r, top)) top = r;
+        if (top === k) break;
+        swap(k, top);
+        k = top;
+      }
+      return { id, f, seq };
+    };
+    while (open.size) {
+      const e = pop();
+      // (Stale: closed since, or its cost dropped after this entry.)
+      if (open.get(e.id) !== e.seq || e.f !== g.get(e.id) + h(this.nodes[e.id])) continue;
+      let id = e.id;
       if (id === to.id) {
         const path = [to];
         while (came.has(id)) {
@@ -548,7 +728,7 @@ export class RoadNavigation {
       }
       open.delete(id);
       for (const next of this.nodes[id].neighbors) {
-        if (!this.clear(this.nodes[id], this.nodes[next])) continue;
+        if (!this.link(this.nodes[id], this.nodes[next])) continue;
         const node = this.nodes[next];
         // avoid.segment: penalise a road stretch that passes the avoid point
         // (not just nodes near it) - nodes are far apart on a long block.
@@ -562,7 +742,9 @@ export class RoadNavigation {
         if (cost < (g.get(next) ?? Infinity)) {
           came.set(next, id);
           g.set(next, cost);
-          open.add(next);
+          let seq = open.get(next);
+          if (seq === undefined) open.set(next, (seq = ++joined));
+          push(cost + h(node), seq, next);
         }
       }
     }
