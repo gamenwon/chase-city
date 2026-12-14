@@ -27,6 +27,9 @@ const shown = (page, sel) => page.evaluate((s) => {
 }, sel);
 
 test("main screen pause button: sound switches only, saved, X closes back to the main screen", async ({ page }, info) => {
+  // (Two page loads and a game start: the 120 s default is too tight on a
+  // loaded box with software WebGL - 1.9 min when it passed at load ~4.)
+  test.setTimeout(240000);
   await home(page);
   await expect(page.locator("#home-pause")).toBeVisible();
   await page.locator("#home-pause").click();
