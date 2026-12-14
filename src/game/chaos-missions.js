@@ -30,6 +30,7 @@
 import { createTarget } from "./target.js";
 import { summonDestroyer } from "./destroyer.js";
 import { bigTaken, RUSH } from "./coinrush.js";
+import { groundHeight } from "./jumps.js";
 
 export const POOL = Object.freeze({
   // A target this far away at most (no cross-map treks), at least this
@@ -216,6 +217,11 @@ const timeOf = (t, { metres = 0, coins = 0 } = {}) => (t == null ? 0 : typeof t 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pickInt = (sim, [a, b]) => a + Math.floor(sim.random() * (b - a + 1));
 const pick = (sim, list) => list[Math.floor(sim.random() * list.length)];
+// The car down at a spot (within `up` m of the ground there), not on the
+// elevated road over it. (Against the spot's own ground: a road over a
+// hill crest is higher than 3 m, and a crate or a checkpoint there must
+// still be reachable.)
+const atSpot = (sim, q, up) => (sim.player.y || 0) - groundHeight(sim.layout.mounds || [], q.x, q.z) <= up;
 const inFoot = (b, x, z, m = POOL.margin) => Math.abs(x - b.x) <= b.w / 2 + m && Math.abs(z - b.z) <= b.d / 2 + m;
 const bKey = (b) => `${Math.round(b.x)},${Math.round(b.z)}`;
 
@@ -545,8 +551,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     },
     tick(sim, run, m) {
       const p = sim.player, D = POOL.delivery;
-      if ((p.y || 0) > 3) return;
-      if (!m.carried && dist(m.box, p) <= D.pickRadius) {
+      if (!m.carried && dist(m.box, p) <= D.pickRadius && atSpot(sim, m.box, 3)) {
         m.carried = true;
         m.box.taken = true;
         m.box.state = "carried";
@@ -555,7 +560,7 @@ export const CHAOS_MISSIONS = Object.freeze([
         m.box.pull = { x: m.box.x, y: m.box.y || 0, z: m.box.z, at: sim.elapsed };
         m.drop.locked = false;
         sim.events.push({ id: ++sim.eventId, type: "pickup", x: m.box.x, z: m.box.z, time: sim.elapsed });
-      } else if (m.carried && dist(m.drop, p) <= D.dropRadius) {
+      } else if (m.carried && dist(m.drop, p) <= D.dropRadius && atSpot(sim, m.drop, 3)) {
         m.have = 1;
         m.drop.taken = true;
         sim.events.push({ id: ++sim.eventId, type: "pickup", x: m.drop.x, z: m.drop.z, time: sim.elapsed, drop: true });
@@ -597,7 +602,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     },
     tick(sim, run, m) {
       const p = sim.player;
-      if ((p.y || 0) < 4 && dist(m.cp, p) <= POOL.checkpoint.radius) {
+      if (atSpot(sim, m.cp, 4 - 1e-9) && dist(m.cp, p) <= POOL.checkpoint.radius) {
         m.have = 1;
         m.cp.taken = true;
       }
@@ -682,9 +687,8 @@ const HIDDEN_OBJECT = Object.freeze({
   },
   tick(sim, run, m) {
     const p = sim.player, R = tune(sim, run, "hiddenObject").findRadius;
-    if ((p.y || 0) > 3) return;
     for (const o of m.objs) {
-      if (o.found || dist(o, p) > R) continue;
+      if (o.found || dist(o, p) > R || !atSpot(sim, o, 3)) continue;
       o.found = true;
       o.foundAt = sim.elapsed;
       m.have++;
