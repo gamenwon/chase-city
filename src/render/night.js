@@ -55,17 +55,20 @@ export function buildingWindows(b, outward) {
     { ry: -Math.PI / 2, span: b.d, half: b.w / 2, street: sf ? sf[3] : outward[0] < 0 },
   ];
   const out = [];
+  // (As kit.js: a narrow body has one window a floor on a face under 3.2 m.)
+  const narrow = Math.min(b.w, b.d) <= 4;
   faces.forEach((f, k) => {
+    const wxs = narrow && f.span < 3.2 ? [0] : [-f.span / 4, f.span / 4];
     const c = Math.cos(f.ry), s = Math.sin(f.ry);
     const at = (lx, y, w, h, kind) => {
       const lz = f.half + 0.06;
       out.push({ x: b.x + lx * c + lz * s, y, z: b.z - lx * s + lz * c, ry: f.ry, w, h, kind });
     };
     if (f.street) at(-0.3, base + 0.5 + 1.1, f.span - 1.3, 2.1, "shop");
-    else for (const wx of [-f.span / 4, f.span / 4]) if (hash(seed + k, wx) < 0.5) at(wx, base + 2.0, 0.95, 1.15, "low");
+    else for (const wx of wxs) if (hash(seed + k, wx) < 0.5) at(wx, base + 2.0, 0.95, 1.15, "low");
     for (let fl = 0; fl < floors; fl++) {
       const y = base + GF + 0.22 + fl * FH + FH * 0.5 - 0.7;
-      for (const wx of [-f.span / 4, f.span / 4]) if (hash(seed * 3 + fl, k * 5 + wx) < 0.42) at(wx, y, 0.95, 1.35, "upper");
+      for (const wx of wxs) if (hash(seed * 3 + fl, k * 5 + wx) < 0.42) at(wx, y, 0.95, 1.35, "upper");
     }
   });
   return out;

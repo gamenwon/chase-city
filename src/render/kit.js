@@ -458,8 +458,12 @@ export function buildingGroup(b, seed, outward) {
     { ry: -Math.PI / 2, span: b.d, half: b.w / 2, street: sf ? sf[3] : outward[0] < 0 },
   ];
   const floors = Math.max(0, Math.floor((b.h - GF - 0.6) / FH));
+  // (A narrow body, 4 m or less: one window a floor on a face under 3.2 m,
+  // no roof plant; night.js lights the same windows.)
+  const narrow = Math.min(b.w, b.d) <= 4;
   faces.forEach((f, k) => {
     const fg = G(g, 0, 0, 0, f.ry);
+    const wxs = narrow && f.span < 3.2 ? [0] : [-f.span / 4, f.span / 4];
     if (f.street) {
       const sc = shopColors[(seed + k) % shopColors.length];
       B(fg, f.span - 1.2, 2.2, 0.03, K.glass, -0.3, base + 0.5, f.half + 0.015);
@@ -470,12 +474,12 @@ export function buildingGroup(b, seed, outward) {
       B(fg, f.span * 0.4, 0.18, 0.02, K.white, 0, base + 2.91, f.half + 0.09); // lettering strip
     } else {
       // Plain lower floor: two small windows set into the wall (flush).
-      for (const wx of [-f.span / 4, f.span / 4]) B(fg, 1.0, 1.2, 0.03, K.glass, wx, base + 1.4, f.half + 0.015);
+      for (const wx of wxs) B(fg, 1.0, 1.2, 0.03, K.glass, wx, base + 1.4, f.half + 0.015);
     }
     // Upper floors: two recessed windows a floor, balconies from the 2nd.
     for (let fl = 0; fl < floors; fl++) {
       const y = base + GF + 0.22 + fl * FH + FH * 0.5;
-      for (const wx of [-f.span / 4, f.span / 4]) {
+      for (const wx of wxs) {
         windowAt(fg, wx, y, f.half, 1.0, 1.4, frame);
         if (fl >= 1 && seed % 3 === 0 && f.street) {
           const bx = wx, by = y - 0.7 - 0.24 - 0.12;
@@ -499,6 +503,7 @@ export function buildingGroup(b, seed, outward) {
     B(g, b.w, 0.5, 0.2, trim, 0, top, -b.d / 2 + 0.1);
     B(g, 0.2, 0.5, b.d - 0.4, trim, b.w / 2 - 0.1, top, 0);
     B(g, 0.2, 0.5, b.d - 0.4, trim, -b.w / 2 + 0.1, top, 0);
+    if (narrow) return g;
     B(g, 1.4, 0.8, 1.0, 0xc5c0c8, -1.3, top, -1.2);
     B(g, 0.8, 0.6, 0.8, 0x8f8a94, 1.4, top, 1.2);
     if (seed % 4 === 0) {
@@ -963,6 +968,10 @@ export function historicGroup(b, seed) {
   const base = 0.4, top = base + b.h;
   const alongX = b.w >= b.d;
   const roofBase = TERRACOTTA[(seed >> 1) % TERRACOTTA.length];
+  // A narrow body (1.6-4 m: a market arcade on a small block, a shed or a
+  // house a passage split): the same facade, its details fitted to the
+  // narrow faces (no detail wider than its face, none past the roof).
+  const narrow = Math.min(b.w, b.d) <= 4;
   if (b.warehouse) {
     // Timber store: plank walls with battens on a stone base, a hayloft
     // door and hoist beam on the gable, big loading doors.
@@ -988,7 +997,8 @@ export function historicGroup(b, seed) {
           B(fg, dw, 3.4, 0.05, 0x5a3a22, 0, base + 0.05, f.half + 0.025);
           for (const s of [-1, 1]) { const x = B(fg, 0.12, Math.hypot(dw / 2, 3.2), 0.06, 0x3e2a1c, s * dw / 4, base + 0.15, f.half + 0.055); x.rotation.z = s * Math.atan2(dw / 2, 3.2); }
         }
-        for (const s of [-1, 1]) framedWindow(fg, s * f.span / 3.2, base + b.h * 0.62, f.half, 1.0, 0.9, { frame: 0x3e2a1c, sill: 0x3e2a1c });
+        if (!narrow || f.span > 4.6) for (const s of [-1, 1]) framedWindow(fg, s * f.span / 3.2, base + b.h * 0.62, f.half, 1.0, 0.9, { frame: 0x3e2a1c, sill: 0x3e2a1c });
+        else if (f.span >= 1.5) framedWindow(fg, 0, base + b.h * 0.62, f.half, Math.min(1.0, f.span - 0.7), 0.9, { frame: 0x3e2a1c, sill: 0x3e2a1c }); // (one, over the door)
       }
       if (k >= 2 && f.span <= 9 && b.h > 5) {
         // Gable end: the hayloft door and a hoist beam with its block.
@@ -1028,20 +1038,26 @@ export function historicGroup(b, seed) {
     const fg = G(g, 0, 0, 0, f.ry);
     const nWin = Math.max(1, Math.min(3, Math.floor((f.span - 0.8) / 3.2)));
     const wxs = Array.from({ length: nWin }, (_, i) => (nWin === 1 ? 0 : -f.span / 2 + (f.span / nWin) * (i + 0.5)));
-    if (kind !== "timber" && f.street) for (const s of [-1, 1]) quoins(fg, s * (f.span / 2 - 0.02), base + (kind === "stone" ? 0.6 : GF + 0.22), top - 0.32, f.half, kind === "brick" ? 0xd8c8a6 : shade(wall, 1.1));
+    // (Narrow faces: windows without shutters below 2.4 m, none below 1.5 m.)
+    const winOK = !narrow || f.span >= 1.5, shut = !narrow || f.span >= 2.4;
+    if (kind !== "timber" && f.street && winOK) for (const s of [-1, 1]) quoins(fg, s * (f.span / 2 - 0.02), base + (kind === "stone" ? 0.6 : GF + 0.22), top - 0.32, f.half, kind === "brick" ? 0xd8c8a6 : shade(wall, 1.1));
     if (kind === "stone" && f.street) for (let y = base + 1.2; y < top - 0.6; y += 1.2) B(fg, f.span - 0.1, 0.035, 0.02, shade(wall, 0.86), 0, y, f.half + 0.01); // ashlar courses
     // Ground floor.
     if (f.street && b.distillery) {
       arch(fg, 0, base + 0.02, f.half, Math.min(3.2, f.span * 0.3), 2.6, 0x241a12, 0xe2d6bc); // the cart arch
       for (const s of [-1, 1]) if (f.span > 7) framedWindow(fg, s * f.span / 3, base + 1.0, f.half, 1.1, 1.6, { frame, arched: true, rich: true });
-    } else if (f.street) {
+    } else if (f.street && winOK) {
       const aw = b.cafe ? [0x127a78, 0xf6f1e6] : AWNINGS[((look.awning ?? seed) + k) % AWNINGS.length];
-      // Door (recessed, a fanlight over it) and the shop window.
-      const dx = f.span / 2 - 1.1;
-      B(fg, 1.2, 2.3, 0.04, 0x5a3a26, dx, base, f.half + 0.02);
-      B(fg, 1.0, 2.1, 0.05, 0x6b4630, dx, base, f.half + 0.03);
-      B(fg, 1.0, 0.35, 0.05, K.glass, dx, base + 2.15, f.half + 0.035);
-      if (kind === "stone" || kind === "brick") {
+      // Door (recessed, a fanlight over it) and the shop window. (A narrow
+      // face: the door in the middle under the awning, no shop window.)
+      const slim = narrow && f.span < 4.4;
+      const dx = slim ? 0 : f.span / 2 - 1.1, dw = slim ? Math.min(1.2, f.span - 0.4) : 1.2;
+      B(fg, dw, 2.3, 0.04, 0x5a3a26, dx, base, f.half + 0.02);
+      B(fg, dw - 0.2, 2.1, 0.05, 0x6b4630, dx, base, f.half + 0.03);
+      B(fg, dw - 0.2, 0.35, 0.05, K.glass, dx, base + 2.15, f.half + 0.035);
+      if (slim) {
+        // (No shop window beside the door.)
+      } else if (kind === "stone" || kind === "brick") {
         // An arcade of arched shop windows.
         const n = Math.max(1, Math.floor((f.span - 2.6) / 2.6));
         for (let i = 0; i < n; i++) arch(fg, -f.span / 2 + 0.3 + (f.span - 2.6) / n * (i + 0.5), base + 0.5, f.half, 1.7, 1.6, K.glass, 0xe2d6bc);
@@ -1051,27 +1067,27 @@ export function historicGroup(b, seed) {
         B(fg, sw + 0.3, 0.12, 0.08, TIMBER, -0.6, base + 2.4, f.half + 0.04);
         for (let i = 1; i < Math.round(sw / 0.9); i++) B(fg, 0.05, 1.7, 0.05, 0xf3ecdc, -0.6 - sw / 2 + i * (sw / Math.round(sw / 0.9)), base + 0.7, f.half + 0.03);
       }
-      const sw = Math.max(1.4, f.span - 3.4);
+      const sw = slim ? f.span - 0.5 : Math.max(1.4, f.span - 3.4), ax = slim ? 0 : -0.6;
       const stripes = Math.max(2, Math.round(sw / 0.95));
       for (let i = 0; i < stripes; i++) {
-        const m = B(fg, sw / stripes, 0.06, 1.3, i % 2 ? aw[1] : aw[0], -0.6 - sw / 2 + (i + 0.5) * (sw / stripes), base + 2.75, f.half + 0.6);
+        const m = B(fg, sw / stripes, 0.06, 1.3, i % 2 ? aw[1] : aw[0], ax - sw / 2 + (i + 0.5) * (sw / stripes), base + 2.75, f.half + 0.6);
         m.rotation.x = 0.38;
       }
-      for (let i = 0; i < stripes; i++) B(fg, sw / stripes, 0.2, 0.03, i % 2 ? aw[0] : aw[1], -0.6 - sw / 2 + (i + 0.5) * (sw / stripes), base + 2.38, f.half + 1.2); // valance
+      for (let i = 0; i < stripes; i++) B(fg, sw / stripes, 0.2, 0.03, i % 2 ? aw[0] : aw[1], ax - sw / 2 + (i + 0.5) * (sw / stripes), base + 2.38, f.half + 1.2); // valance
     } else if (!b.street) for (const wx of wxs) framedWindow(fg, wx, base + 1.0, f.half, 0.9, 1.1, { frame, shutter: kind === "plaster" ? shutter : null, arched: kind === "stone" });
     // Upper floors. (A face on no street backs onto a neighbour or a
     // yard: a plain wall with a single window a floor.)
     if (!f.street && b.street) {
       for (let fl = 0; fl < floors; fl++) {
         const y = base + GF + 0.22 + fl * FH;
-        if (y + FH > top + 0.01) break;
-        framedWindow(fg, 0, y + 0.7, f.half, 0.9, 1.3, { frame, shutter: kind === "plaster" ? shutter : null });
+        if (y + FH > top + 0.01 || !winOK) break;
+        framedWindow(fg, 0, y + 0.7, f.half, 0.9, 1.3, { frame, shutter: kind === "plaster" && shut ? shutter : null });
       }
       return;
     }
     for (let fl = 0; fl < floors; fl++) {
       const y = base + GF + 0.22 + fl * FH;
-      if (y + FH > top + 0.01) break;
+      if (y + FH > top + 0.01 || !winOK) break;
       const tall = b.distillery;
       const withBalcony = f.street && fl === 0 && !b.distillery && kind !== "timber" && (seed + k) % 3 === 0 && f.span > 5 && balconies < 2;
       if (withBalcony) {
@@ -1080,11 +1096,11 @@ export function historicGroup(b, seed) {
       }
       for (const [i, wx] of wxs.entries()) {
         const door = withBalcony && Math.abs(wx) < 1.8;
-        framedWindow(fg, wx, y + (door ? 0.1 : 0.7), f.half, tall ? 1.1 : 0.95, tall ? 2.1 : door ? 2.1 : 1.35, { frame, rich: f.street, shutter: kind === "plaster" || kind === "timber" ? shutter : null, arched: (kind === "stone" || tall) && f.street, flowers: f.street && kind === "plaster" && (seed + i + fl) % 3 === 0 && !door ? seed + i : 0 });
+        framedWindow(fg, wx, y + (door ? 0.1 : 0.7), f.half, tall ? 1.1 : 0.95, tall ? 2.1 : door ? 2.1 : 1.35, { frame, rich: f.street, shutter: (kind === "plaster" || kind === "timber") && shut ? shutter : null, arched: (kind === "stone" || tall) && f.street, flowers: f.street && kind === "plaster" && (seed + i + fl) % 3 === 0 && !door ? seed + i : 0 });
       }
       if (kind !== "timber") B(fg, f.span, 0.1, 0.1, 0xe2d6bc, 0, y + FH - 0.25, f.half + 0.05); // ledge
       if (kind === "timber") {
-        const posts = [-f.span / 2 + 0.12, f.span / 2 - 0.12, ...wxs.flatMap((wx) => [wx - 0.95, wx + 0.95])];
+        const posts = [-f.span / 2 + 0.12, f.span / 2 - 0.12, ...wxs.flatMap((wx) => [wx - 0.95, wx + 0.95]).filter((px) => !narrow || Math.abs(px) < f.span / 2 - 0.3)];
         for (const px of posts) B(fg, 0.2, FH, 0.07, TIMBER, px, y, f.half + 0.035);
         B(fg, f.span, 0.18, 0.07, TIMBER, 0, y + FH - 0.18, f.half + 0.035);
         for (let i = 0; i < wxs.length - 1; i++) {
@@ -1095,25 +1111,29 @@ export function historicGroup(b, seed) {
     }
   });
   // Tile roof, chimney (the distillery: a tall brick stack).
-  const span = Math.min(b.w, b.d), rh = Math.max(2.0, span * 0.42);
+  // (A narrow body: a lower ridge, 0.6 of its width, 0.8-2 m.)
+  const span = Math.min(b.w, b.d), rh = narrow ? Math.min(2.0, Math.max(0.8, span * 0.6)) : Math.max(2.0, span * 0.42);
   const roofCol = look.roofColor ?? roofBase, fascia = kind === "timber" ? TIMBER : look.trim ?? 0xe9e1cf;
   const shape = look.shape ?? "gable";
   if (shape === "flat") {
-    flatRoof(g, b.w, b.d, top, roofCol, look.trim ?? 0xe9e1cf, seed, !!b.landmark);
+    flatRoof(g, b.w, b.d, top, roofCol, look.trim ?? 0xe9e1cf, seed, !!b.landmark || narrow);
     return g;
   }
   if (shape === "hip") hipRoof(g, b.w, b.d, top, rh * 0.85, roofCol, { fascia });
   else {
     tiledRoof(g, b.w, b.d, top, rh, roofCol, wall, seed, { fascia });
-    if (look.dormers) dormers(g, b.w, b.d, top, rh, roofCol, kind === "brick" || kind === "stone" ? wall : look.wallColor ?? wall, fascia, Math.max(1, Math.min(3, Math.floor(Math.max(b.w, b.d) / 4.5))));
+    if (look.dormers && !narrow) dormers(g, b.w, b.d, top, rh, roofCol, kind === "brick" || kind === "stone" ? wall : look.wallColor ?? wall, fascia, Math.max(1, Math.min(3, Math.floor(Math.max(b.w, b.d) / 4.5))));
   }
   const cx = alongX ? b.w * 0.25 * (seed % 2 ? 1 : -1) : 0, cz = alongX ? 0 : b.d * 0.25 * (seed % 2 ? 1 : -1);
-  if (look.chimneys === 2) chimney(g, -cx - (alongX ? 0 : 0.6), -cz - (alongX ? 0.6 : 0), top + rh * 0.3, rh * 0.7 + 0.9, kind === "brick" ? 0x8a4434 : 0xb8a58a);
+  // (No chimney on a body under 2 m; on a narrow one it stays over it.)
+  if (narrow && span < 2) return g;
+  const off = narrow ? Math.max(0, Math.min(0.6, span / 2 - 0.45)) : 0.6;
+  if (look.chimneys === 2) chimney(g, -cx - (alongX ? 0 : off), -cz - (alongX ? off : 0), top + rh * 0.3, rh * 0.7 + 0.9, kind === "brick" ? 0x8a4434 : 0xb8a58a);
   if (b.distillery) {
     cyl(g, 0.7, 0.9, rh + 6, 0x9a4a34, -cx + (alongX ? 0 : 1.2), top, -cz + (alongX ? 1.2 : 0), 10);
     cyl(g, 0.85, 0.85, 0.4, 0x6e3424, -cx + (alongX ? 0 : 1.2), top + rh + 5.6, -cz + (alongX ? 1.2 : 0), 10);
   }
-  chimney(g, cx + (alongX ? 0 : 0.6), cz + (alongX ? 0.6 : 0), top + rh * 0.35, rh * 0.65 + 0.9, kind === "brick" ? 0x8a4434 : 0x9a6a54);
+  chimney(g, cx + (alongX ? 0 : off), cz + (alongX ? off : 0), top + rh * 0.35, rh * 0.65 + 0.9, kind === "brick" ? 0x8a4434 : 0x9a6a54);
   return g;
 }
 

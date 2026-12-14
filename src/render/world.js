@@ -19,7 +19,6 @@ import { buildTerrain, buildTerrainMesh } from "./terrain.js";
 import { planOverlay } from "./plan.js";
 
 const C3 = (hex) => new THREE.Color(hex);
-const SMALL_WALLS = [0xe8dcc4, 0xd9a868, 0xb4553f, 0x7aa6c2, 0xc77a45, 0x9fb07a];
 // A box with a flat vertex colour, positioned.
 // PORT CITY's gate booth (final polish; the same 2.2 m footprint): a stone
 // plinth, white walls with a window on every side, the door and its sign
@@ -413,19 +412,12 @@ export class GeneratedWorld {
         continue;
       }
       const seed = Math.abs(Math.round(b.x * 7 + b.z * 13 + b.h * 3));
-      let g;
-      if (Math.min(b.w, b.d) <= 4) {
-        // Small annexes and kiosks along stepped block edges: a plain body
-        // and a roof cap (cheap; they are many and low).
-        const parts = [];
-        cbox(parts, 0, 0.4 + b.h / 2, 0, b.w, b.h, b.d, SMALL_WALLS[seed % SMALL_WALLS.length]);
-        cbox(parts, 0, 0.4 + b.h + 0.08, 0, b.w + 0.2, 0.16, b.d + 0.2, 0xdedad2);
-        g = mergeGeometries(parts);
-        parts.forEach((q) => q.dispose());
-      } else {
-        const group = b.style === "western" ? westernGroup(b, seed) : b.style === "historic" ? historicGroup(b, seed) : buildingGroup(b, seed, [0, 0]);
-        g = coloredGeometry(group, { dropDown: true, flush: b });
-      }
+      // Every building, narrow ones included (PORT CITY's market arcades,
+      // the sheds and houses a passage split down to 1.6-4 m), gets its
+      // map's own model: windows, doors, shopfronts, roof (kit.js scales
+      // the details down to a narrow body). (They were once plain boxes.)
+      const group = b.style === "western" ? westernGroup(b, seed) : b.style === "historic" ? historicGroup(b, seed) : buildingGroup(b, seed, [0, 0]);
+      let g = coloredGeometry(group, { dropDown: true, flush: b });
       g.translate(b.x, b.baseY || 0, b.z);
       // On a hill street: standing on a stone base up to the pavement.
       if (b.baseY) {
