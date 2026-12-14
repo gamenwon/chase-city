@@ -275,7 +275,11 @@ export class ExplosionEffects {
     // of it starts that much higher. Without y: as before.)
     const base = event.y || 0;
     if (!base) return this.startAt(event, now);
-    const pools = [this.glow, this.fire, this.smoke, this.chunks, this.debris].filter(Boolean);
+    // (Particle pools only. The debris field takes (material, matrix), not
+    // a particle: wrapped too, a chunk pushed out of the full chunk pool by
+    // a raised blast threw and stopped the whole frame - long CHAOS play,
+    // V2.0 4th round. Pushed-out chunks land as they always did.)
+    const pools = [this.glow, this.fire, this.smoke, this.chunks].filter(Boolean);
     const adds = pools.map((p) => p.add);
     pools.forEach((p, i) => (p.add = (o) => adds[i].call(p, { ...o, y: (o.y || 0) + base })));
     const cols = this.columns.length;
