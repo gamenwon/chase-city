@@ -388,6 +388,9 @@ export const CHAOS_MISSIONS = Object.freeze([
         m.carried = true;
         m.box.taken = true;
         m.box.state = "carried";
+        // (The crate flies onto the roof, as a CARGO RUN pickup does:
+        // render/cargo-fx.js.)
+        m.box.pull = { x: m.box.x, y: m.box.y || 0, z: m.box.z, at: sim.elapsed };
         m.drop.locked = false;
         sim.events.push({ id: ++sim.eventId, type: "pickup", x: m.box.x, z: m.box.z, time: sim.elapsed });
       } else if (m.carried && dist(m.drop, p) <= D.dropRadius) {

@@ -98,6 +98,14 @@ export function crateMesh(color, letter) {
 // follows its position, heading, pitch and roll on slopes, decks and the
 // elevated road; a GIANT truck's own scale is undone (same size, the gap
 // over its bigger roof).
+// CHAOS MODE: the delivery mission's box while it is on the car (picked
+// up, not yet delivered, the mission still running), or null.
+export function chaosCargo(sim) {
+  const cur = sim.chaosRun?.current;
+  if (cur?.id !== "delivery" || sim.result) return null;
+  const m = cur.inst;
+  return m?.carried && !m.have ? m.box : null;
+}
 export const CARGO_SEAT = Object.freeze({ scale: 1.0, gap: 0.35, bob: 0.08, half: 0.55 });
 
 export class CargoFx {
@@ -210,6 +218,45 @@ export class CargoFx {
     this.seatCache.set(id, seat);
     return seat;
   }
+  // The carried crate on the car's roof (see CARGO_SEAT); item.pull: the
+  // magnetic pickup's flight onto the seat.
+  ride(sim, model, modelId, crate, item) {
+    if (this.carried !== crate) {
+      if (this.carried) this.carried.parent?.remove(this.carried);
+      this.carried = crate;
+    }
+    if (crate.parent !== model) model.add(crate);
+    crate.traverse((o) => (o.userData.cargo = true));
+    const seat = this.seat(model, modelId);
+    // (In the model's frame: the gap and the crate's size are undone by
+    // the model's own scale - a GIANT truck - so they stay the same.)
+    const k = model.scale.x || 1, S = CARGO_SEAT;
+    const s = { x: seat.x, z: seat.z, y: seat.top + (S.gap + S.half * S.scale) / k, scale: S.scale / k };
+    this.lastSeat = s;
+    crate.position.set(s.x, s.y + ((0.5 + 0.5 * Math.sin(sim.elapsed * 3.2)) * S.bob) / k, s.z);
+    crate.scale.setScalar(s.scale);
+    crate.rotation.set(0, Math.sin(sim.elapsed * 1.3) * 0.06, 0);
+    // (Just picked up - magnetic, game/magnet.js: it flies from where it
+    // waited onto its seat on the car, on a little arc, turning once.)
+    const t = item.pull ? (sim.elapsed - item.pull.at) / MAGNET.pull : 1;
+    if (t >= 0 && t < 1) {
+      model.updateMatrixWorld();
+      const from = model.worldToLocal(this.tmp.set(item.pull.x, item.pull.y + 0.9, item.pull.z));
+      const e = t * t * (3 - 2 * t);
+      crate.position.set(from.x + (s.x - from.x) * e, from.y + (s.y - from.y) * e + Math.sin(Math.PI * t) * 1.6, from.z + (s.z - from.z) * e);
+      crate.rotation.set(0, (1 - e) * Math.PI * 2, 0);
+      crate.scale.setScalar(s.scale * (1.25 - 0.25 * e));
+      this.stats.pulls = (this.stats.pulls || 0) + 1;
+    }
+    crate.visible = true;
+    this.stats.carriedShown++;
+  }
+  // CHAOS delivery's crate: the waiting box's own look (pickups.js).
+  chaosCrate(box) {
+    const key = `A|${box.tint ?? 0xf08a3c}`;
+    if (!this.crates.has(key)) this.crates.set(key, crateMesh(box.tint ?? 0xf08a3c, "A"));
+    return this.crates.get(key);
+  }
   update(sim, dt, model, modelId, camera) {
     const c = sim.cargo;
     if (!c?.zones) {
@@ -217,7 +264,13 @@ export class CargoFx {
         this.clearRun();
         this.runKey = null;
       }
-      if (this.carried) this.carried.visible = false;
+      // CHAOS MODE's delivery mission: the same crate (the one waiting at
+      // the pickup point: orange, letter A) rides on the roof from the
+      // pickup until it is delivered or the mission ends - one crate,
+      // whatever the mission's count.
+      const box = chaosCargo(sim);
+      if (box && model) this.ride(sim, model, modelId, this.chaosCrate(box), box);
+      else if (this.carried) this.carried.visible = false;
       return;
     }
     const key = `${sim.runNumber}|${Object.keys(c.zones).join()}`;
@@ -228,38 +281,8 @@ export class CargoFx {
     }
     const item = c.carried[0];
     // The carried package rides on the car.
-    if (item && model) {
-      const crate = this.crate(sim, item.ship);
-      if (this.carried !== crate) {
-        if (this.carried) this.carried.parent?.remove(this.carried);
-        this.carried = crate;
-      }
-      if (crate.parent !== model) model.add(crate);
-      crate.traverse((o) => (o.userData.cargo = true));
-      const seat = this.seat(model, modelId);
-      // (In the model's frame: the gap and the crate's size are undone by
-      // the model's own scale - a GIANT truck - so they stay the same.)
-      const k = model.scale.x || 1, S = CARGO_SEAT;
-      const s = { x: seat.x, z: seat.z, y: seat.top + (S.gap + S.half * S.scale) / k, scale: S.scale / k };
-      this.lastSeat = s;
-      crate.position.set(s.x, s.y + ((0.5 + 0.5 * Math.sin(sim.elapsed * 3.2)) * S.bob) / k, s.z);
-      crate.scale.setScalar(s.scale);
-      crate.rotation.set(0, Math.sin(sim.elapsed * 1.3) * 0.06, 0);
-      // (Just picked up - magnetic, game/magnet.js: it flies from where it
-      // waited onto its seat on the car, on a little arc, turning once.)
-      const t = item.pull ? (sim.elapsed - item.pull.at) / MAGNET.pull : 1;
-      if (t >= 0 && t < 1) {
-        model.updateMatrixWorld();
-        const from = model.worldToLocal(this.tmp.set(item.pull.x, item.pull.y + 0.9, item.pull.z));
-        const e = t * t * (3 - 2 * t);
-        crate.position.set(from.x + (s.x - from.x) * e, from.y + (s.y - from.y) * e + Math.sin(Math.PI * t) * 1.6, from.z + (s.z - from.z) * e);
-        crate.rotation.set(0, (1 - e) * Math.PI * 2, 0);
-        crate.scale.setScalar(s.scale * (1.25 - 0.25 * e));
-        this.stats.pulls = (this.stats.pulls || 0) + 1;
-      }
-      crate.visible = true;
-      this.stats.carriedShown++;
-    } else if (this.carried) {
+    if (item && model) this.ride(sim, model, modelId, this.crate(sim, item.ship), item);
+    else if (this.carried) {
       this.carried.visible = false;
     }
     // Flags: the target ship's waves and pulses; the frames light up.
