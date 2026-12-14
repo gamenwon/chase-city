@@ -18,11 +18,21 @@ async function start(page, map, seed, veh, mission) {
   await page.evaluate(([v, m]) => { window.__CHASE__.progress.selectVehicle(v); window.__CHASE__.chooseMission(m); }, [veh, mission]);
   await page.evaluate(() => document.querySelector("#start").click());
   await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.started, null, { timeout: 120000 });
-  // Police out of the way; a clear straight lane found for the runs.
+  // Police and moving civilian traffic out of the run (only the pickup is
+  // under test); a clear straight lane found for the runs.
+  // (The police cars are removed, not parked off the map: a car that sits
+  // still off screen for 6 s is recalled to a fresh spawn near the player
+  // (simulation.js), and one came back and rammed the car just past the
+  // toolbox - the full-HP pass then ended below max. A civilian car
+  // bumping the car before the toolbox would let a full car take it.)
   return page.evaluate(() => {
-    const s = window.__CHASE__.sim, L = s.layout;
+    const s = window.__CHASE__.sim, L = s.layout, city = s.city;
     s.policeEnabled = false;
-    s.police.forEach((q) => Object.assign(q, { x: 3000 + q.id * 9, z: 3000, vx: 0, vz: 0 }));
+    s.police = [];
+    if (city) {
+      city.life = { ...(city.life || {}), traffic: 0 };
+      city.traffic = city.traffic.filter((t) => t.parked);
+    }
     const blocked = (x, z, r) => s.nearSolids(x, z, r + 4).some((b) => b.solid !== false && Math.abs(b.x - x) < b.w / 2 + r && Math.abs(b.z - z) < b.d / 2 + r);
     const hilly = (x, z) => (L.mounds || []).some((m) => Math.hypot(m.x - x, m.z - z) < (m.len || 20) + 8);
     // A straight run (across junctions) on drivable street level, from each
