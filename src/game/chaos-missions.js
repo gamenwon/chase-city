@@ -82,12 +82,122 @@ export const MISSION_TUNING = Object.freeze({
 // run's time). Empty: the table above as it is, all run long.
 export const MISSION_STAGES = Object.freeze([]);
 
+// V2.0 4th round, developer test panel (?dev): values tried in this page
+// session only - never saved, never the release values. overrides: { id:
+// { field: value } } on top of MISSION_TUNING; stages: a MISSION_STAGES
+// list to try (null: the real one). A page reload clears both.
+export const TUNING_SESSION = { overrides: {}, stages: null };
+// Which of a mission's numbers its code reads (the rest of its row is
+// documentation for now: vehicles; repeat.allowed is read once, when the
+// mission list is built). maxPerRun: every mission (chaos-run.js capped).
+export const TUNING_READS = Object.freeze({
+  hotdog: ["maxPerRun"],
+  rumWarehouse: ["maxPerRun"],
+  landmark: ["maxPerRun"],
+  gasStation: ["maxPerRun"],
+  lighthouse: ["maxPerRun"],
+  buildings: ["quantity", "maxPerRun"],
+  overpass: ["maxPerRun"],
+  police: ["quantity", "maxPerRun"],
+  boss: ["maxPerRun"],
+  chain: ["quantity", "maxPerRun"],
+  targetCar: ["time", "hits", "spawn", "maxPerRun"],
+  bigCoins: ["quantity", "time", "maxPerRun"],
+  delivery: ["time", "maxPerRun"],
+  checkpoint: ["time", "maxPerRun"],
+  hiddenObject: ["quantity", "time", "spawn", "findRadius", "maxPerRun"],
+});
+const posInt = (v) => Number.isInteger(v) && v >= 1 && v <= 99;
+const posNum = (v, max = 3600) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= max;
+// Checks one field's value (null when fine, else why not).
+export function tuningProblem(field, v) {
+  switch (field) {
+    case "quantity":
+      return posInt(v) || (Array.isArray(v) && v.length === 2 && posInt(v[0]) && posInt(v[1]) && v[0] <= v[1]) ? null : "1-99 정수 또는 [최소, 최대]";
+    case "time":
+      if (v === null || posNum(v)) return null;
+      if (v && typeof v === "object" && posNum(v.base) && (posNum(v.perMetre, 10) || posNum(v.perCoin, 600)) && Object.keys(v).length === 2) return null;
+      return "null, 초(숫자), {base, perMetre} 또는 {base, perCoin}";
+    case "hits":
+      return posInt(v) && v <= 12 ? null : "1-12 정수";
+    case "spawn":
+      return v && posNum(v.min, 400) && posNum(v.max, 400) && v.min <= v.max && Object.keys(v).length === 2 ? null : "{min, max} (m)";
+    case "findRadius":
+      return posNum(v, 30) ? null : "0-30 m";
+    case "maxPerRun":
+      return v === null || posInt(v) ? null : "null 또는 1-99 정수";
+    default:
+      return "편집할 수 없는 항목";
+  }
+}
+// Set (value) or clear (undefined) one session value. maxPerRun lives in
+// repeat. Returns null, or the problem.
+export function setTuningSession(id, field, value) {
+  if (!MISSION_TUNING[id]) return "알 수 없는 미션";
+  if (!TUNING_READS[id]?.includes(field)) return "이 미션에서 쓰지 않는 항목";
+  const o = { ...(TUNING_SESSION.overrides[id] || {}) };
+  if (value === undefined) {
+    if (field === "maxPerRun") delete o.repeat;
+    else delete o[field];
+  } else {
+    const why = tuningProblem(field, value);
+    if (why) return why;
+    if (field === "maxPerRun") o.repeat = Object.freeze({ ...MISSION_TUNING[id].repeat, maxPerRun: value });
+    else o[field] = value;
+  }
+  if (Object.keys(o).length) TUNING_SESSION.overrides[id] = o;
+  else delete TUNING_SESSION.overrides[id];
+  return null;
+}
+// A stage list to try (validated): [{ from: { missions } | { at }, missions:
+// { id: { field: value } } }]; null for the real one.
+export function setTuningStages(list) {
+  if (list === null) return (TUNING_SESSION.stages = null), null;
+  if (!Array.isArray(list)) return "배열이어야 합니다";
+  for (const [k, st] of list.entries()) {
+    const f = st?.from;
+    if (!f || typeof f !== "object" || !Object.keys(f).every((x) => (x === "missions" || x === "at") && Number.isFinite(f[x]) && f[x] >= 0))
+      return `${k + 1}단계: from은 { missions: n } 또는 { at: 초 }`;
+    if (!st.missions || typeof st.missions !== "object") return `${k + 1}단계: missions 객체가 필요합니다`;
+    for (const [id, over] of Object.entries(st.missions)) {
+      if (!MISSION_TUNING[id]) return `${k + 1}단계: 알 수 없는 미션 ${id}`;
+      for (const [field, v] of Object.entries(over || {})) {
+        const name = field === "repeat" ? "maxPerRun" : field;
+        const val = field === "repeat" ? v?.maxPerRun : v;
+        if (!TUNING_READS[id].includes(name)) return `${k + 1}단계 ${id}: 쓰지 않는 항목 ${field}`;
+        const why = tuningProblem(name, val);
+        if (why) return `${k + 1}단계 ${id}.${field}: ${why}`;
+      }
+    }
+  }
+  TUNING_SESSION.stages = list.map((st) => ({
+    from: { ...st.from },
+    missions: Object.fromEntries(
+      Object.entries(st.missions).map(([id, over]) => [id, over.repeat ? { ...over, repeat: { ...MISSION_TUNING[id].repeat, ...over.repeat } } : { ...over }]),
+    ),
+  }));
+  return null;
+}
+// Back to the release values.
+export function resetTuningSession() {
+  TUNING_SESSION.overrides = {};
+  TUNING_SESSION.stages = null;
+}
+// What was changed, to paste into a report (only the changed values).
+export function tuningSessionJson() {
+  return JSON.stringify({ overrides: TUNING_SESSION.overrides, stages: TUNING_SESSION.stages }, null, 2);
+}
+
 // A mission's numbers now (the table, with the stage's overrides).
 // (run.tuningStages: a run's own list instead - a test or a dev session
 // trying stage values.)
-export function missionTuning(id, run = null, elapsed = 0, stages = run?.tuningStages || MISSION_STAGES) {
-  const base = MISSION_TUNING[id];
-  if (!base || !stages.length) return base;
+export function missionTuning(id, run = null, elapsed = 0, stages = run?.tuningStages || TUNING_SESSION.stages || MISSION_STAGES) {
+  const table = MISSION_TUNING[id];
+  if (!table) return table;
+  // (A developer test session's own values on top of the table.)
+  const mine = TUNING_SESSION.overrides[id];
+  const base = mine ? { ...table, ...mine } : table;
+  if (!stages.length) return base;
   let over = null;
   for (const st of stages) {
     const f = st.from || {};

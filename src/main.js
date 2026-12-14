@@ -21,8 +21,11 @@ import { Menus, homeMaps, trainingMissions } from "./ui/menus.js";
 import { STANDARD_MODES, CHAOS_MISSION, hasModes } from "./game/modes.js";
 import { showTrophies } from "./ui/trophy.js";
 import { cityBudget } from "./game/city.js";
-import { HIDDEN_HINT, HIDDEN_HINT_MODES, chaosMission } from "./game/chaos-missions.js";
-import { CHAOS_DEV, startMission } from "./game/chaos-run.js";
+import { HIDDEN_HINT, HIDDEN_HINT_MODES } from "./game/chaos-missions.js";
+import { CHAOS_DEV, devStartMission } from "./game/chaos-run.js";
+import { mountDevPanel } from "./ui/dev-test-panel.js";
+import { MAPS as MAP_TABLE } from "./world/maps.js";
+import { MODE_MAPS } from "./game/modes.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
 // the mobile budget (fewer pedestrians/cars, lighter rendering).
 const mobile =
@@ -276,15 +279,10 @@ function setHint(mode, remember = true) {
   if (test && opts) {
     new MutationObserver(sync).observe(opts, { attributes: true, attributeFilter: ["hidden"] });
     test.addEventListener("click", () => {
-      const run = sim?.chaosRun;
-      if (!run || sim.result) return;
-      if (run.current) {
-        run.current.def.stop?.(sim, run, run.current.inst);
-        run.current = null;
-      }
-      run.nextAt = 0;
-      startMission(sim, run, chaosMission("hiddenObject"));
-      document.getElementById("opt-resume")?.click();
+      if (!sim?.chaosRun || sim.result) return;
+      // (The developer panel's own start: the one in play is logged as
+      // replaced, like any swapped mission.)
+      if (devStartMission(sim, "hiddenObject").ok) document.getElementById("opt-resume")?.click();
     });
   }
 }
@@ -948,6 +946,7 @@ function frame(ms) {
   if (state === "running" && last) govern(ms - last);
   last = ms;
   // (CHAOS MODE's mission cards never hold the game: it runs on under them.)
+  const simFrom = devPanel ? performance.now() : 0;
   if (state === "running") {
     accumulator += dt;
     let steps = 0;
@@ -978,6 +977,7 @@ function frame(ms) {
       }
     }
   } else accumulator = 0;
+  if (devPanel && state === "running" && last0) devPanel.perf.frame(ms - last0, performance.now() - simFrom);
   if (state === "running") {
     audio.update(sim);
     if (sim.escape.phase === "open" && audio.escapeRun !== sim.runNumber) {
@@ -1010,6 +1010,38 @@ function frame(ms) {
     restore();
   }
 }
+// V2.0 4th round: the developer test panel (?dev only: a section of the
+// options popup; ui/dev-test-panel.js). Without ?dev it is never built.
+function devNewRun({ map, vehicle, seed, first }) {
+  if (!renderer) return;
+  menus.hideOptions();
+  if (isStageMap(map)) {
+    sim.stageMap = map;
+    progress.setLastMap(map);
+  }
+  if (PLAYER_LINEUP.includes(vehicle)) progress.selectVehicle(vehicle);
+  // (The run's first mission: the panel's choice, this run only.)
+  const keep = CHAOS_DEV.first;
+  CHAOS_DEV.first = first || null;
+  newRun(CHAOS_MISSION, Number.isFinite(seed) ? seed : undefined);
+  CHAOS_DEV.first = keep;
+  progress.setLastMission(CHAOS_MISSION);
+  ui.setMissionHud(sim, missionNumber());
+  if (devPanel) devPanel.perf.n = devPanel.perf.i = 0; // (the read-out starts over)
+  startGame();
+}
+const devPanel =
+  params.has("dev") && renderer
+    ? mountDevPanel({
+        sim,
+        renderer: () => renderer,
+        state: () => state,
+        maps: MODE_MAPS.filter((id) => isStageMap(id)).map((id) => ({ id, name: `${MAP_TABLE[id]?.name || id} (${id})` })),
+        vehicles: PLAYER_LINEUP.map((id) => ({ id, name: `${getVehicle(id).name} (${id})` })),
+        newRun: devNewRun,
+        build: `${typeof __BUILD_COMMIT__ !== "undefined" ? __BUILD_COMMIT__ : "dev"} ${location.host}`,
+      })
+    : null;
 if (renderer) briefing();
 requestAnimationFrame(frame);
 // Opt-in diagnostics for automated local tests; never enabled by normal play.

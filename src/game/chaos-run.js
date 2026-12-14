@@ -154,7 +154,57 @@ function weightOf(def) {
 // can be played; nothing that is not available now.
 // Development / QA: the first mission of a run, by id (?chaosmission= on
 // the page URL; a test mission too). null: picked as usual.
-export const CHAOS_DEV = { first: null };
+// V2.0 4th round, developer test panel (?dev; this page session only,
+// never saved): police: the stage's police fleet replaced (0-8, the game's
+// cap CONFIG.maxPolice; cars already out stay); boss: 0 none / 1 allowed
+// at any stage (the game runs one boss at a time); time: every mission
+// started from now gets this clock (s; 0: none). null: the real rules.
+export const CHAOS_DEV = { first: null, police: null, boss: null, time: null };
+const devOn = () => CHAOS_DEV.police != null || CHAOS_DEV.boss != null;
+export function devStage(st) {
+  if (!devOn()) return st;
+  return {
+    ...st,
+    fleet: CHAOS_DEV.police ?? st.fleet,
+    boss: CHAOS_DEV.boss == null ? st.boss : CHAOS_DEV.boss > 0,
+    dev: true,
+  };
+}
+// The panel's mission controls: the real sequencer, nothing faked.
+// Start this mission now (the one in play is dropped as "replaced": no
+// reward, no penalty). { ok, why }.
+export function devStartMission(sim, id) {
+  const run = sim?.chaosRun;
+  if (!run || sim.result) return { ok: false, why: "CHAOS MODE 진행 중이 아닙니다" };
+  const def = chaosMission(id);
+  if (!def) return { ok: false, why: `알 수 없는 미션 ${id}` };
+  if (def.maps && !def.maps.includes(sim.mapId)) return { ok: false, why: "이 맵에 없는 미션입니다" };
+  const data = def.available(sim, run);
+  if (!data) return { ok: false, why: "지금 이 맵 상태에서 시작할 수 없습니다 (대상 없음 / 이미 파괴됨 / 갈 수 있는 위치 없음)" };
+  stopMission(sim, run, "replaced");
+  run.nextAt = 0;
+  run.checkAt = sim.elapsed + CHAOS_RUN.checkEvery;
+  if (!startMission(sim, run, def, data)) return { ok: false, why: "시작 실패 (생성 위치 없음)" };
+  return { ok: true };
+}
+// The mission in play again from its start (a new target where it has
+// one).
+export function devRestartMission(sim) {
+  const id = sim?.chaosRun?.current?.id;
+  if (!id) return { ok: false, why: "진행 중인 미션이 없습니다" };
+  return devStartMission(sim, id);
+}
+// Skip to the next pick now (no breather); not the same mission again.
+export function devNextMission(sim) {
+  const run = sim?.chaosRun;
+  if (!run || sim.result) return { ok: false, why: "CHAOS MODE 진행 중이 아닙니다" };
+  const id = run.current?.id;
+  stopMission(sim, run, "replaced");
+  run.nextAt = 0;
+  run.checkAt = sim.elapsed + CHAOS_RUN.checkEvery;
+  const m = nextMission(sim, run, { exclude: id ? [id] : [] });
+  return m ? { ok: true, id: m.id } : { ok: false, why: "지금 고를 수 있는 미션이 없습니다" };
+}
 export function nextMission(sim, run = sim.chaosRun, { exclude = [] } = {}) {
   if (CHAOS_DEV.first && !run.history.length && !run.devFirstDone) {
     run.devFirstDone = true;
@@ -192,6 +242,7 @@ export function startMission(sim, run, def, data = def.available(sim, run)) {
   const inst = def.start(sim, run, data);
   if (!inst) return false;
   inst.startedAt = sim.elapsed;
+  if (CHAOS_DEV.time != null) inst.limit = CHAOS_DEV.time > 0 ? CHAOS_DEV.time : 0;
   run.current = { def, inst, id: def.id, category: def.category, startedAt: sim.elapsed, serial: run.serial };
   run.recent.push(def.id);
   while (run.recent.length > CHAOS_RUN.avoidRecent) run.recent.shift();
@@ -283,7 +334,9 @@ export function updateChaosRun(sim) {
   if (!run || !c || sim.result) return;
   const now = sim.elapsed;
   // Difficulty by survival time.
-  const st = chaosStage(now);
+  const st = devStage(chaosStage(now));
+  // (Developer panel values changed mid-stage: in force at once.)
+  if (st.index === run.stage.index && (st.dev || run.stage.dev) && (st.fleet !== run.stage.fleet || st.boss !== run.stage.boss || !st.dev)) run.stage = c.stage = st;
   if (st.index !== run.stage.index) {
     run.stage = st;
     run.stageAt = now;
