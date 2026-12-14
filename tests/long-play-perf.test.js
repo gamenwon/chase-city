@@ -10,6 +10,7 @@ import { mapGenerator } from "../src/world/maps.js";
 import { random } from "../scripts/autoplay.js";
 import { addWreck } from "../src/game/wrecks.js";
 import { distance, RoadNavigation } from "../src/game/navigation.js";
+import { resolveBuilding } from "../src/world/layout.js";
 import { CHAOS_MISSIONS } from "../src/game/chaos-missions.js";
 import { startMission } from "../src/game/chaos-run.js";
 
@@ -207,4 +208,41 @@ test("a refresh with nothing changed keeps the bypass graph; any change rebuilds
   s.refreshNavigation();
   const holed = graph();
   assert.equal(rebuilt(), holed);
+});
+
+test("resolveBuilding(): the early out changes no answer and no push", () => {
+  // The test without the early out (the original body).
+  const ref = (body, box, radius) => {
+    const nx = Math.max(box.x - box.w / 2, Math.min(body.x, box.x + box.w / 2));
+    const nz = Math.max(box.z - box.d / 2, Math.min(body.z, box.z + box.d / 2));
+    let dx = body.x - nx, dz = body.z - nz;
+    const dist = Math.hypot(dx, dz);
+    if (dist >= radius) return false;
+    if (dist === 0) {
+      const sides = [
+        { v: body.x - (box.x - box.w / 2), x: -1, z: 0 },
+        { v: box.x + box.w / 2 - body.x, x: 1, z: 0 },
+        { v: body.z - (box.z - box.d / 2), x: 0, z: -1 },
+        { v: box.z + box.d / 2 - body.z, x: 0, z: 1 },
+      ].sort((a, b) => a.v - b.v);
+      body.x += sides[0].x * (sides[0].v + radius);
+      body.z += sides[0].z * (sides[0].v + radius);
+    } else {
+      body.x += (dx / dist) * (radius - dist);
+      body.z += (dz / dist) * (radius - dist);
+    }
+    return true;
+  };
+  const rnd = random(5);
+  for (let i = 0; i < 20000; i++) {
+    const box = { x: (rnd() - 0.5) * 200, z: (rnd() - 0.5) * 200, w: 0.5 + rnd() * 8, d: 0.5 + rnd() * 8 };
+    const r = [1, 1.25, 0.95, 2.6][i % 4];
+    // Bodies around the box, many right at the edge of reach.
+    const edge = i % 2 ? box.w / 2 + r + (rnd() - 0.5) * 1e-5 : (rnd() - 0.5) * (box.w + 2 * r + 4);
+    const a = { x: box.x + (i % 4 < 2 ? edge : -edge), z: box.z + (rnd() - 0.5) * (box.d + 2 * r + 2) };
+    const b = { ...a };
+    assert.equal(resolveBuilding(a, box, r), ref(b, box, r));
+    assert.equal(a.x, b.x);
+    assert.equal(a.z, b.z);
+  }
 });

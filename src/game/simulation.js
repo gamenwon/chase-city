@@ -465,7 +465,8 @@ export class Simulation {
         }
       if (!contact) break;
     }
-    if (near.some((b) => !this.passesBarricade(body, b, false) && resolveBuilding({ ...body }, b, radius - 1e-6))) {
+    // (A probe: only the position is read and moved, not the whole car copied.)
+    if (near.some((b) => !this.passesBarricade(body, b, false) && resolveBuilding({ x: body.x, z: body.z }, b, radius - 1e-6))) {
       body.x = fallback.x;
       body.z = fallback.z;
       hit = true;

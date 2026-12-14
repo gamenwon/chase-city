@@ -35,6 +35,9 @@ export function createLayout() {
   return { buildings, parks, obstacles };
 }
 export function resolveBuilding(body, box, radius = CONFIG.radius) {
+  // (Clearly out of reach on one axis: nothing to do. The margin keeps the
+  // answer the one the full test below gives.)
+  if (Math.abs(body.x - box.x) > box.w / 2 + radius + 1e-6 || Math.abs(body.z - box.z) > box.d / 2 + radius + 1e-6) return false;
   const nx = Math.max(box.x - box.w / 2, Math.min(body.x, box.x + box.w / 2));
   const nz = Math.max(box.z - box.d / 2, Math.min(body.z, box.z + box.d / 2));
   let dx = body.x - nx,
