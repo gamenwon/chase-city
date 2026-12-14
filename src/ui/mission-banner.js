@@ -55,6 +55,12 @@ export class BannerQueue {
     this.queue = [];
     this.card = null; // { kind, title, sub, extra, from, until }
   }
+  // No card on screen or waiting; what was announced stays announced.
+  hush(sim) {
+    if (sim !== this.sim) return this.reset(sim);
+    this.queue = [];
+    this.card = null;
+  }
   // Compare the run with what was last announced; returns the card to
   // show now (or null). Reads the run's own state (completed count, the
   // current mission's serial), so a busy frame that overflows the event
@@ -156,7 +162,11 @@ export class MissionBanner {
     // does not skip the card.)
     this.clock += Math.min(Math.max(0, dt), 1);
     const card = sim.chaosRun && !sim.result ? this.queue.update(sim, this.clock) : null;
-    if (!sim.chaosRun || sim.result) this.queue.reset(sim);
+    // (Over the result screen: nothing shown or waiting. The counts are
+    // kept, so a CONTINUE does not replay the last clear / TIME OVER /
+    // start cards.)
+    if (!sim.chaosRun) this.queue.reset(sim);
+    else if (sim.result) this.queue.hush(sim);
     if (!card) {
       if (!this.el.hidden) this.el.hidden = true;
       // (The card leaving on its own: a soft closing cue.)
