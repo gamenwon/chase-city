@@ -485,6 +485,12 @@ export const CHAOS_MISSIONS = Object.freeze([
     },
     valid: (sim, run, m) => m.have > 0 || sim.target === m.t,
     markers: (sim, run, m) => (m.t.state !== "wrecked" ? [{ x: m.t.x, z: m.t.z, y: (m.t.y || 0) + 3.5, label: "TARGET", moving: true }] : []),
+    // (Its clock ran out or it was replaced: a truck still driving leaves
+    // with its mission - no TARGET plate about with no mission. A wreck
+    // stays: addWreck.)
+    stop(sim, run, m) {
+      if (m.t.state !== "wrecked" && sim.target === m.t) sim.target = null;
+    },
   }),
   // ---- collection ----
   Object.freeze({
