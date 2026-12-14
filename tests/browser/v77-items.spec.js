@@ -46,6 +46,28 @@ const frames = (page, n) => page.evaluate((n) => new Promise((r) => { let k = 0;
 // Game seconds (the sim's own clock), checked once per frame: a slow
 // software-rendered frame may step the sim several times.
 const simWait = (page, secs) => page.evaluate((secs) => new Promise((r) => { const s = window.__CHASE__.sim, t0 = s.elapsed; const f = () => (s.elapsed - t0 >= secs ? r(s.elapsed - t0) : requestAnimationFrame(f)); requestAnimationFrame(f); }), secs);
+// Press a key and read the game `secs` of game time later, in the game's
+// own frame: read(id) runs in a requestAnimationFrame callback (after the
+// game's frame - steps, HUD, render) on the first frame where item `id`
+// has been used and `secs` have passed since just before the press. A
+// software-rendered frame is ~0.4 s of wall time but at most 0.1 s of game
+// (?maxdt=0.1), and each Playwright round trip lets a frame or two go by,
+// so press - wait - evaluate looked 0.3-0.5 s of game after the press.
+async function afterPress(page, key, id, secs, read) {
+  await page.evaluate(([id, secs, src]) => {
+    const s = window.__CHASE__.sim, used0 = s.items[id].used, t0 = s.elapsed, look = (0, eval)(`(${src})`);
+    window.__afterPress = null;
+    const f = () => {
+      const dt = s.elapsed - t0;
+      // (Not used within 3 s: read anyway, the expectations say why.)
+      if ((s.items[id].used > used0 && dt >= secs - 1e-9) || dt > 3) window.__afterPress = { ...look(id), gameDt: dt };
+      else requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  }, [id, secs, read.toString()]);
+  await page.keyboard.press(key);
+  return (await page.waitForFunction(() => window.__afterPress, null, { timeout: 60000 })).jsonValue();
+}
 
 for (const [veh, id] of Object.entries(SLOT3)) {
   test(`HUD slot 3 and the 3 key: ${veh} → ${id}`, async ({ page }) => {
@@ -59,9 +81,10 @@ for (const [veh, id] of Object.entries(SLOT3)) {
     expect(hud[2].aria).toBeTruthy();
     expect(await page.evaluate(() => window.__CHASE__.sim.slots)).toEqual(["repair", "shield", id]);
 
-    await page.keyboard.press("Digit3");
-    await simWait(page, 0.1);
-    const used = await page.evaluate((id) => {
+    // (Read 0.1 s of game time after the press, in the frame itself: a
+    // separate look a few software-rendered frames later is 0.3-0.5 s of
+    // game on - past the BOMB's 0.4 s fuse.)
+    const used = await afterPress(page, "Digit3", id, 0.1, (id) => {
       const s = window.__CHASE__.sim, r = window.__CHASE__.renderer, b = document.querySelector(`#items [data-item="${id}"]`);
       return {
         count: s.items[id].count, used: s.items[id].used,
@@ -70,7 +93,7 @@ for (const [veh, id] of Object.entries(SLOT3)) {
         bombMesh: r.abilityFx.bombs.some((m) => m.g.visible && m.ring.visible),
         decoyMesh: !!r.abilityFx.decoyModel?.visible,
       };
-    }, id);
+    });
     expect(used.count).toBe(2); // (V2.0: three a game)
     expect(used.used).toBe(1);
     if (id === "bomb") { expect(used.bombs).toBe(1); expect(used.bombMesh).toBe(true); expect(Number(used.left)).toBeGreaterThan(0); }

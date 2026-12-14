@@ -41,6 +41,39 @@ async function start(page, map, seed, veh, mission = "cityChaos") {
 }
 
 const simWait = (page, secs) => page.evaluate((secs) => new Promise((r) => { const s = window.__CHASE__.sim, t0 = s.elapsed; const f = () => (s.elapsed - t0 >= secs ? r(s.elapsed - t0) : requestAnimationFrame(f)); requestAnimationFrame(f); }), secs);
+// The 3 key pressed for real, then - in requestAnimationFrame callbacks
+// after the game's own frame (steps, HUD, render), so in game time - `on`
+// read on the first frame where the item has been used and `secs1` of game
+// have passed since just before the press; if `twice`, the 3 key is
+// pressed again in that same frame (the keydown the game listens for) and
+// `again` read once `secs2` more have passed. A software-rendered frame is
+// ~0.4 s of wall time but at most 0.1 s of game (?maxdt=0.1).
+async function pressTwice(page, id, secs1, secs2, twice) {
+  await page.evaluate(([id, secs1, secs2, twice]) => {
+    const s = window.__CHASE__.sim, used0 = s.items[id].used, t0 = s.elapsed;
+    const look = () => ({ used: s.items[id].used, active: Object.keys(s.abilities || {}), bombs: s.bombs?.length || 0, decoy: !!s.decoy, stillOn: !!(s.abilities?.[id] || s.decoy || s.bombs?.length), t: s.elapsed - t0 });
+    const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { key: "3", code: "Digit3", bubbles: true, cancelable: true }));
+    window.__press = null;
+    let on = null, t1 = 0;
+    const f = () => {
+      const dt = s.elapsed - t0;
+      if (!on) {
+        // (Not used within 3 s: read anyway, the expectations say why.)
+        if ((s.items[id].used > used0 && dt >= secs1 - 1e-9) || dt > 3) {
+          on = look();
+          if (!twice) return void (window.__press = { on });
+          t1 = s.elapsed;
+          key("keydown");
+          key("keyup");
+        }
+      } else if (s.elapsed - t1 >= secs2 - 1e-9) return void (window.__press = { on, again: look() });
+      requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  }, [id, secs1, secs2, twice]);
+  await page.keyboard.press("Digit3");
+  return (await page.waitForFunction(() => window.__press, null, { timeout: 60000 })).jsonValue();
+}
 const hud = (page) => page.evaluate(() => [...document.querySelectorAll("#items [data-item]")].map((b) => ({ id: b.dataset.item, qty: b.querySelector(".qty")?.textContent, unlimited: b.classList.contains("unlimited"), empty: b.classList.contains("empty") })));
 
 for (const [veh, id] of Object.entries(SLOT3)) {
@@ -61,18 +94,18 @@ for (const [veh, id] of Object.entries(SLOT3)) {
       // Back on the open stretch each round (a timed item may have carried
       // the car next to a wall, where GIANT rightly refuses for lack of room).
       if (st.at) await page.evaluate((a) => Object.assign(window.__CHASE__.sim.player, { x: a.x, z: a.z, vx: 0, vz: 0, speed: 0 }), st.at);
-      await page.keyboard.press("Digit3");
-      await simWait(page, 0.15);
-      const on = await page.evaluate((id) => { const s = window.__CHASE__.sim; return { used: s.items[id].used, active: Object.keys(s.abilities || {}), bombs: s.bombs?.length || 0, decoy: !!s.decoy }; }, id);
+      // (Both looks and the second press in game time, in the game's own
+      // frames: the BOMB is over 0.4 s after the press, and a separate
+      // press / evaluate a few software-rendered frames later is already
+      // 0.3-0.5 s of game on.)
+      const { on, again } = await pressTwice(page, id, 0.15, 0.1, id !== "clear");
       expect(on.used, `round ${round}`).toBe(round);
       if (id === "bomb") expect(on.bombs).toBe(1);
       if (id === "decoy") expect(on.decoy).toBe(true);
       if (id === "giant" || id === "bulldozer") expect(on.active).toContain(id);
       // Pressing again while it runs starts nothing new (no overlap).
       if (id !== "clear") {
-        await page.keyboard.press("Digit3");
-        await simWait(page, 0.1);
-        const again = await page.evaluate((id) => { const s = window.__CHASE__.sim; return { used: s.items[id].used, bombs: s.bombs?.length || 0 }; }, id);
+        expect(on.stillOn, `pressed again while round ${round} still ran`).toBe(true);
         expect(again.used, `no overlap round ${round}`).toBe(round);
         if (id === "bomb") expect(again.bombs).toBeLessThanOrEqual(1);
       }
@@ -167,13 +200,30 @@ test("BOMB drops behind and goes off under a chasing police car", async ({ page 
     return null;
   });
   expect(setup).not.toBeNull();
+  // The drop read and the chase started in the frame the bomb is first
+  // seen, in game time (a requestAnimationFrame callback after the game's
+  // own frame): its fuse is 0.4 s of game, and separate Playwright calls a
+  // few software-rendered frames apart (~0.4 s of wall, up to 0.1 s of game
+  // each, ?maxdt=0.1) found it gone before the car was sent at it.
+  await page.evaluate((id) => {
+    const s = window.__CHASE__.sim, n0 = s.itemStats?.bombs || 0, t0 = s.elapsed;
+    window.__bomb = null;
+    const f = () => {
+      const b = s.bombs[0], p = s.player, c = s.police.find((q) => q.id === id);
+      if ((s.itemStats?.bombs || 0) > n0 || s.elapsed - t0 > 3) {
+        window.__bomb = b ? { back: Math.hypot(b.x - p.x, b.z - p.z), toCop: Math.hypot(b.x - c.x, b.z - c.z), aimed: b.aimed, age: s.elapsed - b.placedAt, bombId: b.id } : { gone: true };
+        // Let the car close in on the bomb.
+        if (b) { const ux = b.x - c.x, uz = b.z - c.z, L = Math.hypot(ux, uz) || 1; Object.assign(c, { vx: (ux / L) * 12, vz: (uz / L) * 12 }); }
+        return;
+      }
+      requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  }, setup.id);
   await page.keyboard.press("Digit3");
-  await simWait(page, 0.05);
-  const bomb = await page.evaluate((id) => { const s = window.__CHASE__.sim, b = s.bombs[0], p = s.player, c = s.police.find((q) => q.id === id); return b && { back: Math.hypot(b.x - p.x, b.z - p.z), toCop: Math.hypot(b.x - c.x, b.z - c.z), aimed: b.aimed }; }, setup.id);
-  expect(bomb).toBeTruthy();
+  const bomb = await (await page.waitForFunction(() => window.__bomb, null, { timeout: 60000 })).jsonValue();
+  expect(bomb.gone, "the bomb still lying there on the first frame after the drop").toBeUndefined();
   expect(bomb.aimed).toBe(setup.id);
-  // Let the car close in on the bomb.
-  await page.evaluate((id) => { const s = window.__CHASE__.sim, c = s.police.find((q) => q.id === id), b = s.bombs[0]; const ux = b.x - c.x, uz = b.z - c.z, L = Math.hypot(ux, uz) || 1; Object.assign(c, { vx: (ux / L) * 12, vz: (uz / L) * 12 }); }, setup.id);
   await page.waitForFunction(() => !window.__CHASE__.sim.bombs.length, null, { timeout: 60000 });
   await page.screenshot({ path: `${OUT}/bomb-blast.png` });
   await simWait(page, 0.4);
