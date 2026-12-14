@@ -209,6 +209,14 @@ export const VEHICLES = Object.freeze({
 // stay configured but reserved; the muscle car and the ice-cream truck are
 // archived below (their models stay in render/toon-vehicles.js).
 export const PLAYER_LINEUP = Object.freeze(["starter", "super", "mini", "monster", "armored"]);
+// How hard a car hits structures (buildings, overpass pillars, the
+// lighthouse): its weight x its destruction power, square-rooted, so the
+// heavy machines still hit about twice as hard as the coupe (MONSTER 2.35,
+// ARMORED 2.12, SPEED 0.95, MINI 0.69, the coupe 1) instead of five times
+// (the plain product made a MONSTER bring a tower down with two bumps at
+// walking pace). (Destruction balance pass; vehicle collisions, props and
+// the drive-through low-rise walls keep their own rules.)
+export const structurePower = (mass = 1, env = 1) => Math.sqrt(Math.max(0, mass * env));
 // Road pickups, per class (balance values, all in one place):
 //   repair        share of the car's own maximum durability a road repair
 //                 toolbox restores (never above the maximum; the inventory

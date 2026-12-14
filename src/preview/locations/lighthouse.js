@@ -17,8 +17,11 @@
 import * as THREE from "three";
 import { B, cyl, bake } from "./parts.js";
 import { awardCoins } from "../../game/coins.js";
+import { structurePower } from "../../game/vehicles.js";
 
-export const LIGHTHOUSE = Object.freeze({ stage1: 30, stage2: 65, hp: 100, height: 22, r: 3.2, blast: 3.2 });
+// (min, scale, rearm: a ram's damage, (closing - min) x scale x power, and
+// how long a car must be off the tower before it can hit it again.)
+export const LIGHTHOUSE = Object.freeze({ stage1: 30, stage2: 65, hp: 100, height: 22, r: 3.2, blast: 3.2, min: 6, scale: 1.6, rearm: 0.25 });
 const RED = 0xc8302a, WHITE = 0xf4f1ea, STONE = 0xa89a84, DARK = 0x2a2624, SOOT = 0x3b3633;
 
 function tower(g) {
@@ -139,6 +142,8 @@ export class Lighthouse {
     this.fallAt = null;
     this.splashed = false;
     this.hitCool = new WeakMap();
+    this.prev = new WeakMap(); // car -> its velocity a step ago
+    this.against = new WeakMap(); // car -> last time against the tower
     this.seen = Infinity;
     this.pivot.rotation.set(0, 0, 0);
     this.pivot.position.y = 3;
@@ -191,21 +196,35 @@ export class Lighthouse {
     this.glass.visible = false;
     for (let i = 0; i < 10; i++) this.rt.throwChunk(i % 2, L.x, L.z, 6 + Math.random() * 8, Math.random() * Math.PI * 2, 6 + Math.random() * 10);
   }
-  // A car rams it (at ground level: the pier).
-  touch(sim, car, radius, speed) {
+  // A car rams it (at ground level: the pier). Destruction balance pass:
+  // the speed it had straight at the tower (now or a step ago: the hit
+  // itself has already stopped the player's car) above LIGHTHOUSE.min,
+  // times its structure power (vehicles.js). A fresh hit only: a car scraping round the tower
+  // on the loop, or pressed against it, does nothing more until it has
+  // been off it LIGHTHOUSE.rearm s. (Before: 60 % of the car's own speed
+  // counted whatever its direction, every 0.45 s of contact, so a car
+  // sliding round the base wore it down, and a MONSTER's one bump at full
+  // speed blew it up.)
+  touch(sim, car, radius) {
+    const pv = this.prev.get(car);
+    this.prev.set(car, { vx: car.vx || 0, vz: car.vz || 0, t: sim.elapsed });
     if (this.stage >= 3) return;
     const L = this.spec;
     if ((car.y || 0) > 2) return;
     const dx = car.x - L.x, dz = car.z - L.z, d = Math.hypot(dx, dz);
     if (d > LIGHTHOUSE.r + radius + 0.6) return;
     const now = sim.elapsed;
+    const was = this.against.get(car);
+    this.against.set(car, now);
+    if (was != null && now - was < LIGHTHOUSE.rearm) return;
     if ((this.hitCool.get(car) || -1) > now) return;
-    const closing = -((car.vx || 0) * dx + (car.vz || 0) * dz) / (d || 1);
-    const v = Math.max(closing, speed * 0.6);
-    if (v < 3) return;
+    const into = (v) => -((v.vx || 0) * dx + (v.vz || 0) * dz) / (d || 1);
+    const closing = Math.max(into(car), pv && now - pv.t <= 0.1 ? into(pv) : 0);
+    if (closing <= LIGHTHOUSE.min) return;
     this.hitCool.set(car, now + 0.45);
-    const mass = car === sim.player ? sim.vehicle?.stats.mass || 1 : 1.2;
-    this.damage(sim, v * 1.6 * mass, car.x, car.z, 0);
+    const st = car === sim.player ? sim.vehicle?.stats || {} : null;
+    const power = st ? structurePower(st.mass || 1, st.env || 1) : structurePower(1.2, 1);
+    this.damage(sim, (closing - LIGHTHOUSE.min) * LIGHTHOUSE.scale * power, car.x, car.z, 0);
   }
   // Blasts nearby (kegs, cars, the gas depot...).
   watch(sim) {

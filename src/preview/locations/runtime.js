@@ -439,7 +439,7 @@ export class LocationsRuntime {
       this.buildingCollapse.touch(sim, car, radius, car === sim.player ? sim.vehicle?.stats.mass || 1 : 1.2, env);
       this.depot?.touch(sim, car, radius, speed);
       this.hazards?.touch(sim, car, radius, speed * env);
-      for (const lh of this.lighthouses || []) lh.touch(sim, car, radius, speed * env);
+      for (const lh of this.lighthouses || []) lh.touch(sim, car, radius);
       this.flyers.touch(sim, hit, radius, speed * env);
       if (near(GAS, 13)) this.touchGas(sim, car, radius, speed);
       if (near(PARK, 13)) this.touchFountain(sim, car, radius, speed);
@@ -513,6 +513,8 @@ export class LocationsRuntime {
       const wx = f.b.x + f.nx * (f.half + 0.1), wz = f.b.z + f.nz * (f.half + 0.1);
       if (Math.hypot(wx - e.x, wz - e.z) < R * 0.55) this.storefronts.breakFace(sim, f, 8 + 6 * s);
     }
+    // Buildings close by are shaken (weakened, never brought down by it).
+    this.buildingCollapse?.blast(sim, e, R, s);
   }
   touchGas(sim, car, radius, speed) {
     for (const isl of this.gas.islands) {

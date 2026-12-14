@@ -22,7 +22,7 @@ import { createMission, updateMission, getMission } from "./missions.js";
 import { controlMode, controlSteering, DEFAULT_CONTROL } from "./controls.js";
 import { isStageMap } from "../world/maps.js";
 import { updateWater, playerSinking } from "./water.js";
-import { getVehicle } from "./vehicles.js";
+import { getVehicle, structurePower } from "./vehicles.js";
 import { createTally, recordCityEvent } from "./tally.js";
 import { createPin, updatePin, cordonVerdict, clearCordonVerdict } from "./pin.js";
 import { updateTarget, resolveTargetContact } from "./target.js";
@@ -619,7 +619,10 @@ export class Simulation {
     const front = body === this.player ? frontalFactor(this, body.lastHitNx || 0, body.lastHitNz || 0, "env") : 1;
     if (body.lastObstacle?.kind === "pillar" && body.lastImpact > 0) {
       const s = this.vehicle.stats;
-      const mass = body === this.player ? (s.mass || 1) * (s.env || 1) * blade * front : 1.2;
+      // (Destruction balance pass: the car's structure power - weight x
+      // destruction power, square-rooted - not the plain product, which
+      // let a MONSTER take a plain pillar out with one bump at 12 m/s.)
+      const mass = body === this.player ? structurePower(s.mass || 1, s.env || 1) * blade * front : 1.2;
       hitPillar(this, body.lastObstacle, body.lastImpact, mass);
     }
     // ...or on the wall of a low-rise building: it may break through.
