@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#102a32" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>CHASE CITY 타워 붕괴 시안</title>
+    <script type="module" crossorigin src="/chase-city/assets/collapse-abIfvD83.js"></script>
+    <link rel="modulepreload" crossorigin href="/chase-city/assets/modulepreload-polyfill-B5Qt9EMX.js">
+    <link rel="modulepreload" crossorigin href="/chase-city/assets/three-Bsc4XKC-.js">
+    <link rel="modulepreload" crossorigin href="/chase-city/assets/BufferGeometryUtils-CUF-saQx.js">
+    <link rel="modulepreload" crossorigin href="/chase-city/assets/interface-Cge2vhbl.js">
+    <link rel="stylesheet" crossorigin href="/chase-city/assets/interface-Cw1iRVpI.css">
+  </head>
+  <body>
+    <canvas id="game" aria-label="3D 자동차 추격 게임"></canvas>
+    <!-- In-game HUD: score (top left), the mission's objective (top centre),
+         pause (top right); durability and the three item slots (bottom
+         centre, between the steering zones). -->
+    <div id="topbar" class="hud-layer">
+      <div id="hud-score" class="hud-card" aria-label="현재 점수">
+        <small id="score-label">SCORE</small><strong id="score">0</strong>
+      </div>
+      <div id="objective" class="hud-card" aria-live="off">
+        <div class="obj-row"><small id="obj-label">MISSION</small><strong id="obj-value">-</strong></div>
+        <div class="obj-bar" id="obj-bar" hidden><i id="obj-fill"></i></div>
+        <div class="obj-time" id="obj-time" hidden><span id="obj-time-text">00:00</span><div class="obj-tbar"><i id="obj-time-fill"></i></div></div>
+        <small class="obj-note" id="obj-note" hidden></small>
+      </div>
+      <button id="pause" type="button" aria-label="일시정지">Ⅱ</button>
+    </div>
+    <div
+      id="overlay"
+      class="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="title"
+      aria-describedby="message"
+    >
+      <section id="panel">
+        <div class="wallet" id="wallet" aria-label="보유 크레딧">
+          <span>보유</span> <b id="wallet-credits">0</b> 크레딧
+        </div>
+        <div class="eyebrow" id="eyebrow">MISSION BRIEFING</div>
+        <h1 id="title">도시 탈출</h1>
+        <p id="message">60초간 생존한 뒤 최종 탈출 게이트를 통과하세요.</p>
+        <dl id="mission-details">
+          <div>
+            <dt>목표</dt>
+            <dd id="mission-goal">차량을 지키며 60초 생존</dd>
+          </div>
+          <div>
+            <dt>제한 시간</dt>
+            <dd id="mission-limit">없음</dd>
+          </div>
+          <div>
+            <dt>성공 보상</dt>
+            <dd id="mission-reward">500 크레딧</dd>
+          </div>
+          <div>
+            <dt>차량</dt>
+            <dd id="mission-vehicle">스타터 쿠페</dd>
+          </div>
+        </dl>
+        <dl id="result-details" hidden>
+          <div>
+            <dt>플레이 시간</dt>
+            <dd id="result-time">00:00</dd>
+          </div>
+          <div class="destroyed">
+            <dt>파괴한 물체</dt>
+            <dd><ul id="result-destroyed"></ul></dd>
+          </div>
+          <div>
+            <dt>획득 크레딧</dt>
+            <dd id="result-earned">0</dd>
+          </div>
+        </dl>
+        <div id="ad-actions" hidden>
+          <button id="ad-continue" class="ad" hidden>
+            광고 보고 이어하기 <small>1회</small>
+          </button>
+          <button id="ad-double" class="ad" hidden>
+            광고 보고 보상 2배
+          </button>
+          <small id="ad-note"></small>
+        </div>
+        <button id="start" class="primary">START →</button>
+        <div class="secondary-actions">
+          <button id="next-mission" class="secondary" hidden>다음 미션 →</button>
+          <button id="open-select" class="secondary">미션 선택</button>
+        </div>
+        <div class="instructions">
+          <span><kbd>←</kbd><kbd>→</kbd> 조향</span
+          ><span><kbd>P</kbd> 일시정지</span
+          ><span><kbd>V</kbd> 운전자 시점</span>
+        </div>
+        <small class="mobile-hint"
+          >모바일: 좌우 버튼을 누르고 있으면 조향합니다</small
+        >
+      </section>
+    </div>
+    <div
+      id="mission-select"
+      class="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="select-title"
+      hidden
+    >
+      <section>
+        <div class="eyebrow">CHOOSE A MISSION</div>
+        <h1 id="select-title">미션 선택</h1>
+        <ul id="mission-list"></ul>
+        <button id="close-select" class="secondary">← 돌아가기</button>
+      </section>
+    </div>
+    <div id="touch">
+      <div class="steering">
+        <button data-control="left" aria-label="왼쪽 조향">←</button
+        ><button data-control="right" aria-label="오른쪽 조향">→</button>
+      </div>
+    </div>
+    <div id="dock" class="hud-layer">
+      <div id="hp-box" class="hp" aria-label="차량 내구도" data-state="ok">
+        <div class="meter"><i id="health-bar"></i></div><strong id="health">100%</strong>
+      </div>
+      <div id="items" role="toolbar" aria-label="아이템">
+        <button type="button" class="item" data-item="repair" aria-label="수리 아이템"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L4 17v3h3l5.5-5.5a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.6-.6-.6-2.6z"/></svg><b class="qty">1</b><span class="tag">REPAIR</span></button>
+        <button type="button" class="item" data-item="shield" aria-label="방어막 아이템"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z"/></svg><b class="qty">1</b><span class="tag">SHIELD</span><i class="ring"></i><em class="left"></em></button>
+        <button type="button" class="item" data-item="clear" aria-label="잔해 제거 아이템"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 5.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z" opacity=".75"/><path d="M12 1.5a10.5 10.5 0 1 1 0 21 10.5 10.5 0 0 1 0-21zm0 1.6a8.9 8.9 0 1 0 0 17.8 8.9 8.9 0 0 0 0-17.8z" opacity=".45"/></svg><b class="qty">1</b><span class="tag">CLEAR</span></button>
+      </div>
+    </div>
+    <div id="escape-guidance" hidden>
+      <span id="escape-arrow" aria-label="탈출 방향">↑</span>
+      <div>
+        <small id="escape-name">EXIT</small
+        ><strong id="escape-distance">0 m</strong>
+      </div>
+    </div>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <div id="arrest-countdown" hidden role="alert">
+      <small>체포까지</small>
+      <strong id="arrest-count">3</strong>
+      <span id="arrest-why">포위됐습니다 · 열린 쪽으로 빠져나가세요</span>
+      <div class="meter"><i id="arrest-count-bar"></i></div>
+    </div>
+    
+  </body>
+</html>
