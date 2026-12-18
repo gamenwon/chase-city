@@ -13,6 +13,11 @@ import { MODE_IDS, TROPHIES, TROPHY_REWARDS, trophiesFor, mapCompletion } from "
 import { DEV_CONFIG } from "./dev-config.js";
 
 const KEY = "chase-city-progress";
+// Developer mode (?dev) keeps its own save under this key: what the
+// developer test panel grants, unlocks or resets never reaches the
+// player's own save (KEY), and normal play never reads this one.
+export const PROGRESS_KEY = KEY;
+export const DEV_PROGRESS_KEY = "chase-city-dev-progress";
 export const PROGRESS_VERSION = 1;
 
 export function emptyProgress() {
@@ -46,12 +51,13 @@ function memoryStorage() {
 }
 
 export class Progress {
-  constructor(storage) {
+  constructor(storage, key = KEY) {
+    this.key = key;
     this.storage = storage;
     if (!this.storage)
       try {
         this.storage = globalThis.localStorage;
-        this.storage.getItem(KEY);
+        this.storage.getItem(this.key);
       } catch {
         this.storage = null;
       }
@@ -60,7 +66,7 @@ export class Progress {
   }
   load() {
     try {
-      const raw = this.storage.getItem(KEY);
+      const raw = this.storage.getItem(this.key);
       const saved = raw ? JSON.parse(raw) : null;
       if (saved?.version === PROGRESS_VERSION) {
         const out = { ...emptyProgress(), ...saved };
@@ -72,7 +78,7 @@ export class Progress {
   }
   save() {
     try {
-      this.storage.setItem(KEY, JSON.stringify(this.data));
+      this.storage.setItem(this.key, JSON.stringify(this.data));
     } catch {}
   }
   get credits() {

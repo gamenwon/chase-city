@@ -7,7 +7,8 @@ import { getMission } from "./game/missions.js";
 import { rushScore, bigTaken, RUSH_TOTAL } from "./game/coinrush.js";
 import { missionOrder, nextMission, TRAINING_ORDER } from "./game/catalog.js";
 import { PLAYER_LINEUP, getVehicle } from "./game/vehicles.js";
-import { Progress } from "./game/progress.js";
+import { Progress, DEV_PROGRESS_KEY } from "./game/progress.js";
+import { applyDevProfile } from "./game/dev-profile.js";
 import { Economy } from "./game/economy.js";
 import { applyAllowance } from "./game/items.js";
 import { Shop } from "./ui/shop.js";
@@ -33,7 +34,10 @@ const mobile =
   Math.min(innerWidth, innerHeight) < 600;
 const profile = mobile ? "mobile" : "desktop";
 // V2.0: missions, saved credits/records, and the rewarded-ad connection.
-const progress = new Progress();
+// (Developer mode, ?dev: a save of its own, so what the developer test
+// panel grants, unlocks or resets never reaches the player's save.)
+const devMode = new URLSearchParams(location.search).has("dev");
+const progress = new Progress(undefined, devMode ? DEV_PROGRESS_KEY : undefined);
 // (A car saved from an earlier lineup falls back to the coupe.)
 if (!PLAYER_LINEUP.includes(progress.selectedVehicle)) progress.selectVehicle("starter");
 const ads = installAdBridge(window);
@@ -53,6 +57,8 @@ if (params.has("unlimited")) DEV_CONFIG.unlimitedItems = true;
 if (params.has("limited")) DEV_CONFIG.unlimitedItems = false;
 if (params.has("unlockchaos") || DEV_CONFIG.testBuild) DEV_CONFIG.unlockChaos = true;
 if (params.has("lockchaos")) DEV_CONFIG.unlockChaos = false;
+// (Developer save: its own switches, e.g. CHAOS opened by "전체 잠금 해제".)
+applyDevProfile(progress);
 // (Shop: ?allcars - and ?debug, the automated tests - every car usable
 // without buying it; ?lockcars keeps the purchase rule.)
 if (params.has("allcars") || params.has("debug")) DEV_CONFIG.unlockAllVehicles = true;
@@ -80,7 +86,7 @@ if (getMission(firstMission).chaosMode && !progress.chaosUnlocked(firstStage)) f
 // Every map built so far is downtown; a mission on another map would need
 // its own renderer (see world/maps.js).
 const startMap = getMap(getMission(firstMission).mapId);
-const ui = new Interface();
+const ui = new Interface({ bestKey: devMode ? "chase-city-dev-best" : undefined });
 // CHAOS MODE mission banner: its start / clear sound cues.
 ui.onMissionCue = (kind) => audio.missionCue(kind);
 // ...and the picture of the mission's target on a start card.
@@ -1039,6 +1045,24 @@ const devPanel =
         maps: MODE_MAPS.filter((id) => isStageMap(id)).map((id) => ({ id, name: `${MAP_TABLE[id]?.name || id} (${id})` })),
         vehicles: PLAYER_LINEUP.map((id) => ({ id, name: `${getVehicle(id).name} (${id})` })),
         newRun: devNewRun,
+        account: {
+          progress,
+          economy,
+          // After a change: the wallet, the main screen, and (between
+          // games) the city rebuilt for a newly selected car.
+          changed: ({ vehicle = false } = {}) => {
+            ui.setWallet(progress.credits);
+            menus.setHomeCoins(progress.credits);
+            if (!menus.titlePage.hidden) menus.renderWallet();
+            if (vehicle && (state === "ready" || state === "over")) {
+              newRun(sim.missionId);
+              ui.setMissionHud(sim, missionNumber());
+              menus.setHomeVehicle(progress.selectedVehicle);
+              return "now";
+            }
+            return vehicle ? "next" : null;
+          },
+        },
         build: `${typeof __BUILD_COMMIT__ !== "undefined" ? __BUILD_COMMIT__ : "dev"} ${location.host}`,
       })
     : null;

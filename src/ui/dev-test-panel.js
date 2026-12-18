@@ -9,6 +9,8 @@ import { CHAOS_MISSIONS, TEST_MISSIONS, MISSION_TUNING, TUNING_READS, TUNING_SES
 import { CHAOS_DEV, devStartMission, devRestartMission, devNextMission } from "../game/chaos-run.js";
 import { devAddWrecks, devCollapseBuildings, devConditions } from "../game/dev-test.js";
 import { summonDestroyer } from "../game/destroyer.js";
+import { DEV_LIMITS, devUnlockAll, devGiveVehicle, devGiveCredits, devSetCredits, devGiveStock, devGivePass, devGiveRunItems, devResetProfile, devProfileSummary } from "../game/dev-profile.js";
+import { DEV_CONFIG } from "../game/dev-config.js";
 
 const MISSION_NAMES = {
   hotdog: "핫도그 가게",
@@ -97,7 +99,9 @@ async function copy(text, box) {
 }
 
 // hooks: sim, renderer(), state(), maps [{id,name}], vehicles [{id,name}],
-// newRun({ map, vehicle, seed, first }), resume(), build (version text).
+// newRun({ map, vehicle, seed, first }), resume(), build (version text),
+// account { progress, economy, changed({ vehicle }) -> "now" | "next" | null }
+// (the developer save: game/dev-profile.js).
 export function mountDevPanel(hooks) {
   const box = document.querySelector("#options .popup-box");
   const before = document.getElementById("opt-resume");
@@ -252,6 +256,7 @@ export function mountDevPanel(hooks) {
   const conditions = () => ({
     build: hooks.build,
     ...devConditions(sim),
+    ...(acc ? { account: devProfileSummary(acc.progress, acc.economy) } : {}),
     dev: { police: CHAOS_DEV.police, boss: CHAOS_DEV.boss, time: CHAOS_DEV.time, firstMission: CHAOS_DEV.first },
     tuning: JSON.parse(tuningSessionJson()),
     perf: metrics(),
@@ -320,10 +325,108 @@ export function mountDevPanel(hooks) {
   );
   drawTuning();
 
+  // ---- test account (developer save only) ----
+  const acc = hooks.account;
+  const accInfo = el("pre", { class: "dev-perf dev-account", "aria-label": "테스트 계정 상태" });
+  const ITEM_NAMES = { repair: "REPAIR", shield: "SHIELD", exclusive: "차량 전용" };
+  function drawAccount() {
+    if (!acc) return;
+    const a = devProfileSummary(acc.progress, acc.economy);
+    accInfo.textContent =
+      `저장: ${a.save === "dev" ? "개발자 전용 (일반 플레이 데이터와 분리)" : "일반 플레이 데이터 (변경 불가)"}\n` +
+      `코인 ${a.credits.toLocaleString("ko-KR")}P  차량 ${a.vehicles.length}/${hooks.vehicles.length}  선택 ${a.selected}  CHAOS ${a.unlockChaos ? "해금" : "잠김"}\n` +
+      `재고 REPAIR ${a.stock.repair ?? 0}  SHIELD ${a.stock.shield ?? 0}  전용 ${a.stock.exclusive ?? 0}  패스 ${a.pass}게임`;
+  }
+  const num = (input, max) => {
+    const v = input.value.trim();
+    return /^\d+$/.test(v) && Number(v) <= max ? Number(v) : NaN;
+  };
+  const after = (r, text, opts) => {
+    if (!r.ok) return say(r.why, true);
+    const when = acc.changed(opts);
+    say(text + (when === "now" ? " · 바로 적용" : when === "next" ? " · 다음 게임부터 (진행 중인 게임은 그대로)" : ""));
+    drawAccount();
+  };
+  let accountRows = [];
+  let disarm = () => {};
+  if (acc) {
+    const giveCar = el("select", { "aria-label": "지급할 차량" }, ...hooks.vehicles.map((v) => el("option", { value: v.id, text: v.name })));
+    const credits = el("input", { type: "text", inputmode: "numeric", value: "10000", "aria-label": "코인 수량" });
+    const kind = el("select", { "aria-label": "아이템 종류" }, ...opt([["all", "아이템 전체"], ...Object.entries(ITEM_NAMES)]));
+    const items = el("input", { type: "text", inputmode: "numeric", value: "10", "aria-label": "아이템 수량" });
+    const unlimited = el("input", { type: "checkbox", "aria-label": "아이템 무제한" });
+    unlimited.checked = !!DEV_CONFIG.unlimitedItems;
+    unlimited.addEventListener("change", () => {
+      DEV_CONFIG.unlimitedItems = unlimited.checked;
+      say(unlimited.checked ? "아이템 무제한 켜짐 (이 세션, 사용해도 줄지 않음)" : "아이템 무제한 꺼짐");
+    });
+    // (Two presses: the first only asks; reopening the popup cancels it.)
+    const reset = el("button", { type: "button", class: "dev-danger", text: "테스트 데이터 초기화", onclick: () => {
+      if (!reset.dataset.armed) {
+        reset.dataset.armed = "1";
+        reset.textContent = "한 번 더 누르면 초기화";
+        return say("개발자 저장 데이터만 초기화합니다 (일반 플레이 데이터는 그대로). 한 번 더 누르면 초기화됩니다.");
+      }
+      disarm();
+      unlimited.checked = DEV_CONFIG.unlimitedItems = false;
+      after(devResetProfile(acc.progress, acc.economy), "테스트 데이터 초기화 (코인 0, 기본 차량, 기록·트로피·재고 없음)", { vehicle: true });
+    } });
+    disarm = () => {
+      delete reset.dataset.armed;
+      reset.textContent = "테스트 데이터 초기화";
+    };
+    accountRows = [
+      accInfo,
+      el("div", { class: "dev-row" },
+        el("button", { type: "button", class: "dev-wide", text: "전체 잠금 해제 (차량 전부 보유 + 모든 맵 CHAOS MODE)", onclick: () => {
+          const r = devUnlockAll(acc.progress);
+          after(r, r.ok ? `전체 잠금 해제: 차량 ${r.vehicles}대 보유${r.added.length ? ` (+${r.added.join(", ")})` : ""}, CHAOS MODE 해금` : "");
+        } }),
+        giveCar,
+        el("button", { type: "button", text: "무료 지급 + 선택", onclick: () => {
+          const r = devGiveVehicle(acc.progress, giveCar.value);
+          after(r, r.ok ? `${giveCar.selectedOptions[0].text} ${r.added ? "무료 지급 후 " : ""}선택` : "", { vehicle: true });
+        } }),
+      ),
+      el("div", { class: "dev-row" },
+        credits,
+        el("button", { type: "button", text: "코인 지급", onclick: () => {
+          const r = devGiveCredits(acc.progress, num(credits, DEV_LIMITS.credits));
+          after(r, r.ok ? `코인 +${Number(credits.value).toLocaleString("ko-KR")}P → ${r.credits.toLocaleString("ko-KR")}P` : "");
+        } }),
+        el("button", { type: "button", text: "이 값으로 설정", onclick: () => {
+          const r = devSetCredits(acc.progress, num(credits, DEV_LIMITS.credits));
+          after(r, r.ok ? `코인 ${r.credits.toLocaleString("ko-KR")}P로 설정` : "");
+        } }),
+      ),
+      el("div", { class: "dev-row" },
+        kind,
+        items,
+        el("button", { type: "button", text: "재고 지급", onclick: () => {
+          const r = devGiveStock(acc.progress, acc.economy, kind.value, num(items, DEV_LIMITS.stock));
+          after(r, r.ok ? `아이템 재고 +${items.value} (${kind.selectedOptions[0].text}, 다음 게임부터 사용)` : "");
+        } }),
+        el("button", { type: "button", text: "현재 게임 +수량", onclick: () => {
+          if (hooks.state() === "over") return say("게임 중에만", true);
+          const r = devGiveRunItems(acc.progress, sim, num(items, DEV_LIMITS.runItems));
+          after(r, r.ok ? `현재 게임 아이템: ${Object.entries(r.items).map(([k, v]) => `${k} ${v}`).join(", ")}` : "");
+        } }),
+        el("button", { type: "button", text: "10게임 패스 지급", onclick: () => {
+          const r = devGivePass(acc.progress, acc.economy, 10);
+          after(r, r.ok ? `패스 남은 ${r.left}게임` : "");
+        } }),
+        el("label", { class: "dev-check" }, unlimited, el("span", { text: "아이템 무제한 (이 세션)" })),
+      ),
+      el("div", { class: "dev-row" }, reset),
+    ];
+    drawAccount();
+  }
+
   const section = el(
     "details",
     { class: "opt-dev", id: "opt-dev" },
     el("summary", { text: "개발자 테스트 DEV" }),
+    ...(acc ? [el("h3", { text: "테스트 계정 (개발자 전용 저장 데이터)" }), ...accountRows] : []),
     el("h3", { text: "미션" }),
     missionRow,
     el("h3", { text: "맵 · 차량 · 시드" }),
@@ -347,6 +450,8 @@ export function mountDevPanel(hooks) {
     if (!seed.value) seed.placeholder = `시드 (현재 ${sim.layout?.seed ?? "-"}, 빈칸: 새 도시)`;
     if (sim.chaosRun?.current) mission.value = sim.chaosRun.current.id;
     refresh();
+    drawAccount();
+    disarm();
   };
   new MutationObserver(() => !document.getElementById("options").hidden && sync()).observe(document.getElementById("options"), { attributes: true, attributeFilter: ["hidden"] });
   sync();

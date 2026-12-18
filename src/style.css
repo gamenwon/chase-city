@@ -2007,6 +2007,10 @@ body:not(.playing) #dock { visibility: hidden; }
 .opt-dev button:active { background: #ffcf19; color: #102a32; }
 .opt-dev .dev-wide { flex-basis: 100%; }
 .opt-dev textarea { width: 100%; box-sizing: border-box; font: 11px monospace; }
+.opt-dev .dev-danger { border-color: #ff6b6b; color: #ffb3b3; }
+.opt-dev .dev-check { display: inline-flex; align-items: center; gap: 4px; }
+.opt-dev .dev-check input { width: auto; }
+.opt-dev .dev-account { color: #9dffb0; }
 .dev-perf { margin: 0 0 4px; padding: 6px; background: #071419; font: 11px/1.35 monospace; white-space: pre-wrap; color: #9dffb0; }
 .dev-status { margin: 6px 0 0; min-height: 1.3em; color: #9dffb0; }
 .dev-status.bad { color: #ff8a7a; }

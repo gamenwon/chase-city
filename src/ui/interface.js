@@ -18,7 +18,9 @@ const SLOT_ICONS = {
 export { formatTime };
 const credits = (n) => `${Math.round(n).toLocaleString("ko-KR")} 코인`;
 export class Interface {
-  constructor() {
+  // bestKey: where the best score is saved (developer mode: its own).
+  constructor({ bestKey = "chase-city-best" } = {}) {
+    this.bestKey = bestKey;
     this.overlay = document.querySelector("#overlay");
     this.start = document.querySelector("#restart"); // (the result screen's RETRY)
     this.best = 0;
@@ -57,7 +59,7 @@ export class Interface {
       ].map((id) => [id, document.getElementById(id)]),
     );
     try {
-      this.best = Number(localStorage.getItem("chase-city-best")) || 0;
+      this.best = Number(localStorage.getItem(this.bestKey)) || 0;
     } catch {}
   }
   // Item slot buttons: a tap (pointerdown, so a second finger works while
@@ -446,7 +448,7 @@ export class Interface {
     if (def.type === "chase") {
       this.best = Math.max(this.best, Math.floor(sim.elapsed));
       try {
-        localStorage.setItem("chase-city-best", String(this.best));
+        localStorage.setItem(this.bestKey, String(this.best));
       } catch {}
     }
     if (sim.result === "success" && def.training) {

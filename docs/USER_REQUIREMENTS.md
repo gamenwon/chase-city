@@ -2,7 +2,7 @@
 
 이 파일은 사용자 요청을 하나도 빠뜨리지 않기 위한 기록입니다. 새 요청이 오거나 상태가 바뀌면 바로 고칩니다.
 
-- **기준 브랜치**: `claude/v20-refine-4` (3차 `claude/v20-refine-3` 기반).
+- **기준 브랜치**: `claude/v20-dev-tools` (4차 최종 `87185a8` 기반). 4차 브랜치 `claude/v20-refine-4`는 `87185a8`에서 더 바꾸지 않습니다.
 - **보호 대상**: 사용자 테스트 빌드 `dd4d808`(`claude/v20-mission-platform`), `claude/v20-refine-3`, `main`, 운영 배포본. 모두 변경하지 않습니다.
 - **범위**: 2026-12-11 이후 이 작업 대화에서 받은 요청. 원문 기록이 있습니다.
   - 그 이전 세션의 요청은 원문이 없어 상태를 판정하지 않았습니다.
@@ -80,6 +80,28 @@
 | E0 | 신규 기능보다 기존 요청의 누락 확인·수정을 우선. 전체 요청을 취합해 상태 분류. 확인 후 4차 안정화 진행 | 완료 | 이 문서 | A–D 표로 정리. 누락으로 확인된 개발 항목 없음. 미완료는 미리보기 URL(C9·D6)뿐이며 사용자 설정이 필요함 |
 | E1 | 테스트 가능한 미리보기 URL 확보 병행 | 미완료(사용자 설정 필요) | — | Cloudflare 대시보드: Workers & Pages → `chase-city` → Settings → Builds(& deployments) → Branch control → Preview branch를 "All non-production branches"(또는 Custom에 `claude/v20-refine-4` 포함)로 변경. Production branch는 `main` 그대로. 다음 푸시부터 `https://claude-v20-refine-4.chase-city.pages.dev` 예상 |
 | E2 | 이 파일 생성과 지속 갱신(요청 내용, 날짜, 상태, 반영 커밋, 검증 결과) | 완료 | 이 문서 | — |
+
+## F. 2026-12-18 — 테스트 수단, 개발자 테스트 계정
+
+| ID | 요청 내용 | 상태 | 반영 커밋 | 검증 결과 |
+|---|---|---|---|---|
+| F1 | 기존 Artifact URL(`RDq46DwiMjLpsBFeNn7SPL`)에 4차 `87185a8` 반영 여부 확인 | 완료(미반영 확인) | — | 다른 조직 소유 Artifact라 이 세션에서 읽기·갱신 불가(403). 문서상 마지막 갱신은 2026-12-10 `258b797`(버전 20)로 2–4차 미반영 |
+| F2 | `87185a8` 기준 Windows 실행 패키지(설치·명령어 없이 실행, ZIP) | 완료 | 저장소 밖(패키지만) | Go 로컬 서버 `ChaseCity.exe` + PowerShell 예비 실행. 같은 코드의 Linux 빌드와 PowerShell 7로 실제 브라우저 플레이·사운드·개발자 패널·빌드 커밋 확인. Windows 실기 실행은 미검증(이 환경의 Wine이 초기화 중 종료) |
+| F3 | Windows 패키지는 예비 수단으로 유지, 기본은 브라우저 링크 | 부분 완료(링크는 사용자 설정·선택 필요) | — | 패키지는 새 커밋으로 다시 만들어 유지. 링크 대안은 F4 |
+| F4 | 회사 계정에서 새 Artifact로 최신 버전 제공 가능 여부, 불가 시 원인과 대안 | 완료(불가 확인) | — | 원인: Artifact는 Claude가 전체 내용을 읽은 파일만 게시 가능. 음원 mp3 11개(바이너리)와 Three.js가 포함된 압축 번들은 읽을 수 없어 게시 불가. 소리를 빼면 기능 유지 조건 위반. 대안은 아래 "웹 테스트 환경 대안" |
+| F5 | 개발자 테스트 패널 확장: 전체 차량·맵 잠금 해제, 차량 무료 구매·즉시 선택, 코인·크레딧 지급, 모든 아이템 지급, 테스트 데이터 초기화 | 완료 | 이번 커밋 | 실제 브라우저(프로덕션 빌드) 29/29, 단위 8/8. 아직 만들어지지 않은 맵(`ready: false`, MAP 04 등)은 내용이 없어 해금 대상이 아님 |
+| F6 | 개발자 모드 데이터와 일반 플레이 데이터 분리 | 완료 | 이번 커밋 | `?dev`는 `chase-city-dev-progress`·`chase-city-dev-best`만 사용. 개발자 패널의 모든 지급·해금·초기화 후에도 일반 저장값이 바이트 단위로 같음(브라우저·단위 테스트). 소리·조작·그래픽 등 환경 설정은 공유(놀이 데이터 아님) |
+| F7 | 기존 밸런스·경제 변경 금지 | 완료 | — | `ECONOMY`·`MISSION_TUNING`·아이템 수치 변경 없음. 상점 구매는 여전히 실제 가격(단위 테스트) |
+| F8 | 4차 개선 내용 유지·실제 작동 검증 | 검증 중 | — | 단위 574/574. 브라우저 V2.0 스펙(v71–v79) 실행 중 |
+| F9 | `main`·운영 배포본 변경 금지 | 완료 | — | 새 브랜치 `claude/v20-dev-tools`에만 커밋 |
+
+### 웹 테스트 환경 대안 (F3·F4)
+
+| 대안 | 필요한 것 | 장단점 |
+|---|---|---|
+| 1. Cloudflare Pages 미리보기 브랜치 (권장) | 대시보드 설정 1회: Workers & Pages → `chase-city` → Settings → Builds → Branch control → Preview branch "All non-production branches" (또는 Custom에 `claude/v20-dev-tools`) | 운영(`main`) 그대로. 푸시마다 자동 배포. 예상 URL `https://claude-v20-dev-tools.chase-city.pages.dev` |
+| 2. 별도 Cloudflare Pages 프로젝트에 직접 업로드 | Cloudflare API 토큰(Pages 편집 권한)과 `api.cloudflare.com` 네트워크 허용 | 기존 프로젝트·운영과 완전히 분리. 업로드는 Claude가 수행 |
+| 3. GitHub Pages (공개 저장소) | 저장소 Settings → Pages → Source "GitHub Actions" 설정과 배포 브랜치 허용 | 무료. 사이트가 하나뿐이라 브랜치별 주소 없음 |
 
 ## 확인이 필요한 사항 (임의로 정하지 않음)
 
