@@ -1,0 +1,66 @@
+# Test build on GitHub Pages: one fixed test URL for development versions.
+#
+#   https://<owner>.github.io/<repo>/        normal play
+#   https://<owner>.github.io/<repo>/?dev    developer mode (test panel)
+#
+# Every push to one of the branches below builds the game and publishes it
+# to the `gh-pages` branch, which GitHub Pages serves (Settings > Pages >
+# Deploy from a branch > gh-pages / root). The newest push wins, so the URL
+# always shows the latest test build. To test another development branch,
+# add it to the list below on that branch, or push it to `test-pages`.
+#
+# Nothing here touches `main` or the Cloudflare Pages project (it builds
+# `main` only); this workflow only writes the `gh-pages` branch.
+name: Test build (GitHub Pages)
+
+on:
+  push:
+    branches:
+      - claude/v20-dev-tools
+      - test-pages
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: test-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # The site lives under /<repo>/, so Vite's base must say so (scripts,
+      # styles, car pictures; the music and radio load next to the page).
+      - name: Build
+        run: npx vite build --base="/${{ github.event.repository.name }}/"
+
+      - name: Mark the build
+        run: |
+          touch dist/.nojekyll
+          rm -f dist/_headers
+          printf 'branch %s\ncommit %s\nbuilt %s\n' "$GITHUB_REF_NAME" "${GITHUB_SHA::7}" "$(date -u +%FT%TZ)" > dist/build.txt
+          cat dist/build.txt
+
+      - name: Publish to gh-pages
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Test build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+          echo "Published: https://${GITHUB_REPOSITORY_OWNER}.github.io/${{ github.event.repository.name }}/"

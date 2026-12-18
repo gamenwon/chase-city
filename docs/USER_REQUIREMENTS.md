@@ -103,6 +103,16 @@
 | 2. 별도 Cloudflare Pages 프로젝트에 직접 업로드 | Cloudflare API 토큰(Pages 편집 권한)과 `api.cloudflare.com` 네트워크 허용 | 기존 프로젝트·운영과 완전히 분리. 업로드는 Claude가 수행 |
 | 3. GitHub Pages (공개 저장소) | 저장소 Settings → Pages → Source "GitHub Actions" 설정과 배포 브랜치 허용 | 무료. 사이트가 하나뿐이라 브랜치별 주소 없음 |
 
+## G. 2026-12-18 — GitHub Pages 테스트 URL
+
+| ID | 요청 내용 | 상태 | 반영 커밋 | 검증 결과 |
+|---|---|---|---|---|
+| G1 | 최신 `claude/v20-dev-tools` 기준, GitHub Actions 자동 빌드·배포 | 진행 중 | 이번 커밋 (`.github/workflows/test-pages.yml`) | 푸시마다 빌드 → `gh-pages` 브랜치에 게시. `main`·Cloudflare 무관 |
+| G2 | Vite 리소스 경로·사운드 로딩 검증 | 완료(로컬 재현) | — | `/chase-city/` 하위 경로로 빌드·서빙: 404 0건, 페이지 오류 0건, mp3 12건 로드·BGM 디코딩(77초), 차량 이미지 정상, 개발자 모드 빌드 커밋 표시, 계정 검증 29/29 |
+| G3 | 일반 플레이·개발자 모드 모두 접속 | 완료(로컬 재현) | — | `/chase-city/`와 `/chase-city/?dev` |
+| G4 | 이후 개발 버전도 같은 URL에서 테스트 | 완료 | 같은 워크플로 | 목록의 브랜치(`claude/v20-dev-tools`, `test-pages`)에 푸시하면 같은 URL이 최신 빌드로 바뀜 |
+| G5 | 사용자 설정 최소화·실제 접속 URL 제공 | 사용자 설정 필요 | — | Settings → Pages → Source "Deploy from a branch", Branch `gh-pages` / `(root)` → Save. URL: `https://gamenwon.github.io/chase-city/` |
+
 ## 확인이 필요한 사항 (임의로 정하지 않음)
 
 - **A7, C2 (밸런스)**: 체감 난이도와 파괴 난이도는 사용자 실플레이 피드백 후 조정합니다.
