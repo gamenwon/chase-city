@@ -113,6 +113,18 @@
 | G4 | 이후 개발 버전도 같은 URL에서 테스트 | 완료 | 같은 워크플로 | 목록의 브랜치(`claude/v20-dev-tools`, `test-pages`)에 푸시하면 같은 URL이 최신 빌드로 바뀜 |
 | G5 | 사용자 설정 최소화·실제 접속 URL 제공 | 사용자 설정 필요 | — | Settings → Pages → Source "Deploy from a branch", Branch `gh-pages` / `(root)` → Save. URL: `https://gamenwon.github.io/chase-city/` |
 
+## H. 2026-12-22 — 회사 계정 새 Artifact
+
+| ID | 요청 내용 | 상태 | 반영 커밋 | 검증 결과 |
+|---|---|---|---|---|
+| H1 | `claude/v20-dev-tools` `11505d9` 기준 회사 계정 소유 새 Artifact, 링크 클릭만으로 테스트, 개발자 모드 검증 | 완료 | 게임 코드 변경 없음 (Artifact 전용 패키징) | `https://claude.ai/artifact/BCjvGPZQYbHX2kFcXMihUK` (개발자 모드: 끝에 `#dev`). 실제 Artifact 뷰어에서 일반 플레이·`#dev` 개발자 패널·계정 도구·빌드 `11505d9` 표시·mp3 11건 200·개발자 저장만 기록 확인 |
+
+Artifact 패키징 방식 (게임 코드는 `11505d9`과 동일):
+- Three.js 0.180.0은 번들에 넣지 않고 import map으로 `cdn.jsdelivr.net/npm`에서 불러옴(Artifact가 허용하는 스크립트 CDN).
+- 음원은 저장소의 원본에서 다시 생성: 배경음 `scripts/music/compose.mjs`, 무전 음성 `scripts/radio/make-radio.sh` (`lines.tsv`, Flite/Festival). 길이·크기가 기존 파일과 같음.
+- Artifact 링크는 `?dev`를 전달하지 않아 `#dev`를 `?dev`로 바꾸는 짧은 스크립트를 페이지 머리에 추가.
+- 압축하지 않은 빌드(읽을 수 있는 파일). Cloudflare 전용 `_headers`는 제외.
+
 ## 확인이 필요한 사항 (임의로 정하지 않음)
 
 - **A7, C2 (밸런스)**: 체감 난이도와 파괴 난이도는 사용자 실플레이 피드백 후 조정합니다.
