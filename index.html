@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#102a32" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CHASE CITY" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <title>CHASE CITY V2.0</title>
+    <script type="module" crossorigin src="/chase-city/assets/main-BucWX_s-.js"></script>
+    <link rel="modulepreload" crossorigin href="/chase-city/assets/modulepreload-polyfill-B5Qt9EMX.js">
+    <link rel="modulepreload" crossorigin href="/chase-city/assets/three-Bsc4XKC-.js">
+    <link rel="modulepreload" crossorigin href="/chase-city/assets/BufferGeometryUtils-CUF-saQx.js">
+    <link rel="modulepreload" crossorigin href="/chase-city/assets/interface-Cge2vhbl.js">
+    <link rel="stylesheet" crossorigin href="/chase-city/assets/interface-Cw1iRVpI.css">
+  </head>
+  <body>
+    <canvas id="game" aria-label="3D 자동차 추격 게임"></canvas>
+    <!-- In-game HUD: score (top left), the mission's objective (top centre),
+         pause (top right); durability and the three item slots (bottom
+         centre, between the steering zones). -->
+    <div id="topbar" class="hud-layer">
+      <div id="hud-score" class="hud-card" aria-label="현재 점수">
+        <small id="score-label">SCORE</small><strong id="score">0</strong>
+      </div>
+      <div id="objective" class="hud-card" aria-live="off">
+        <div class="obj-row"><small id="obj-label">MISSION</small><strong id="obj-value">-</strong></div>
+        <div class="obj-bar" id="obj-bar" hidden><i id="obj-fill"></i></div>
+        <div class="obj-time" id="obj-time" hidden><span id="obj-time-text">00:00</span><div class="obj-tbar"><i id="obj-time-fill"></i></div></div>
+        <small class="obj-note" id="obj-note" hidden></small>
+      </div>
+      <button id="pause" type="button" aria-label="일시정지">Ⅱ</button>
+    </div>
+    <div
+      id="overlay"
+      class="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="title"
+      aria-describedby="message"
+      hidden
+    >
+      <section id="panel">
+        <div class="wallet" id="wallet" aria-label="보유 코인">
+          <span>보유</span> <b id="wallet-credits">0</b> 코인
+        </div>
+        <div class="eyebrow" id="eyebrow">MISSION BRIEFING</div>
+        <h1 id="title">도시 탈출</h1>
+        <p id="message">60초간 생존한 뒤 최종 탈출 게이트를 통과하세요.</p>
+        <dl id="result-details" hidden>
+          <div>
+            <dt>플레이 시간</dt>
+            <dd id="result-time">00:00</dd>
+          </div>
+          <div class="destroyed">
+            <dt>파괴한 물체</dt>
+            <dd><ul id="result-destroyed"></ul></dd>
+          </div>
+          <div>
+            <dt>획득 코인</dt>
+            <dd id="result-earned">0</dd>
+          </div>
+        </dl>
+        <div id="chaos-result" hidden>
+          <div class="cr-score"><small>TOTAL SCORE</small><strong id="cr-score">0</strong><em id="cr-best" hidden>NEW BEST!</em><span id="cr-prev"></span></div>
+          <dl class="cr-grid">
+            <div><dt>생존 시간</dt><dd id="cr-time">00:00</dd></div>
+            <div><dt>최고 수배</dt><dd id="cr-wanted">★</dd></div>
+            <div><dt>최고 콤보</dt><dd id="cr-combo">0</dd></div>
+            <div><dt>경찰차 파괴</dt><dd id="cr-police">0</dd></div>
+            <div><dt>일반 차량 파괴</dt><dd id="cr-civilian">0</dd></div>
+            <div><dt>시설 파괴</dt><dd id="cr-facilities">0</dd></div>
+            <div><dt>타깃 처치</dt><dd id="cr-targets">0</dd></div>
+            <div><dt>택배 수거 · 배송</dt><dd id="cr-parcels">0</dd></div>
+            <div class="cr-run" hidden><dt>완료 미션</dt><dd id="cr-missions">0</dd></div>
+            <div class="cr-run" hidden><dt>건물 파괴</dt><dd id="cr-buildings">0</dd></div>
+            <div class="cr-run" hidden><dt>맵 최고 기록</dt><dd id="cr-map-best">-</dd></div>
+            <div class="cr-run" hidden><dt>이 차량 최고 기록</dt><dd id="cr-veh-best">-</dd></div>
+            <div><dt>획득 코인</dt><dd id="cr-coins">0</dd></div>
+          </dl>
+        </div>
+        <div id="rush-result" hidden>
+          <div class="cr-score"><small>SCORE</small><strong id="rr-score">0</strong><em id="rr-new" hidden>NEW RECORD!</em><span id="rr-prev"></span></div>
+          <dl class="cr-grid">
+            <div><dt>BIG COIN</dt><dd id="rr-big">0 / 15</dd></div>
+            <div><dt>클리어 시간</dt><dd id="rr-time">-</dd></div>
+            <div><dt>차량</dt><dd id="rr-vehicle">-</dd></div>
+            <div><dt>이 차량 최고 점수</dt><dd id="rr-best">0</dd></div>
+            <div><dt>이 차량 최고 시간</dt><dd id="rr-best-time">-</dd></div>
+            <div><dt>획득 코인</dt><dd id="rr-coins">0</dd></div>
+          </dl>
+        </div>
+        <div id="ad-actions" hidden>
+          <button id="ad-continue" class="ad" hidden>
+            광고 보고 이어하기 <small>1회</small>
+          </button>
+          <button id="ad-double" class="ad" hidden>
+            광고 보고 보상 2배
+          </button>
+          <small id="ad-note"></small>
+        </div>
+        <button id="restart" class="primary">RETRY →</button>
+        <div class="secondary-actions">
+          <button id="next-mission" class="secondary" hidden>다음 미션 →</button>
+          <button id="result-vehicle" class="secondary" hidden>차량 선택</button>
+          <button id="open-select" class="secondary">메인 화면</button>
+        </div>
+      </section>
+    </div>
+    <!-- Game flow: title -> map -> mission (#home) -> vehicle (#garage) -> play -> result. -->
+    <div id="title-page" class="menu-screen nav-page" role="dialog" aria-modal="true" aria-label="타이틀" hidden>
+      <div class="tp-brand">CHASE<span>CITY</span><small>THE GETAWAY CLUB</small></div>
+      <div class="tp-buttons">
+        <button id="tp-play" type="button" class="primary">PLAY <span>→</span></button>
+        <button id="tp-shop" type="button" class="secondary">SHOP</button>
+        <button id="tp-settings" type="button" class="secondary">SETTINGS</button>
+      </div>
+      <p id="tp-wallet" class="tp-wallet"></p>
+    </div>
+    <div id="shop-page" class="menu-screen nav-page" role="dialog" aria-modal="true" aria-labelledby="shop-title" hidden>
+      <header class="nav-top">
+        <button id="shop-back" type="button" class="nav-back" aria-label="뒤로">‹</button>
+        <div><div class="eyebrow">SHOP</div><h2 id="shop-title">상점</h2></div>
+        <div class="shop-points" aria-label="보유 포인트"><b id="shop-points">0</b> P</div>
+      </header>
+      <div class="shop-tabs" role="tablist" aria-label="상점 분류">
+        <button type="button" role="tab" data-tab="items" aria-selected="true">ITEMS</button>
+        <button type="button" role="tab" data-tab="pass" aria-selected="false">GAME PASS</button>
+        <button type="button" role="tab" data-tab="vehicles" aria-selected="false">VEHICLES</button>
+      </div>
+      <p id="shop-msg" class="shop-msg" role="status" aria-live="polite"></p>
+      <ul id="shop-list" class="shop-list"></ul>
+      <div id="shop-dev" class="shop-dev" hidden>
+        <span>DEV</span><button id="shop-dev-grant" type="button" class="secondary">+10,000P</button><button id="shop-dev-reset" type="button" class="secondary">경제 초기화</button>
+      </div>
+    </div>
+    <div id="shop-confirm" class="popup" role="alertdialog" aria-modal="true" aria-labelledby="shop-confirm-title" hidden>
+      <section class="popup-box">
+        <h3 id="shop-confirm-title"></h3>
+        <p id="shop-confirm-text"></p>
+        <div class="confirm-buttons"><button id="shop-confirm-cancel" type="button" class="secondary">취소</button><button id="shop-confirm-ok" type="button" class="primary">구매</button></div>
+      </section>
+    </div>
+    <div id="ad-sim" class="popup" role="alertdialog" aria-modal="true" aria-labelledby="ad-sim-title" hidden>
+      <section class="popup-box">
+        <h3 id="ad-sim-title">광고 시청 (시뮬레이션)</h3>
+        <p id="ad-sim-text"></p>
+        <div class="ad-sim-bar"><i id="ad-sim-fill"></i></div>
+        <div class="confirm-buttons"><button id="ad-sim-cancel" type="button" class="secondary">광고 닫기 (보상 없음)</button></div>
+      </section>
+    </div>
+    <div id="map-page" class="menu-screen nav-page" role="dialog" aria-modal="true" aria-labelledby="map-title" hidden>
+      <header class="nav-top">
+        <button id="map-back" type="button" class="nav-back" aria-label="뒤로">‹</button>
+        <div><div class="eyebrow">MAP SELECT</div><h2 id="map-title">맵 선택</h2></div>
+      </header>
+      <ul id="map-list" class="nav-list"></ul>
+    </div>
+    <div id="home" class="menu-screen" role="dialog" aria-modal="true" aria-label="메인 화면" hidden>
+      <header class="home-top">
+        <button id="home-back" type="button" class="nav-back" aria-label="맵 선택으로">‹</button>
+        <div class="home-brand">CHASE<span>CITY</span><small>THE GETAWAY CLUB</small></div>
+        <div class="home-right">
+          <div class="home-coins" aria-label="보유 코인"><i class="coin-icon" aria-hidden="true"></i><b id="home-coins">0</b></div>
+          <button id="home-pause" type="button" class="home-pause" aria-label="사운드 설정 (배경음·효과음)" aria-haspopup="dialog">Ⅱ</button>
+        </div>
+      </header>
+      <div class="home-body">
+        <section class="home-missions" aria-label="미션">
+          <div class="home-tabs" role="tablist" aria-label="모드">
+            <button id="tab-main" type="button" role="tab" aria-selected="true">메인 스테이지</button>
+            <button id="tab-training" type="button" role="tab" aria-selected="false">훈련 모드</button>
+          </div>
+          <div id="home-map" class="home-map"></div>
+          <ul id="home-missions"></ul>
+        </section>
+        <section class="home-side">
+          <button id="home-vehicle" type="button" class="home-vehicle" aria-label="차량 선택">
+            <img id="home-vehicle-img" alt="" width="160" height="100" decoding="async" />
+            <span class="hv-text"><small id="home-vehicle-class">BASIC</small><b id="home-vehicle-name">쿠페</b><em>차량 선택 ›</em></span>
+          </button>
+          <button id="start" type="button" class="primary">GAME START <span>→</span></button>
+        </section>
+      </div>
+      <button id="dev-open" type="button" class="dev-open" hidden>DEV</button>
+    </div>
+    <div id="garage" class="menu-screen" role="dialog" aria-modal="true" aria-labelledby="garage-title" hidden>
+      <header class="garage-top">
+        <div><div class="eyebrow">VEHICLE SELECT</div><h2 id="garage-title">차량 선택</h2></div>
+        <button id="garage-close" type="button" class="icon-x" aria-label="뒤로">✕</button>
+      </header>
+      <div class="garage-body">
+        <div class="garage-preview">
+          <img id="gp-img" alt="" width="480" height="300" decoding="async" />
+          <div class="gp-name"><small id="gp-class">BASIC</small><strong id="gp-name">쿠페</strong></div>
+        </div>
+        <div class="garage-info">
+          <div id="gp-stats" class="gp-stats"></div>
+          <ul id="gp-traits" class="gp-traits"></ul>
+          <p id="gp-desc" class="gp-desc"></p>
+          <p id="gp-item" class="gp-item"></p>
+          <ul id="gp-records" class="gp-records" aria-label="이 차량의 미션 기록"></ul>
+          <button id="garage-ok" type="button" class="primary">출발 <span>→</span></button>
+        </div>
+      </div>
+      <div id="garage-cars" class="garage-cars" role="listbox" aria-label="차량"></div>
+    </div>
+    <div id="options" class="popup" role="dialog" aria-modal="true" aria-labelledby="opt-title" hidden>
+      <section class="popup-box">
+        <header><h2 id="opt-title">옵션</h2><button id="opt-close" type="button" class="icon-x" aria-label="닫기 (게임 계속)">✕</button></header>
+        <div class="opt-sound">
+          <button id="opt-bgm" type="button" class="toggle" aria-pressed="true"><span>배경음악 BGM</span><b>ON</b></button>
+          <button id="opt-sfx" type="button" class="toggle" aria-pressed="true"><span>효과음 SFX</span><b>ON</b></button>
+        </div>
+        <div class="opt-control" role="group" aria-label="조작 방식 (테스트)">
+          <span>조작 방식 <small>TEST</small></span>
+          <button type="button" data-ctl="A" aria-pressed="true"><b>A</b>ORIGINAL</button>
+          <button type="button" data-ctl="B" aria-pressed="false"><b>B</b>ASSISTED</button>
+          <button type="button" data-ctl="C" aria-pressed="false"><b>C</b>JOYSTICK</button>
+        </div>
+        <div class="opt-control opt-wx" role="group" aria-label="날씨 선택 (테스트)">
+          <span>날씨 <small>TEST</small></span>
+          <button type="button" data-wx="auto" aria-pressed="true"><b>자동</b>AUTO</button>
+          <button type="button" data-wx="day" aria-pressed="false"><b>낮</b>DAY</button>
+          <button type="button" data-wx="night" aria-pressed="false"><b>밤</b>NIGHT</button>
+          <button type="button" data-wx="snow" aria-pressed="false"><b>눈</b>SNOW</button>
+          <button type="button" data-wx="rain" aria-pressed="false"><b>비</b>RAIN</button>
+        </div>
+        <div class="opt-control opt-bgm" role="group" aria-label="배경음악 선택 (테스트)">
+          <span>BGM <small>TEST</small></span>
+          <button type="button" data-bgm="original" aria-pressed="true"><b>기존</b>ORIGINAL</button>
+          <button type="button" data-bgm="A" aria-pressed="false"><b>A</b>BOOM BAP</button>
+          <button type="button" data-bgm="B" aria-pressed="false"><b>B</b>WEST COAST</button>
+          <button type="button" data-bgm="C" aria-pressed="false"><b>C</b>CHASE</button>
+        </div>
+        <div class="opt-control opt-hidden" role="group" aria-label="숨은 물건 미션 (테스트)">
+          <span>숨은 물건 <small>TEST</small></span>
+          <button type="button" data-hint="off" aria-pressed="false"><b>힌트 끔</b>OFF</button>
+          <button type="button" data-hint="near" aria-pressed="true"><b>근접</b>NEAR</button>
+          <button type="button" data-hint="warm" aria-pressed="false"><b>거리감</b>WARM</button>
+          <button id="opt-hidden-test" type="button" title="CHAOS MODE 중: 지금 미션을 숨은 물건 찾기로 바꿉니다"><b>시작</b>CHAOS</button>
+        </div>
+        <button id="opt-resume" type="button" class="primary">게임 계속하기 <span>→</span></button>
+        <button id="opt-restart" type="button" class="secondary">처음부터 다시 시작 <span aria-hidden="true">↻</span></button>
+        <button id="opt-main" type="button" class="secondary">메인 화면으로</button>
+        <div id="main-confirm" class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text" hidden>
+          <strong id="confirm-title">메인 화면으로 나갈까요?</strong>
+          <p id="confirm-text">진행 중인 게임이 종료됩니다. 모은 코인은 저장됩니다.</p>
+          <div class="confirm-actions">
+            <button id="confirm-cancel" type="button" class="secondary">취소</button>
+            <button id="confirm-ok" type="button" class="primary">나가기</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div id="dev-panel" class="dev-panel" role="dialog" aria-label="개발자 설정" hidden>
+      <button id="dev-close" type="button" class="icon-x" aria-label="닫기">✕</button>
+        <div id="settings" class="settings" role="group" aria-label="개발자 설정">
+          <span class="settings-title">DEV</span>
+          <button id="fullscreen-toggle" type="button" aria-pressed="false">전체 화면</button>
+          <button id="gfx-toggle" type="button" aria-label="재질 테스트 켜기/끄기" aria-pressed="true">재질 ON</button>
+          <button id="fps-toggle" type="button" aria-pressed="false">FPS 표시 OFF</button>
+          <div class="wx-row" role="group" aria-label="날씨 (테스트)">
+            <span>날씨</span>
+            <button type="button" data-wx="auto" aria-pressed="true">자동</button>
+            <button type="button" data-wx="day" aria-pressed="false">낮</button>
+            <button type="button" data-wx="night" aria-pressed="false">밤</button>
+            <button type="button" data-wx="snow" aria-pressed="false">눈</button>
+            <button type="button" data-wx="rain" aria-pressed="false">비</button>
+          </div>
+          <small id="fullscreen-hint" hidden></small>
+        </div>
+    </div>
+    <div id="touch">
+      <div class="steering">
+        <button data-control="left" aria-label="왼쪽 조향"><span>←</span></button
+        ><button data-control="right" aria-label="오른쪽 조향"><span>→</span></button>
+      </div>
+    </div>
+    <div id="stick" aria-hidden="true"><i></i></div>
+    <div id="dock" class="hud-layer">
+      <div id="hp-box" class="hp" aria-label="차량 내구도" data-state="ok">
+        <div class="meter"><i id="health-bar"></i></div><strong id="health">100%</strong>
+      </div>
+      <div id="items" role="toolbar" aria-label="아이템">
+        <button type="button" class="item" data-item="repair" aria-label="수리 아이템"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L4 17v3h3l5.5-5.5a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.6-.6-.6-2.6z"/></svg><b class="qty">1</b><span class="tag">REPAIR</span></button>
+        <button type="button" class="item" data-item="shield" aria-label="방어막 아이템"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z"/></svg><b class="qty">1</b><span class="tag">SHIELD</span><i class="ring"></i><em class="left"></em></button>
+        <button type="button" class="item" data-item="clear" aria-label="잔해 제거 아이템"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 5.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z" opacity=".75"/><path d="M12 1.5a10.5 10.5 0 1 1 0 21 10.5 10.5 0 0 1 0-21zm0 1.6a8.9 8.9 0 1 0 0 17.8 8.9 8.9 0 0 0 0-17.8z" opacity=".45"/></svg><b class="qty">1</b><span class="tag">CLEAR</span></button>
+      </div>
+    </div>
+    <div id="escape-guidance" hidden>
+      <span id="escape-arrow" aria-label="탈출 방향">↑</span>
+      <div>
+        <small id="escape-name">EXIT</small
+        ><strong id="escape-distance">0 m</strong>
+      </div>
+    </div>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <div id="fps" hidden aria-hidden="true"></div>
+    <!-- COIN RUSH: the last ten seconds, big and see-through in the middle. -->
+    <div id="final-countdown" hidden aria-hidden="true"></div>
+    <div id="arrest-countdown" hidden role="alert">
+      <small>체포까지</small>
+      <strong id="arrest-count">3</strong>
+      <span id="arrest-why">포위됐습니다 · 열린 쪽으로 빠져나가세요</span>
+      <div class="meter"><i id="arrest-count-bar"></i></div>
+    </div>
+  </body>
+</html>
