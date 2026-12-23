@@ -9,7 +9,7 @@ import { resolveBuilding } from "../world/layout.js";
 import { blastHeight } from "./wrecks.js";
 import { clearAbove } from "./jumps.js";
 import { crashAttribution } from "./attribution.js";
-import { bladeFactor } from "./abilities.js";
+import { plowFactor } from "./abilities.js";
 
 // V1.9 city life: destructible street props, pedestrians and civilian
 // traffic. Everything here is lightweight arcade physics (circles, simple
@@ -456,7 +456,8 @@ export function hitProps(sim, city, car, radius, isPlayer, ram = 1) {
     car.propContact = { id: prop.id, at: sim.elapsed };
     city.stats.propHits++;
     // (BULLDOZER: the blade's power on what it meets head-on.)
-    const blade = isPlayer && sim.blade ? bladeFactor(sim, nx, nz) : 1;
+    // (ARMORED under SHIELD too: abilities.js plowFactor.)
+    const blade = isPlayer ? plowFactor(sim, nx, nz) : 1;
     const breakAt = isPlayer ? playerBreakAt(prop, blade / ram) : (prop.breakAt ?? spec.breakAt) * ram;
     if (impact >= breakAt) {
       breakProp(sim, city, prop, car, impact);
@@ -1400,7 +1401,7 @@ function updateTraffic(sim, city, dt) {
     // a civilian car further and loses less itself).
     // (BULLDOZER: a car met head-on by the blade weighs next to nothing
     // against it and is pushed off to the side; GIANT: a bigger body.)
-    const blade = sim.blade && lvl(p) === lvl(t) ? bladeFactor(sim, t.x - p.x, t.z - p.z) : 1;
+    const blade = lvl(p) === lvl(t) ? plowFactor(sim, t.x - p.x, t.z - p.z) : 1;
     const pm = 1.3 * (sim.vehicle?.stats.mass || 1) * blade;
     // (Monster truck: a wrecked car is driven up over, not shoved - it
     // stays where it lies; climb.js.)

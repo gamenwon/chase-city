@@ -46,7 +46,8 @@ export const CHAOS_RUN = Object.freeze({
   avoidRecent: 2, // the last n mission ids are not picked again (if anything else can be)
   // After a mission is cleared (or failed): this many seconds [min, max]
   // of free play before the next one starts. One mission at a time: none
-  // is picked while the wait runs.
+  // is picked while the wait runs. (5th round: the wait is not shown -
+  // no "next mission in N s"; the next one simply starts.)
   nextDelay: Object.freeze([6, 8]),
 });
 
@@ -394,7 +395,9 @@ export function chaosRunView(sim) {
   const wait = !m && run.nextAt > sim.elapsed ? Math.ceil(run.nextAt - sim.elapsed - 1e-6) : 0;
   const limit = m?.inst.limit || 0;
   return {
-    title: m ? m.def.title(m.inst) : wait ? `다음 미션까지 ${wait}초` : "다음 미션 준비 중",
+    // (Between missions: free driving, nothing announced - no countdown
+    // to the next one; it simply starts when the breather is over.)
+    title: m ? m.def.title(m.inst) : "CHAOS MODE",
     category: m?.category || null,
     have: m?.inst.have ?? 0,
     need: m?.inst.need ?? 0,

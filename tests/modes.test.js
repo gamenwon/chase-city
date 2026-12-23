@@ -18,7 +18,7 @@ import { CARGO, DEPOT, depotZones, inZone } from "../src/game/cargo.js";
 import { crossedExit } from "../src/game/escape.js";
 import { chaosDestroyed, CHAOS } from "../src/game/chaos.js";
 import { CHAOS_RUN, REWARDS, chaosStage, chaosRunView, nextMission, startMission, giveReward } from "../src/game/chaos-run.js";
-import { CHAOS_MISSIONS, chaosMission, reachableSpots, breakable } from "../src/game/chaos-missions.js";
+import { CHAOS_MISSIONS, chaosMission, reachableSpots, breakable, EXPLOSIVE, blocked, covered, groundAt } from "../src/game/chaos-missions.js";
 import { homeMaps } from "../src/ui/menus.js";
 
 const memory = () => {
@@ -363,7 +363,13 @@ test("CHAOS MODE: the player's destruction completes destruction missions; rewar
     s.items.shield.count = 1;
     s.items[s.slots[2]].count = 1;
     const p = s.player;
-    for (let k = 0; k < (m.need || 1); k++) {
+    // (5th round: the explosives mission is done at its drums - the car
+    // into each one.)
+    if (id === "chain") for (const b of m.bombs) {
+      putAt(s, b.x, b.z);
+      step(s, 1);
+    }
+    for (let k = 0; k < (id === "chain" ? 0 : m.need || 1); k++) {
       const at = m.b ? { x: m.b.x, z: m.b.z } : m.g ? m.g : m.L ? m.L : { x: p.x + 3 + k * 7, z: p.z };
       const kind = id === "gasStation" ? "gas" : id === "lighthouse" ? "depot" : id === "police" ? "police" : id === "chain" ? "civilian" : "shop";
       const key = id === "lighthouse" ? m.key : `${id}-test-${k}`;
@@ -505,29 +511,50 @@ test("CHAOS MODE: only player-made destruction scores; combo and chain bonus; ma
   assert.equal(s.chaos.score, now);
 });
 
-test("CHAOS MODE: a chain mission counts only chain explosions that began after it started", () => {
+test("CHAOS MODE (5th round): the explosives mission counts only its own drums - set off by the car or a blast reaching them; chains elsewhere do not count", () => {
   const s = make("downtown", 2, CHAOS_MISSION, "starter");
   const run = s.chaosRun;
   run.current.def.stop?.(s, run, run.current.inst);
   run.current = null;
   const p = s.player;
-  // A chain reaction set off before the mission: its links go off after.
-  s.chainRootAt = s.elapsed;
-  secs(s, 0.5);
   assert.ok(startMission(s, run, chaosMission("chain")));
   const m = run.current.inst;
-  for (let k = 0; k < 4; k++) chaosDestroyed(s, "police", `old-${k}`, p.x + 3, p.z, 1 + (k % 2), true);
-  s.chainRootAt = undefined;
-  secs(s, 0.2);
-  assert.equal(m.have, 0, "the old chain's links are not this mission's");
-  assert.equal(run.completed, 0, "not completed at its start");
-  // A chain the player sets off now: counted.
-  secs(s, 0.5);
+  assert.ok(m.need >= 2 && m.bombs.length === m.need, "one drum per count");
+  assert.deepEqual(s.explosives, m.bombs, "the drums are in the world");
+  for (const b of m.bombs) {
+    assert.ok(Math.hypot(b.x - p.x, b.z - p.z) >= EXPLOSIVE.min * 0.6, "not on top of the car");
+    assert.ok(!blocked(s, b) && !covered(s, b), "free and not under the deck");
+    assert.equal(b.y, groundAt(s, b), "on the ground there (never buried)");
+  }
+  // Chain explosions away from the drums: nothing.
   s.chainRootAt = s.elapsed;
-  for (let k = 0; k < m.need; k++) chaosDestroyed(s, "police", `new-${k}`, p.x + 3, p.z, 1, true);
+  for (let k = 0; k < 4; k++) chaosDestroyed(s, "police", `away-${k}`, p.x + 3, p.z, 1 + (k % 2), true);
   s.chainRootAt = undefined;
+  secs(s, 0.3);
+  assert.equal(m.have, 0, "a chain elsewhere is not the mission's");
+  // The car into the first drum: it goes up (a big blast that does not
+  // hurt the car), counted.
+  const [b0, b1] = m.bombs;
+  const hp = s.hp;
+  putAt(s, b0.x, b0.z);
+  step(s, 1);
+  assert.equal(b0.alive, false);
+  assert.equal(m.have, 1);
+  const boom = s.events.find((e) => e.type === "explosion" && e.boom === b0.id);
+  assert.ok(boom && boom.strength >= 2 && boom.byPlayerCar, "a big blast of the player's");
+  secs(s, 0.5);
+  assert.ok(s.hp >= hp - 1e-6, "its own blast does not hurt the car");
+  // A blast right by the second one (a car going up): it goes up too.
+  putAt(s, b1.x + 60, b1.z + 60);
+  s.events.push({ id: ++s.eventId, type: "explosion", cause: "traffic", x: b1.x + 3, z: b1.z, time: s.elapsed, delay: 0, chainDepth: 1, playerX: p.x, playerZ: p.z });
+  step(s, 1);
+  assert.equal(b1.alive, false, "set off by the blast beside it");
+  for (const b of m.bombs.slice(2)) {
+    putAt(s, b.x, b.z);
+    step(s, 1);
+  }
   secs(s, 0.2);
-  assert.equal(run.completed, 1, "its own chain completes it");
+  assert.equal(run.completed, 1, "all its drums gone: done");
 });
 
 test("CHAOS MODE: blasts carry when their chain began (chainAt) down every link", () => {

@@ -72,7 +72,7 @@ export class ChaosRenderer {
     // one (a police car, the boss) and a pickup's own ring do not.)
     const run = sim.chaosRun ? chaosRunView(sim) : null;
     const mk = run?.markers?.[0];
-    const d = run ? (mk && !mk.moving && !["CARGO", "DROP", "CHECKPOINT", "BIG COIN"].includes(mk.label) ? mk : null) : c.carried > 0 ? c.delivery : null;
+    const d = run ? (mk && !mk.moving && !["CARGO", "DROP", "CHECKPOINT", "BIG COIN", "BOOM"].includes(mk.label) ? mk : null) : c.carried > 0 ? c.delivery : null;
     this.group.visible = !!d && !sim.result;
     if (d) {
       this.group.position.set(d.x, 0, d.z);

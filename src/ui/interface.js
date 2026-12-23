@@ -237,7 +237,11 @@ export class Interface {
     };
     set(e["obj-label"], v.label);
     set(e["obj-value"], v.value);
-    e.objective.classList.toggle("urgent", !!v.urgent || (!!v.time && v.time.left < 10));
+    // (A clock: orange for its last 10 s, red for its last 5 s - the time,
+    // its bar and the card's edge; objective.js timeLevel.)
+    const level = v.time?.level || "";
+    if ((e.objective.dataset.time || "") !== level) e.objective.dataset.time = level;
+    e.objective.classList.toggle("urgent", !!v.urgent || level === "red");
     e.objective.classList.toggle("chaos-run", !!v.chaos);
     e["obj-bar"].hidden = !v.bar;
     if (v.bar) {
@@ -257,6 +261,14 @@ export class Interface {
       e["obj-time-text"].hidden = !v.time.text;
       if (v.time.text) set(e["obj-time-text"], v.time.text);
       e["obj-time-fill"].style.width = `${(v.time.share * 100).toFixed(1)}%`;
+      // (Red: a small pop on each new second, so the end is felt coming.)
+      const sec = Math.ceil(v.time.left);
+      if (level === "red" && sec !== this.redSecond) {
+        this.redSecond = sec;
+        e["obj-time"].classList.remove("tick");
+        void e["obj-time"].offsetWidth;
+        e["obj-time"].classList.add("tick");
+      } else if (level !== "red") this.redSecond = null;
     }
     e["obj-note"].hidden = !v.note;
     if (v.note) set(e["obj-note"], v.note);

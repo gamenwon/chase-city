@@ -625,7 +625,7 @@ export function startBulldozer(sim, def) {
   const a = startAbility(sim, def, {
     update: (s, ab, dt) => {
       s.blade = { power: def.power, cos: Math.cos((def.arc * Math.PI) / 180), deployed: ease((s.elapsed - ab.startedAt) / def.deploy) };
-      bladeSweep(s, def, dt);
+      if (s.blade.deployed >= 0.5) sweepWrecks(s, { blade: def.blade, reach: def.reach, sideStep: def.sideStep, minSpeed: 1.5, flatten: true, navEvery: def.navEvery }, dt);
     },
     end: (s) => {
       s.blade = null;
@@ -639,6 +639,52 @@ export function startBulldozer(sim, def) {
   sim.itemStats.bulldozers = (sim.itemStats.bulldozers || 0) + 1;
   void a;
   return { power: def.power };
+}
+
+// ARMORED, 5th round (vehicles.js plow): it breaks through. Driving
+// normally, wrecks and low rubble in its path are shoved aside as it comes
+// at them (from plow.minSpeed; a heavier car than the coupe, lighter than
+// the MONSTER, which climbs straight over them). With its power item
+// (BULLDOZER) or SHIELD on, what can be destroyed in front of it - cars,
+// police cars not holding it for an arrest, props, wrecks, low walls -
+// gives way without stopping it: the blade's power head-on (shieldPower),
+// and a wreck that cannot be pushed aside is flattened. Buildings that do
+// not break, the map's edge and terrain stop it as before.
+export const ARMOR_PLOW = Object.freeze({
+  shieldPower: 3, // as the blade (items.js bulldozer.power)
+  arc: 55, // deg either side of straight ahead
+  // (normal: drag - the share of its speed lost each frame it shoves a
+  // wreck, so it gets through clearly better than the coupe but not as
+  // freely as the MONSTER over the top.)
+  // (normal: car wrecks only - the concrete of a fallen elevated road
+  // still stops it; with the power item or SHIELD, that too.)
+  normal: Object.freeze({ blade: 1.5, reach: 0.9, sideStep: 0.16, minSpeed: 8, flatten: false, navEvery: 1, drag: 0.05, wrecksOnly: true }),
+  strong: Object.freeze({ blade: 1.75, reach: 1.8, sideStep: 0.3, minSpeed: 1.5, flatten: true, navEvery: 1 }),
+});
+const ARC_COS = Math.cos((ARMOR_PLOW.arc * Math.PI) / 180);
+const plows = (sim) => !!sim.vehicle?.stats?.plow;
+const shieldOn = (sim) => sim.elapsed < (sim.shieldUntil ?? -Infinity);
+// The power on a contact in direction (nx, nz) from the car: the blade's
+// head-on; the ARMORED's under SHIELD; else 1.
+export function plowFactor(sim, nx, nz) {
+  const b = sim.blade ? bladeFactor(sim, nx, nz) : 1;
+  if (b > 1 || !plows(sim) || !shieldOn(sim)) return b;
+  const l = Math.hypot(nx, nz);
+  if (l < 1e-6) return 1;
+  const f = fwdOf(sim.player.angle);
+  return (nx * f.x + nz * f.z) / l >= ARC_COS ? ARMOR_PLOW.shieldPower : 1;
+}
+// Each step for the ARMORED (simulation.js): its wreck sweep - normal, or
+// strong under SHIELD (the BULLDOZER runs its own, with the blade).
+export function armorPlow(sim, dt) {
+  if (!plows(sim) || sim.blade) return;
+  sweepWrecks(sim, shieldOn(sim) ? ARMOR_PLOW.strong : ARMOR_PLOW.normal, dt);
+  // (The last push of a run: police routes brought up to date.)
+  if (sim.bladeNavDirty && sim.elapsed - (sim.bladeNavAt ?? -9) > 1) {
+    sim.bladeNavAt = sim.elapsed;
+    sim.bladeNavDirty = false;
+    sim.refreshNavigation();
+  }
 }
 
 // The frontal factor for a contact in direction (nx, nz) from the car (the
@@ -666,20 +712,23 @@ export function frontalFactor(sim, nx, nz, what = "car") {
   return (nx * f.x + nz * f.z) / l >= (st.frontArc ?? 0.7) ? k : 1;
 }
 
-// Wrecks and rubble in front of the blade are pushed aside (and along, if
+// Wrecks and rubble in front of the car are pushed aside (and along, if
 // the side is taken), each to a valid spot: never into a building, off a
-// deck or the map, onto another wreck or another terrace.
-function bladeSweep(sim, def, dt) {
-  const p = sim.player, b = sim.blade;
-  if (!b || b.deployed < 0.5 || p.air) return;
+// deck or the map, onto another wreck or another terrace. (BULLDOZER: the
+// blade; ARMORED: its plow - ARMOR_PLOW.) def: blade (half width cleared),
+// reach (m ahead), sideStep (m per frame), minSpeed, flatten (one that
+// cannot be moved anywhere is flattened: still there, no longer solid).
+function sweepWrecks(sim, def, dt) {
+  const p = sim.player;
+  if (p.air) return;
   // (Pressed against a wreck the car barely moves: the drive it is putting
   // in - its commanded speed - still pushes, so a pile it stopped at gives.)
   const sp = Math.max(Math.hypot(p.vx || 0, p.vz || 0), Math.min(Math.max(p.speed || 0, 0), 10) * 0.6);
-  if (sp < 1.5) return;
+  if (sp < def.minSpeed) return;
   const f = fwdOf(p.angle), lat = { x: -f.z, z: f.x }, R = sim.vehicle.stats.radius;
   const lvl = p.level || 0;
-  const list = lvl === 1 ? sim.wrecks.filter((w) => w.solid && w.level === 1 && w.op === p.op) : sim.nearSolids(p.x, p.z, R + 7).filter((w) => (w.kind === "wreck" || w.kind === "rubble") && w.solid !== false && Math.max(w.w, w.d) < 6);
-  let moved = false;
+  const list = lvl === 1 ? sim.wrecks.filter((w) => w.solid && w.level === 1 && w.op === p.op) : sim.nearSolids(p.x, p.z, R + 7).filter((w) => (w.kind === "wreck" || (w.kind === "rubble" && !def.wrecksOnly)) && w.solid !== false && Math.max(w.w, w.d) < 6);
+  let moved = false, flat = false, pushed = 0;
   for (const w of list) {
     const dx = w.x - p.x, dz = w.z - p.z;
     const fa = dx * f.x + dz * f.z, la = dx * lat.x + dz * lat.z;
@@ -699,6 +748,7 @@ function bladeSweep(sim, def, dt) {
       [-lat.x * side * ls + f.x * fs, -lat.z * side * ls + f.z * fs],
       [-lat.x * side * ls, -lat.z * side * ls],
     ];
+    let done = false;
     for (const [mx, mz] of tries) {
       const spot = wreckSpot(sim, w, w.x + mx, w.z + mz);
       if (!spot) continue;
@@ -706,12 +756,35 @@ function bladeSweep(sim, def, dt) {
       w.z = spot.z;
       w.y = spot.y;
       w.bladedAt = sim.elapsed;
-      moved = true;
+      moved = done = true;
+      pushed++;
       sim.itemStats.wrecksPushed = (sim.itemStats.wrecksPushed || 0) + 1;
       break;
     }
+    // (Nowhere to push it - a pile-up across the road: flattened, driven
+    // over. Only right in the car's path.)
+    if (!done && def.flatten && fa < R + half + 0.6 && Math.abs(la) < def.blade + half * 0.5) {
+      w.solid = false;
+      w.flattened = true;
+      w.bladedAt = sim.elapsed;
+      moved = flat = true;
+      sim.stats.wrecksFlattened = (sim.stats.wrecksFlattened || 0) + 1;
+    }
   }
-  if (moved) {
+  // (Shoving costs the plain-driving ARMORED some speed.)
+  if (pushed && def.drag) {
+    const k = 1 - def.drag;
+    p.vx *= k;
+    p.vz *= k;
+    p.speed = (p.speed || 0) * k;
+  }
+  // (A flattened one leaves the solids at once: physics would still meet
+  // it this step.)
+  if (flat) {
+    sim.bladeNavAt = sim.elapsed;
+    sim.bladeNavDirty = false;
+    sim.refreshNavigation();
+  } else if (moved) {
     sim.solidGridFor = null; // re-bin: physics sees them at once
     sim.navigation?.solidsMoved?.();
     sim.bladeNavDirty = true;

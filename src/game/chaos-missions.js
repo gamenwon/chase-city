@@ -31,6 +31,8 @@ import { createTarget } from "./target.js";
 import { summonDestroyer } from "./destroyer.js";
 import { bigTaken, RUSH } from "./coinrush.js";
 import { groundHeight } from "./jumps.js";
+import { overpassLocal } from "./overpass.js";
+import { overpassHeight, overpassBase } from "../world/citygen.js";
 
 export const POOL = Object.freeze({
   // A target this far away at most (no cross-map treks), at least this
@@ -42,6 +44,23 @@ export const POOL = Object.freeze({
   margin: 4,
   bossCooldown: 150, // s between two BOSS missions
 });
+
+// The explosives of the "chain" mission (5th round): where they stand
+// (from the car, then from each other), how close the car must come, how
+// close a blast must go off to set one off, and its own blast (a strength
+// like a fuel pump's: the cars round it go up in a chain).
+export const EXPLOSIVE = Object.freeze({ min: 40, max: 130, apartMin: 30, apartMax: 90, touch: 3.2, caught: 7, strength: 2.6 });
+function detonate(sim, m, b) {
+  b.alive = false;
+  b.goneAt = sim.elapsed;
+  m.have = Math.min(m.need, m.have + 1);
+  const p = sim.player;
+  // (The player's: byPlayerCar - the blast does not hurt the car that set
+  // it off, as a car it rams does not.)
+  sim.events.push({ id: ++sim.eventId, type: "explosion", cause: "explosive", boom: b.id, byPlayerCar: true, strength: EXPLOSIVE.strength, x: b.x, z: b.z, y: b.y, time: sim.elapsed, delay: 0, chainDepth: 0, playerX: p.x, playerZ: p.z });
+  if (sim.events.length > 64) sim.events.shift();
+  if (sim.stats) sim.stats.explosions = (sim.stats.explosions || 0) + 1;
+}
 
 // V2.0 3rd round: every mission's difficulty numbers in one table, ready
 // to be tuned per mission (and per stage of a run, below) after play
@@ -69,6 +88,8 @@ export const MISSION_TUNING = Object.freeze({
   overpass: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
   police: Object.freeze({ quantity: Object.freeze([2, 4]), time: null, vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
   boss: Object.freeze({ quantity: 1, time: null, vehicles: 1, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  // (5th round: real explosive drums on the road - quantity is how many;
+  // see EXPLOSIVE below.)
   chain: Object.freeze({ quantity: Object.freeze([2, 3]), time: null, vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
   targetCar: Object.freeze({ quantity: 1, time: 75, vehicles: 1, hits: 3, spawn: Object.freeze({ min: 70, max: 120 }), repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
   bigCoins: Object.freeze({ quantity: Object.freeze([3, 5]), time: Object.freeze({ base: 20, perCoin: 15 }), vehicles: 1, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
@@ -222,6 +243,27 @@ const pick = (sim, list) => list[Math.floor(sim.random() * list.length)];
 // hill crest is higher than 3 m, and a crate or a checkpoint there must
 // still be reachable.)
 const atSpot = (sim, q, up) => (sim.player.y || 0) - groundHeight(sim.layout.mounds || [], q.x, q.z) <= up;
+// A mission object's height: the ground (or a ship's deck, a hill street)
+// where it stands - never buried in a hill or a ramp (5th round: ~4-9 % of
+// the spots were up to 4.6 m above y = 0, drawn inside the hill).
+export const groundAt = (sim, q) => groundHeight(sim.layout?.mounds || [], q.x, q.z);
+// Under the elevated road's deck (still up): hidden from the top camera.
+export function covered(sim, q, room = 2) {
+  for (const op of sim.overpasses || []) {
+    if (op.state === "down" || op.broken) continue;
+    const l = overpassLocal(op, q.x, q.z);
+    if (l.s < 0 || l.s > op.L || Math.abs(l.lat) > (op.W || 10) / 2 + room) continue;
+    if (overpassHeight(op, l.s) - overpassBase(op, l.s) > 1.5) return true;
+  }
+  return false;
+}
+// A spot a mission object can stand on and be seen: free, not under the
+// deck. (place: its y set to the ground there.)
+const open = (sim, q, room = 2.2) => !blocked(sim, q, room) && !covered(sim, q);
+export function place(sim, q) {
+  q.y = groundAt(sim, q);
+  return q;
+}
 const inFoot = (b, x, z, m = POOL.margin) => Math.abs(x - b.x) <= b.w / 2 + m && Math.abs(z - b.z) <= b.d / 2 + m;
 const bKey = (b) => `${Math.round(b.x)},${Math.round(b.z)}`;
 
@@ -267,10 +309,24 @@ export function blocked(sim, q, room = 2.2) {
   return (sim.nearSolids?.(q.x, q.z, 6 + room) || sim.solids || []).some((b) => b.solid !== false && Math.abs(b.x - q.x) < b.w / 2 + room && Math.abs(b.z - q.z) < b.d / 2 + room);
 }
 function spotBetween(sim, from, min, max, avoid = []) {
-  const all = reachableSpots(sim).filter((q) => !blocked(sim, q) && avoid.every((a) => dist(a, q) > 25));
+  const all = reachableSpots(sim).filter((q) => open(sim, q) && avoid.every((a) => dist(a, q) > 25));
   const ok = all.filter((q) => dist(q, from) >= min && dist(q, from) <= max);
   const list = ok.length ? ok : all.filter((q) => dist(q, from) >= min * 0.6);
   return list.length ? pick(sim, list) : null;
+}
+
+// A mission object covered by rubble / a wreck (or under a deck that
+// came to be over it): moved to the nearest open road point, its height
+// with it. false: nowhere left.
+function relocate(sim, run, q, room = 2.2, keep = () => true) {
+  if (open(sim, q, room)) return true;
+  const s = reachableSpots(sim).filter((r) => open(sim, r) && keep(r)).sort((a, b) => dist(a, q) - dist(b, q))[0];
+  if (!s) return false;
+  q.x = s.x;
+  q.z = s.z;
+  place(sim, q);
+  run.relocated++;
+  return true;
 }
 
 // Shops, buildings, the gas station and lighthouses break in the
@@ -450,25 +506,61 @@ export const CHAOS_MISSIONS = Object.freeze([
       run.bossCalled = false;
     },
   }),
+  // 5th round: real explosives. Before, any chain explosion anywhere
+  // counted while the marker pointed at the gas depot (often 90+ m away,
+  // none at all on PORT), so the mission cleared with no target in sight.
+  // Now: drums of explosives stand on the road; ramming one (or a blast
+  // reaching it) sets it off - a big blast that takes the cars round it
+  // with it. Each one gone counts; nothing else does.
   Object.freeze({
     id: "chain",
     category: "combat",
-    title: (m) => `연쇄 폭발 ${m.need}회`,
+    title: (m) => `폭발물 ${m.need}개 폭파`,
     quantity: MISSION_TUNING.chain.quantity,
     repeatable: MISSION_TUNING.chain.repeat.allowed,
     reward: "exclusive",
-    available: (sim, run) => ({ n: quantityOf(sim, tune(sim, run, "chain").quantity) }),
-    start: (sim, run, d) => ({ need: d.n, have: 0 }),
-    event(sim, run, m, ev) {
-      if (ev.type === "destroyed" && ev.chainDepth > 0) m.have = Math.min(m.need, m.have + 1);
+    available(sim, run) {
+      if (!sim.layout.graph) return null;
+      const n = quantityOf(sim, tune(sim, run, "chain").quantity), spots = [];
+      const E = EXPLOSIVE;
+      for (let k = 0; k < n; k++) {
+        const from = spots.at(-1) || sim.player;
+        const q = spotBetween(sim, from, k ? E.apartMin : E.min, k ? E.apartMax : E.max, [...spots, ...(k ? [sim.player] : [])]);
+        if (!q) return null;
+        spots.push(q);
+      }
+      return { spots };
     },
-    valid: () => true,
-    // (Where explosives are: the gas depot or the gas station.)
-    markers(sim) {
-      const L = sim.layout.locations || {};
+    start(sim, run, d) {
+      const bombs = d.spots.map((q, k) => place(sim, { id: `chaos-boom-${run.serial}-${k}`, x: q.x, z: q.z, y: 0, alive: true, goneAt: null }));
+      sim.explosives = bombs;
+      return { need: bombs.length, have: 0, bombs };
+    },
+    tick(sim, run, m) {
+      const p = sim.player, E = EXPLOSIVE;
+      for (const b of m.bombs) {
+        if (!b.alive) continue;
+        // The car into it (down at its level, not on the deck above).
+        let hit = dist(b, p) <= E.touch && Math.abs((p.y || 0) - b.y) < 2.5;
+        // A blast that reaches it (its own neighbour's, a car's).
+        if (!hit)
+          for (const e of sim.events)
+            if (e.type === "explosion" && !e.dust && e.boom !== b.id && e.time >= (m.startedAt ?? 0) && sim.elapsed - e.time < 0.6 && dist(e, b) <= E.caught) hit = true;
+        if (hit) detonate(sim, m, b);
+      }
+    },
+    valid(sim, run, m) {
+      for (const b of m.bombs) if (b.alive && !relocate(sim, run, b, 1.8, (r) => dist(r, sim.player) > 20)) return false;
+      return true;
+    },
+    // (The nearest one still standing.)
+    markers(sim, run, m) {
       const p = sim.player;
-      const q = [L.gasDepot, L.gas].filter(Boolean).sort((a, b) => dist(a, p) - dist(b, p))[0];
-      return q && dist(q, p) < 200 ? [{ x: q.x, z: q.z, y: 6, label: "BOOM" }] : [];
+      const b = m.bombs.filter((q) => q.alive).sort((a, c) => dist(a, p) - dist(c, p))[0];
+      return b ? [{ x: b.x, z: b.z, y: b.y + 2.6, ground: b.y, label: "BOOM", object: "explosive" }] : [];
+    },
+    stop(sim, run, m) {
+      sim.explosives = (sim.explosives || []).filter((q) => !m.bombs.includes(q) || (!q.alive && sim.elapsed - q.goneAt < 1));
     },
   }),
   Object.freeze({
@@ -544,8 +636,8 @@ export const CHAOS_MISSIONS = Object.freeze([
       return a && b ? { a, b } : null;
     },
     start(sim, run, d) {
-      const box = { id: `chaos-box-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, cargo: true, chaos: true, tint: 0xf08a3c, state: "waiting", name: "CARGO" };
-      const drop = { id: `chaos-drop-${run.serial}`, x: d.b.x, z: d.b.z, y: 0, taken: false, drop: true, locked: true, chaos: true, tint: 0xf08a3c, name: "DROP" };
+      const box = place(sim, { id: `chaos-box-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, cargo: true, chaos: true, chaosCargo: true, tint: 0xf08a3c, state: "waiting", name: "CARGO" });
+      const drop = place(sim, { id: `chaos-drop-${run.serial}`, x: d.b.x, z: d.b.z, y: 0, taken: false, drop: true, locked: true, chaos: true, tint: 0xf08a3c, name: "DROP" });
       sim.pickups.push(box, drop);
       return { need: 1, have: 0, box, drop, carried: false, limit: timeOf(tune(sim, run, "delivery").time, { metres: dist(sim.player, box) + dist(box, drop) }) };
     },
@@ -568,17 +660,10 @@ export const CHAOS_MISSIONS = Object.freeze([
     },
     // (Rubble or a wreck on a spot: moved to the nearest free road point.)
     valid(sim, run, m) {
-      for (const q of m.carried ? [m.drop] : [m.box, m.drop]) {
-        if (!blocked(sim, q)) continue;
-        const s = reachableSpots(sim).filter((r) => !blocked(sim, r)).sort((a, b) => dist(a, q) - dist(b, q))[0];
-        if (!s) return false;
-        q.x = s.x;
-        q.z = s.z;
-        run.relocated++;
-      }
+      for (const q of m.carried ? [m.drop] : [m.box, m.drop]) if (!relocate(sim, run, q)) return false;
       return true;
     },
-    markers: (sim, run, m) => [m.carried ? { x: m.drop.x, z: m.drop.z, y: 3, label: "DROP" } : { x: m.box.x, z: m.box.z, y: 3, label: "CARGO" }],
+    markers: (sim, run, m) => [m.carried ? { x: m.drop.x, z: m.drop.z, y: (m.drop.y || 0) + 3, ground: m.drop.y || 0, label: "DROP", object: "drop" } : { x: m.box.x, z: m.box.z, y: (m.box.y || 0) + 3, ground: m.box.y || 0, label: "CARGO", object: "cargo" }],
     stop(sim, run, m) {
       sim.pickups = sim.pickups.filter((q) => q !== m.box && q !== m.drop);
     },
@@ -596,7 +681,7 @@ export const CHAOS_MISSIONS = Object.freeze([
       return a ? { a } : null;
     },
     start(sim, run, d) {
-      const cp = { id: `chaos-cp-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, drop: true, chaos: true, tint: 0x4cd9a0, name: "CHECKPOINT" };
+      const cp = place(sim, { id: `chaos-cp-${run.serial}`, x: d.a.x, z: d.a.z, y: 0, taken: false, drop: true, chaos: true, tint: 0x4cd9a0, name: "CHECKPOINT" });
       sim.pickups.push(cp);
       return { need: 1, have: 0, cp, limit: timeOf(tune(sim, run, "checkpoint").time, { metres: dist(sim.player, cp) }) };
     },
@@ -607,16 +692,8 @@ export const CHAOS_MISSIONS = Object.freeze([
         m.cp.taken = true;
       }
     },
-    valid(sim, run, m) {
-      if (!blocked(sim, m.cp)) return true;
-      const s = reachableSpots(sim).filter((r) => !blocked(sim, r) && dist(r, sim.player) > 50).sort((a, b) => dist(a, m.cp) - dist(b, m.cp))[0];
-      if (!s) return false;
-      m.cp.x = s.x;
-      m.cp.z = s.z;
-      run.relocated++;
-      return true;
-    },
-    markers: (sim, run, m) => [{ x: m.cp.x, z: m.cp.z, y: 3, label: "CHECKPOINT" }],
+    valid: (sim, run, m) => relocate(sim, run, m.cp, 2.2, (r) => dist(r, sim.player) > 50),
+    markers: (sim, run, m) => [{ x: m.cp.x, z: m.cp.z, y: (m.cp.y || 0) + 3, ground: m.cp.y || 0, label: "CHECKPOINT", object: "checkpoint" }],
     stop(sim, run, m) {
       sim.pickups = sim.pickups.filter((q) => q !== m.cp);
     },
@@ -648,7 +725,7 @@ export function hiddenHint(d, hint = HIDDEN_HINT) {
 // to it; the road point itself if nothing beside it is clear.
 function hiddenSpot(sim, T, avoid = []) {
   const p = sim.player, nav = sim.navigation;
-  const all = reachableSpots(sim).filter((q) => !blocked(sim, q) && avoid.every((a) => dist(a, q) > 30));
+  const all = reachableSpots(sim).filter((q) => open(sim, q) && avoid.every((a) => dist(a, q) > 30));
   let list = all.filter((q) => dist(q, p) >= T.spawn.min && dist(q, p) <= T.spawn.max);
   if (!list.length) list = all.filter((q) => dist(q, p) >= T.spawn.min * 0.6);
   if (!list.length) return null;
@@ -657,7 +734,7 @@ function hiddenSpot(sim, T, avoid = []) {
   for (const r of [6, 4.5])
     for (let k = 0; k < 8; k++) {
       const a = a0 + (k * Math.PI) / 4, c = { x: q.x + Math.cos(a) * r, z: q.z + Math.sin(a) * r };
-      if (nav.allowed(c) && !blocked(sim, c, 1.4) && nav.clear(q, c, 1.0)) return c;
+      if (nav.allowed(c) && !blocked(sim, c, 1.4) && !covered(sim, c) && Math.abs(groundAt(sim, c) - groundAt(sim, q)) < 0.5 && nav.clear(q, c, 1.0)) return c;
     }
   return { x: q.x, z: q.z };
 }
@@ -681,7 +758,7 @@ const HIDDEN_OBJECT = Object.freeze({
   },
   start(sim, run, d) {
     const T = tune(sim, run, "hiddenObject");
-    const objs = d.spots.map((q, k) => ({ id: `chaos-hidden-${run.serial}-${k}`, x: q.x, z: q.z, y: 0, found: false, foundAt: null }));
+    const objs = d.spots.map((q, k) => place(sim, { id: `chaos-hidden-${run.serial}-${k}`, x: q.x, z: q.z, y: 0, found: false, foundAt: null }));
     sim.hiddenObjects = objs;
     return { need: objs.length, have: 0, objs, limit: timeOf(T.time) };
   },
@@ -698,14 +775,7 @@ const HIDDEN_OBJECT = Object.freeze({
   },
   // (Rubble or a wreck over it: moved to the nearest clear road point.)
   valid(sim, run, m) {
-    for (const o of m.objs) {
-      if (o.found || !blocked(sim, o, 1.2)) continue;
-      const s = reachableSpots(sim).filter((r) => !blocked(sim, r)).sort((a, b) => dist(a, o) - dist(b, o))[0];
-      if (!s) return false;
-      o.x = s.x;
-      o.z = s.z;
-      run.relocated++;
-    }
+    for (const o of m.objs) if (!o.found && blocked(sim, o, 1.2) && !relocate(sim, run, o, 1.2)) return false;
     return true;
   },
   // No world marker, no edge marker: it is hidden.
@@ -754,7 +824,7 @@ const PLACES = Object.freeze({
   overpass: "고가도로 기둥",
   police: "추격 중인 경찰차",
   boss: "도심 도로 · 보스 트럭",
-  chain: "폭발물 주변",
+  chain: "도로 위 폭발물",
   targetCar: "도주 중인 타깃 트럭",
   bigCoins: "코인 밴",
   delivery: "화물 픽업 지점",
@@ -765,7 +835,6 @@ export function missionPlace(sim, run, m) {
   if (!m) return "";
   let name = PLACES[m.id] || "";
   if (m.id === "landmark" && m.inst.label) name = `랜드마크 · ${m.inst.label}`;
-  if (m.id === "chain") name = m.def.markers(sim, run, m.inst)[0] ? "주유소 · 가스 저장소 주변" : "경찰차가 모인 곳";
   const q = m.def.markers?.(sim, run, m.inst)?.[0];
   const d = q ? Math.round(dist(q, sim.player)) : null;
   return d != null ? `📍 ${name} · ${d} m` : name ? `📍 ${name}` : "";

@@ -38,6 +38,7 @@ import { CarrierRenderer } from "./carriers.js";
 import { PickupRenderer } from "./pickups.js";
 import { CargoFx } from "./cargo-fx.js";
 import { HiddenObjectRenderer } from "./hidden-object.js";
+import { MissionObjectRenderer } from "./mission-objects.js";
 import { CheckpointRenderer } from "./checkpoints.js";
 import { PortRenderer } from "./port.js";
 import { BackgroundRenderer } from "./background.js";
@@ -152,6 +153,7 @@ export class CityRenderer {
     this.pickups = new PickupRenderer(this.scene);
     this.cargoFx = new CargoFx(this.scene);
     this.hiddenObjects = new HiddenObjectRenderer(this.scene);
+    this.missionObjects = new MissionObjectRenderer(this.scene);
     this.checkpoints = new CheckpointRenderer(this.scene);
     // PORT CITY scenery (water, ships, gangways, quay cranes, splashes):
     // built only while the port is the map, dropped with it.
@@ -599,6 +601,7 @@ export class CityRenderer {
     this.pickups.update(sim, this.camera);
     this.cargoFx.update(sim, dt, this.player, this.playerModelId, this.camera);
     this.hiddenObjects.update(sim);
+    this.missionObjects.update(sim);
     this.checkpoints.update(sim);
     this.port.update(sim, dt);
     this.backdrop.update(sim, dt);
@@ -799,6 +802,7 @@ export class CityRenderer {
     this.pickups.reset();
     this.cargoFx.reset();
     this.hiddenObjects.reset();
+    this.missionObjects.reset();
     this.checkpoints.reset();
     this.port.reset();
     this.chaos.reset();

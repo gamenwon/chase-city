@@ -1,7 +1,7 @@
 import { resetDurability, hurt, hurtImpact, hurtPolice, pushHitFx } from "./durability.js";
 import { resetItems, useItem } from "./items.js";
 import { shoveStep } from "./clear.js";
-import { updateAbilities, endAllAbilities, policeTarget, bladeFactor, frontalFactor } from "./abilities.js";
+import { updateAbilities, endAllAbilities, policeTarget, bladeFactor, frontalFactor, plowFactor, armorPlow } from "./abilities.js";
 import { ChaseCamera } from "../render/camera.js";
 import { CONFIG, clamp, angleDelta } from "./config.js";
 import { RoadNavigation, distance } from "./navigation.js";
@@ -175,6 +175,7 @@ export class Simulation {
     this.pin = createPin();
     this.pickups = [];
     this.hiddenObjects = []; // CHAOS HIDDEN OBJECT (chaos-missions.js)
+    this.explosives = []; // CHAOS "chain" mission drums (chaos-missions.js EXPLOSIVE)
     this.checkpoints = []; // driving practice (training)
     this.target = null; // TARGET HUNT: the fleeing car (target.js)
     this.carriers = []; // COIN RUSH: the three coin carriers (coinrush.js)
@@ -619,7 +620,8 @@ export class Simulation {
     // (A DECOY is a phantom: it breaks nothing.)
     if (body.isDecoy) body.lastObstacle = null;
     // (BULLDOZER: the blade's power on what it meets head-on.)
-    const blade = body === this.player && this.blade ? bladeFactor(this, body.lastHitNx || 0, body.lastHitNz || 0) : 1;
+    // (ARMORED under SHIELD: the same - abilities.js plowFactor.)
+    const blade = body === this.player ? plowFactor(this, body.lastHitNx || 0, body.lastHitNz || 0) : 1;
     // (ARMORED: its nose hits harder - frontalFactor.)
     const front = body === this.player ? frontalFactor(this, body.lastHitNx || 0, body.lastHitNz || 0, "env") : 1;
     if (body.lastObstacle?.kind === "pillar" && body.lastImpact > 0) {
@@ -639,7 +641,7 @@ export class Simulation {
       const opts = body !== this.player ? {} : { wide: this.vehicleScale || 1, keep: blade > 1 ? 0.92 : giant ? 0.88 : undefined };
       if (hitWall(this, body, body.lastObstacle, body.lastImpact, mass, v0, opts)) {
         hit = false;
-        if (blade > 1) itemHitFx(this, "bulldozer", body.x - (body.lastHitNx || 0) * 1.6, body.z - (body.lastHitNz || 0) * 1.6, body.lastImpact);
+        if (blade > 1 && this.blade) itemHitFx(this, "bulldozer", body.x - (body.lastHitNx || 0) * 1.6, body.z - (body.lastHitNz || 0) * 1.6, body.lastImpact);
       }
     }
     body.lastObstacle = null;
@@ -1102,7 +1104,8 @@ export class Simulation {
         // starts - else the blade (and the arrest's escape probe, which
         // drives the same blade) breaks every cordon before it can arrest.
         const arrestCordon = cordon || (c.blockKind === "cordon" && !!c.blockId);
-        const blade = this.blade && !arrestCordon ? bladeFactor(this, nx, nz) : 1;
+        // (ARMORED under SHIELD too: abilities.js plowFactor.)
+        const blade = !arrestCordon ? plowFactor(this, nx, nz) : 1;
         const share = braced ? (car.breakBlocks && !cordon ? (blade > 1 ? 0.45 : 0.12) : 0) : cordon ? Math.min(0.2, 0.2 * mass) : blade > 1 ? 0.9 : Math.min(0.75, Math.max(0.08, 0.2 + ((mass - 1) / 1.5) * 0.5));
         p.x -= nx * (depth * (1 - share) + 0.001);
         p.z -= nz * (depth * (1 - share) + 0.001);
@@ -1149,7 +1152,7 @@ export class Simulation {
           // (The blade: sparks where it strikes; a car it smashes does not
           // blow up in the armoured truck's face.)
           if (blade > 1) {
-            itemHitFx(this, "bulldozer", (p.x + c.x) / 2, (p.z + c.z) / 2, closing);
+            if (this.blade) itemHitFx(this, "bulldozer", (p.x + c.x) / 2, (p.z + c.z) / 2, closing);
             if (c.health <= 0) c.sparePlayer = true;
           }
         }
@@ -1221,6 +1224,8 @@ export class Simulation {
     // Timed item effects (abilities.js): expiry, the decoy car, the
     // bulldozer blade's sweep, the giant's size, the bombs' fuses.
     updateAbilities(this, dt);
+    // (ARMORED: wrecks in its path shoved aside - abilities.js armorPlow.)
+    armorPlow(this, dt);
     // (A shoved wreck moves in place: physics sees it at once; police
     // routing keeps its clearance cache until the next real change, as a
     // full navigation refresh on every shove made a car pushing a pile of

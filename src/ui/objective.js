@@ -15,8 +15,19 @@ import { chaosRunView } from "../game/chaos-run.js";
 const clock = (sim, def) => {
   if (!def.timeLimit) return null;
   const left = Math.max(0, timeLeft(sim));
-  return { left, total: def.timeLimit, text: formatTime(Math.ceil(left)), share: left / def.timeLimit };
+  return { left, total: def.timeLimit, text: formatTime(Math.ceil(left)), share: left / def.timeLimit, level: timeLevel(left) };
 };
+
+// A mission clock's warning level (5th round): the time and its bar turn
+// orange for the last 10 s, red for the last 5 s (so a TIME OVER never
+// comes out of nowhere). "" while there is time.
+export const TIME_WARN = Object.freeze({ orange: 10, red: 5 });
+export function timeLevel(left) {
+  if (!(left >= 0)) return "";
+  if (left <= TIME_WARN.red) return "red";
+  if (left <= TIME_WARN.orange) return "orange";
+  return "";
+}
 
 // COIN RUSH's last ten seconds: the whole seconds left (10..1) while the
 // run is on, else 0.
@@ -46,15 +57,16 @@ export function objectiveView(sim) {
       const v = chaosRunView(sim);
       if (!v) return { label: "CHAOS MODE", value: formatTime(sim.elapsed), bar: null, time: null, note: null };
       const note = `✔ ${v.completed} · ⏱ ${formatTime(sim.elapsed)}`;
-      // (Between missions: the breather's countdown.)
-      if (!v.need) return { label: v.wait ? "다음 미션까지" : v.title, value: v.wait ? `${v.wait}초` : "-", bar: null, time: null, note, chaos: true };
+      // (Between missions: free driving. Nothing about the next mission -
+      // no countdown: the run's own clock and count, as at its start.)
+      if (!v.need) return { label: "CHAOS MODE", value: formatTime(sim.elapsed), bar: null, time: null, note: `✔ ${v.completed}`, chaos: true, free: true };
       return {
         label: v.title,
         value: `${Math.min(v.have, v.need)} / ${v.need}`,
         bar: v.need > 1 ? { share: Math.min(1, v.have / v.need), kind: "progress" } : null,
         // (A timed mission - a checkpoint run, a delivery, a chase: its clock.)
-        time: v.time ? { left: v.time.left, total: v.time.total, text: formatTime(Math.ceil(v.time.left)), share: v.time.left / v.time.total } : null,
-        urgent: !!v.time && v.time.left < 8,
+        time: v.time ? { left: v.time.left, total: v.time.total, text: formatTime(Math.ceil(v.time.left)), share: v.time.left / v.time.total, level: timeLevel(v.time.left) } : null,
+        urgent: !!v.time && v.time.left <= TIME_WARN.red,
         note,
         chaos: true,
       };

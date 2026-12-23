@@ -137,7 +137,9 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a CHAOS run
     requestAnimationFrame(f);
   }), t0);
   expect(ran.next, "still in the breather after 0.8 s of game time").toBe(false);
-  await expect(page.locator("#obj-label")).toHaveText("다음 미션까지");
+  // (5th round: free driving, nothing about the next mission on the card.)
+  await expect(page.locator("#obj-label")).toHaveText("CHAOS MODE");
+  await expect(page.locator("#objective")).not.toContainText("다음 미션");
   // Then exactly one next mission.
   // (6-8 game seconds: far longer in wall time with a software renderer.)
   await page.waitForFunction(() => !!window.__CHASE__.sim.chaosRun.current, null, { timeout: 120000 });

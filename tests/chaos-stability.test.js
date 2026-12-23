@@ -91,7 +91,11 @@ function achieve(s) {
       return wreckDestroyer(s, s.destroyer);
     }
     case "chain":
-      for (let k = 0; k < I.need; k++) chaosDestroyed(s, "prop", `t:chain:${s.elapsed}:${k}`, p.x + 3, p.z, 1, true);
+      // (5th round: the car into each of its explosive drums.)
+      for (const b of I.bombs) {
+        tp(b);
+        m.def.tick(s, r, I);
+      }
       return;
     case "targetCar":
       for (let k = 0; k < 12 && I.t.state !== "wrecked"; k++) k ? (step(s), ram(s, I.t)) : ram(s, I.t);
@@ -119,6 +123,7 @@ function leftovers(s) {
   const own = m ? [m.inst.box, m.inst.drop, m.inst.cp].filter(Boolean) : [];
   for (const q of s.pickups) if (q.chaos && !own.includes(q)) out.push(`pickup ${q.id}`);
   for (const o of s.hiddenObjects || []) if (!o.found && !m?.inst.objs?.includes(o)) out.push(`hidden ${o.id}`);
+  for (const b of s.explosives || []) if (b.alive && !m?.inst.bombs?.includes(b)) out.push(`explosive ${b.id}`);
   for (const t of s.carriers) if (t.state !== "wrecked" && m?.inst.van !== t) out.push("coin van");
   if (s.target && s.target.state !== "wrecked" && m?.inst.t !== s.target) out.push("target truck");
   if (!m && (chaosRunView(s).markers.length || chaosRunGuide(s))) out.push("marker / guide");
@@ -127,7 +132,7 @@ function leftovers(s) {
 }
 const spotGoals = (s) => {
   const m = s.chaosRun.current, I = m.inst;
-  return m.id === "delivery" ? [I.box, I.drop] : m.id === "checkpoint" ? [I.cp] : m.id === "hiddenObject" ? I.objs : [];
+  return m.id === "delivery" ? [I.box, I.drop] : m.id === "checkpoint" ? [I.cp] : m.id === "hiddenObject" ? I.objs : m.id === "chain" ? I.bombs : [];
 };
 const CASES = [["downtown", 7], ["port", 5], ["port", 13]];
 const get = (map, seed) => {

@@ -1479,6 +1479,17 @@ body.in-menu .hud-layer { visibility: hidden; }
 #objective .obj-tbar i { background: #7cc4ff; }
 #objective.urgent .obj-tbar i { background: #ff6b6b; }
 #objective.urgent strong, #objective.urgent .obj-time span { color: #ff8a8a; }
+/* 5th round: a mission clock warns ahead - orange for the last 10 s, red
+   for the last 5 s (time, bar, card edge), a pop on each red second. */
+#objective .obj-tbar { height: 6px; }
+#objective[data-time="orange"] { box-shadow: 0 0 0 2px rgba(255, 159, 28, 0.85), 0 4px 14px rgba(0, 0, 0, 0.35); }
+#objective[data-time="orange"] .obj-tbar i { background: #ff9f1c; }
+#objective[data-time="orange"] .obj-time span { color: #ffb84d; }
+#objective[data-time="red"] { box-shadow: 0 0 0 2px rgba(255, 69, 69, 0.95), 0 4px 16px rgba(255, 40, 40, 0.35); }
+#objective[data-time="red"] .obj-tbar i { background: #ff4545; }
+#objective[data-time="red"] .obj-time span { color: #ff6b6b; }
+#objective .obj-time.tick span { animation: obj-tick 0.45s ease-out; }
+@keyframes obj-tick { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
 #objective .obj-note { color: #cfe9f0; letter-spacing: 0.6px; text-transform: none; font-size: 10px; }
 #objective [hidden] { display: none; }
 #pause {

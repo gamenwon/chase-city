@@ -201,14 +201,28 @@ test("MONSTER in the air over a wreck (the hop over a police car it crushes): th
   assert.equal(p.climbY, 0, "back on the road");
 });
 
-test("the other four cars are stopped by the same wreck (it blocks them, and the police routes)", () => {
-  for (const veh of FIVE.filter((v) => v !== "monster")) {
+test("the other three light cars are stopped by the same wreck (it blocks them, and the police routes); ARMORED (5th round) shoves it aside - no climbing, slower than the MONSTER over it", () => {
+  for (const veh of FIVE.filter((v) => v !== "monster" && v !== "armored")) {
     const s = open(veh);
     const w = wreck(s, X, Z, Math.PI / 2);
     const r = drive(s);
     assert.ok(r.passT == null || Math.abs(r.passLat) > 2.5, `${veh}: went round it or stopped (lat ${r.passLat})`);
     assert.equal(r.maxLift, 0);
     assert.equal(canClimb(s, s.player, w), false);
+  }
+  {
+    // (ARMORED: through, the wreck pushed off its line - not climbed, and
+    // it costs the truck speed: the MONSTER keeps more.)
+    const a = open("armored");
+    const wa = wreck(a, X, Z, Math.PI / 2), at = { x: wa.x, z: wa.z };
+    const ra = drive(a);
+    const m = open("monster");
+    wreck(m, X, Z, Math.PI / 2);
+    const rm = drive(m);
+    assert.ok(ra.passT != null && Math.abs(ra.passLat) < 1, `armored: through on its line (lat ${ra.passLat})`);
+    assert.equal(ra.maxLift, 0, "armored: no climbing");
+    assert.ok(Math.hypot(wa.x - at.x, wa.z - at.z) > 1, "the wreck was shoved aside");
+    assert.ok(ra.passT > rm.passT, `slower through than the MONSTER (${ra.passT?.toFixed(2)} s vs ${rm.passT?.toFixed(2)} s)`);
   }
   const s = open("monster");
   const w = wreck(s, X, Z, Math.PI / 2);

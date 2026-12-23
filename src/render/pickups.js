@@ -61,7 +61,8 @@ export class PickupRenderer {
     this.items.forEach((g, i) => {
       const item = list[i];
       // (Training: a parcel waiting its turn is not shown yet.)
-      g.visible = !!item && !item.taken && !item.locked;
+      // (CHAOS MODE's delivery crate: render/mission-objects.js.)
+      g.visible = !!item && !item.taken && !item.locked && !item.chaosCargo;
       if (!g.visible) return;
       // (y: an item up on a ship's deck. CARGO RUN: the drop zone is a
       // big ring and light, no parcel; a delivered crate sits still.)
