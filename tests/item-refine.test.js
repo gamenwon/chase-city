@@ -491,3 +491,14 @@ test("walls: GIANT and the blade break a low-rise wall at a speed where the plai
   assert.equal(broken("armored", null, 7.5), 0, "plain ARMORED at 7.5 m/s: bounces off");
   assert.ok(broken("armored", "bulldozer", 7.5) > 0, "BULLDOZER at 7.5 m/s: through");
 });
+
+// 6th round: the ARMORED breaks through - head-on its nose keeps more of
+// its speed through a police car (frontRetain 0.8: 0.80 kept; measured 0.72 with the
+// 5th round's retain alone). The police car still survives one plain ram;
+// the BULLDOZER keeps clearly more and wrecks it (above).
+test("6th round: plain ARMORED head-on keeps more speed through a police car than before; the car survives the plain ram", () => {
+  limited();
+  const a = ram("armored", null, policeAhead);
+  assert.equal(a.target.state, "active", "plain ARMORED: a police car survives one ram");
+  assert.ok(a.keep >= 0.78, `kept ${a.keep.toFixed(2)}`);
+});

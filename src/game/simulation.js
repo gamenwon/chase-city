@@ -1106,12 +1106,18 @@ export class Simulation {
         const arrestCordon = cordon || (c.blockKind === "cordon" && !!c.blockId);
         // (ARMORED under SHIELD too: abilities.js plowFactor.)
         const blade = !arrestCordon ? plowFactor(this, nx, nz) : 1;
-        const share = braced ? (car.breakBlocks && !cordon ? (blade > 1 ? 0.45 : 0.12) : 0) : cordon ? Math.min(0.2, 0.2 * mass) : blade > 1 ? 0.9 : Math.min(0.75, Math.max(0.08, 0.2 + ((mass - 1) / 1.5) * 0.5));
+        // (6th round: the ARMORED's nose - frontalFactor - shoves a braced
+        // roadblock car harder than the MONSTER's body (frontBlockShare) and
+        // keeps more of its speed through a head-on hit (frontRetain): it
+        // breaks through. A cordon holding it for an arrest still holds.)
+        const nose = !arrestCordon && frontalFactor(this, nx, nz) > 1;
+        const blockShare = nose && car.frontBlockShare ? car.frontBlockShare : 0.12;
+        const share = braced ? (car.breakBlocks && !cordon ? (blade > 1 ? 0.45 : blockShare) : 0) : cordon ? Math.min(0.2, 0.2 * mass) : blade > 1 ? 0.9 : Math.min(0.75, Math.max(0.08, 0.2 + ((mass - 1) / 1.5) * 0.5));
         p.x -= nx * (depth * (1 - share) + 0.001);
         p.z -= nz * (depth * (1 - share) + 0.001);
         c.x += nx * depth * share;
         c.z += nz * depth * share;
-        const keep = blade > 1 ? Math.max(car.retain ?? 0, 0.92) : car.retain ?? 0;
+        const keep = blade > 1 ? Math.max(car.retain ?? 0, 0.92) : nose && car.frontRetain ? car.frontRetain : car.retain ?? 0;
         // (ARMORED: the share of the closing speed that is the police car
         // driving into it moves it less - pushResist.)
         const policeIn = Math.min(closing, Math.max(0, -((c.vx || 0) * nx + (c.vz || 0) * nz)));

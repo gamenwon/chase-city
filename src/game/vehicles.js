@@ -193,7 +193,11 @@ export const VEHICLES = Object.freeze({
     // path shoved aside as it comes at them, and with BULLDOZER or SHIELD
     // on it drives through what can be destroyed without stopping;
     // abilities.js ARMOR_PLOW.)
-    stats: { plow: true, radius: 1.2, retain: 0.7, knockResist: 0.9, impact: 2.3, env: 1.8, frontal: 1.6, frontalEnv: 1.3, frontArc: 0.7, frontHit: 6, pushResist: 0.6, grip: 16, turnRate: 2.5, steerResponse: 5, roll: 0.02, engine: { pitch: 0.65, gain: 1.15 } },
+    // (6th round, breakthrough: head-on it keeps frontRetain of its speed
+    // through a police car (0.7 elsewhere) and shoves a braced roadblock car
+    // frontBlockShare (the MONSTER 0.12, BULLDOZER 0.45); the plow takes
+    // less speed off it (ARMOR_PLOW.normal drag) and starts lower.)
+    stats: { plow: true, frontRetain: 0.8, frontBlockShare: 0.3, radius: 1.2, retain: 0.7, knockResist: 0.9, impact: 2.3, env: 1.8, frontal: 1.6, frontalEnv: 1.3, frontArc: 0.7, frontHit: 6, pushResist: 0.6, grip: 16, turnRate: 2.5, steerResponse: 5, roll: 0.02, engine: { pitch: 0.65, gain: 1.15 } },
   }),
   // V2.0 data-only sample (not in the collection).
   boxy: Object.freeze({

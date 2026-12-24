@@ -658,7 +658,7 @@ export const ARMOR_PLOW = Object.freeze({
   // freely as the MONSTER over the top.)
   // (normal: car wrecks only - the concrete of a fallen elevated road
   // still stops it; with the power item or SHIELD, that too.)
-  normal: Object.freeze({ blade: 1.5, reach: 0.9, sideStep: 0.16, minSpeed: 8, flatten: false, navEvery: 1, drag: 0.05, wrecksOnly: true }),
+  normal: Object.freeze({ blade: 1.5, reach: 0.9, sideStep: 0.16, minSpeed: 7, flatten: false, navEvery: 1, drag: 0.035, wrecksOnly: true }),
   strong: Object.freeze({ blade: 1.75, reach: 1.8, sideStep: 0.3, minSpeed: 1.5, flatten: true, navEvery: 1 }),
 });
 const ARC_COS = Math.cos((ARMOR_PLOW.arc * Math.PI) / 180);
