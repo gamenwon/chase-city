@@ -264,7 +264,7 @@ test("CHAOS MODE: no helicopter, no survival score, police by time stages (cappe
   // Survival alone: no score.
   s.chaos.onDestroyed = null;
   const st0 = chaosStage(0), stEnd = chaosStage(99999);
-  assert.equal(st0.fleet, 2);
+  assert.equal(st0.fleet, 3, "three police cars from the start (6th round)");
   assert.equal(stEnd.index, CHAOS_RUN.stages.length - 1, "capped at the last stage");
   assert.ok(stEnd.fleet <= 7 && stEnd.armored <= 2);
   for (let i = 1; i < CHAOS_RUN.stages.length; i++) {

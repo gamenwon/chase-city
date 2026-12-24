@@ -28,7 +28,9 @@ export const CHAOS_RUN = Object.freeze({
   // Police by survival time: [from s] -> on the road, armoured units,
   // roadblocks, barricades, the boss. The last stage is the cap.
   stages: Object.freeze([
-    Object.freeze({ at: 0, wanted: 1, fleet: 2, armored: 0, roadblocks: false, barricades: false, boss: false }),
+    // (6th round: three police cars from the start - the chase is the
+    // core of the mode; was 2.)
+    Object.freeze({ at: 0, wanted: 1, fleet: 3, armored: 0, roadblocks: false, barricades: false, boss: false }),
     Object.freeze({ at: 45, wanted: 2, fleet: 3, armored: 0, roadblocks: false, barricades: false, boss: false }),
     Object.freeze({ at: 100, wanted: 3, fleet: 4, armored: 0, roadblocks: true, barricades: false, boss: false }),
     Object.freeze({ at: 170, wanted: 3, fleet: 5, armored: 0, roadblocks: true, barricades: false, boss: true }),
