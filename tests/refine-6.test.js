@@ -182,3 +182,24 @@ test("6th round: impact effects - the player's crash, a building hit, a collapse
   fx.update({ ...sim, impacts: [...sim.impacts], impactId: 3, events: [] }, 1 / 60);
   assert.equal(kicks.length, n, "a new sim: what was there is not replayed");
 });
+
+test("6th round: up on the elevated road the city's road points are still reachable (missions find their spots there too)", async () => {
+  const { reachableSpots } = await import("../src/game/chaos-missions.js");
+  let checked = 0;
+  for (const [map, seed] of [["port", 13], ["downtown", 1], ["downtown", 4]]) {
+    const s = make(map, seed);
+    const nav = s.navigation, base = nav.baseNodeCount ?? nav.nodes.length;
+    const decks = nav.nodes.filter((n) => n.id < base && n.level);
+    if (!decks.length) continue;
+    const ground = reachableSpots(s).length;
+    assert.ok(ground > 20, `${map} ${seed}: ${ground} from the ground`);
+    for (const n of decks.filter((_, i) => i % Math.max(1, Math.floor(decks.length / 6)) === 0)) {
+      Object.assign(s.player, { x: n.x, z: n.z, level: 1, op: n.op ?? 0 });
+      const up = reachableSpots(s);
+      assert.ok(up.length > ground * 0.8, `${map} ${seed}: ${up.length} from the deck vs ${ground}`);
+      assert.ok(up.every((q) => !nav.nodes[q.id].level), "ground points only");
+      checked++;
+    }
+  }
+  assert.ok(checked > 0, "an elevated road was tried");
+});

@@ -291,9 +291,13 @@ export function reachableSpots(sim) {
   if (!nav?.nodes?.length) return [];
   const p = sim.player;
   const base = nav.baseNodeCount ?? nav.nodes.length;
+  // (6th round: up on the elevated road, from the deck and down its ramps -
+  // the nearest ground node under the deck can be a pocket of its own, and
+  // every mission spot looked unreachable while the car was up there.)
+  const deck = !!p.level && nav.nodes.some((n) => n.id < base && n.level);
   let start = null, sd = Infinity;
   for (const n of nav.nodes) {
-    if (n.id >= base || n.level) continue;
+    if (n.id >= base || (deck ? !n.level : n.level)) continue;
     const d = dist(n, p);
     if (d < sd) (sd = d), (start = n);
   }
@@ -303,7 +307,7 @@ export function reachableSpots(sim) {
     for (const id of queue[k].neighbors) {
       if (seen.has(id)) continue;
       const m = nav.nodes[id];
-      if (!m || m.level) continue;
+      if (!m || (m.level && !deck)) continue;
       seen.add(id);
       queue.push(m);
     }
