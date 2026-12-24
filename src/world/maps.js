@@ -24,6 +24,7 @@ import { generateCity } from "./citygen.js";
 import { generateTraining } from "./training.js";
 import { generatePort } from "./port.js";
 import { generateMine } from "./mine.js";
+import { placeMonuments } from "./monuments.js";
 
 const DOWNTOWN_THEME = Object.freeze({
   // Approved art direction: vivid colours, dark asphalt (art-district.html).
@@ -114,8 +115,9 @@ export const STAGE_MAPS = Object.freeze(Object.values(MAPS).filter((m) => m.stag
 // (Bounded and reproducible: should a seed ever find no valid map in its
 // own retries, the next session seeds are tried and the layout records the
 // seed it came from - a session never fails to start.)
+// (5th round: with the city's monuments - world/monuments.js.)
 export function mapGenerator(seed, mapId = DEFAULT_MAP) {
-  return generateWithFallback(getMap(mapId).generate, seed);
+  return placeMonuments(generateWithFallback(getMap(mapId).generate, seed), mapId);
 }
 export function generateWithFallback(generate, seed, tries = 4) {
   let last;

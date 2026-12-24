@@ -11,6 +11,7 @@ import { buildGateBoom } from "./gate-boom.js";
 import { disposeTree } from "./dispose.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { K, buildingGroup, historicGroup, westernGroup, coloredGeometry } from "./kit.js";
+import { monumentGroup } from "./monuments.js";
 import { KIND } from "../world/citygen.js";
 import { junctionGeometry, sidewalkBands, crossings, inside, KERB_TOP } from "./sidewalks.js";
 import { makePath } from "../game/citygraph.js";
@@ -416,8 +417,9 @@ export class GeneratedWorld {
       // the sheds and houses a passage split down to 1.6-4 m), gets its
       // map's own model: windows, doors, shopfronts, roof (kit.js scales
       // the details down to a narrow body). (They were once plain boxes.)
-      const group = b.style === "western" ? westernGroup(b, seed) : b.style === "historic" ? historicGroup(b, seed) : buildingGroup(b, seed, [0, 0]);
-      let g = coloredGeometry(group, { dropDown: true, flush: b });
+      // (A city monument: its own model - render/monuments.js.)
+      const group = b.monument ? monumentGroup(b) : b.style === "western" ? westernGroup(b, seed) : b.style === "historic" ? historicGroup(b, seed) : buildingGroup(b, seed, [0, 0]);
+      let g = coloredGeometry(group, { dropDown: true, flush: b.monument ? null : b });
       g.translate(b.x, b.baseY || 0, b.z);
       // On a hill street: standing on a stone base up to the pavement.
       if (b.baseY) {

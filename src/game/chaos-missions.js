@@ -340,7 +340,7 @@ function buildingTargets(sim, run, test) {
   const p = sim.player;
   return (sim.layout.buildings || []).filter((b) => test(b) && breakable(b) && !goneAt(run, b) && dist(b, p) <= POOL.reach && dist(b, p) > 12);
 }
-function buildingMission({ id, title, test, reward = "exclusive" }) {
+function buildingMission({ id, title, test, reward = "exclusive", label = (b) => (b.brand ? b.brand.toUpperCase() : ""), tag = null }) {
   return Object.freeze({
     id,
     category: "destroy",
@@ -352,17 +352,15 @@ function buildingMission({ id, title, test, reward = "exclusive" }) {
       const list = buildingTargets(sim, run, test);
       return list.length ? { b: pick(sim, list) } : null;
     },
-    start: (sim, run, d) => ({ need: 1, have: 0, b: d.b, key: bKey(d.b), label: d.b.brand ? d.b.brand.toUpperCase() : "" }),
+    start: (sim, run, d) => ({ need: 1, have: 0, b: d.b, key: bKey(d.b), label: label(d.b), tag }),
     event(sim, run, m, ev) {
       if (ev.type === "destroyed" && ["shop", "building", "sculpture", "depot", "gas"].includes(ev.kind) && inFoot(m.b, ev.x, ev.z)) m.have = 1;
     },
     // (Wrecked by something the player did not do: impossible now.)
     valid: (sim, run, m) => m.have > 0 || (live(sim) && !run.gone.some((g) => !g.byPlayer && ["shop", "building"].includes(g.kind) && inFoot(m.b, g.x, g.z, 1.5) && g.at >= m.startedAt)),
-    markers: (sim, run, m) => [{ x: m.b.x, z: m.b.z, y: (m.b.h || 8) + 2, label: m.label || "TARGET" }],
+    markers: (sim, run, m) => [{ x: m.b.x, z: m.b.z, y: (m.b.h || 8) + 2, label: m.tag || m.label || "TARGET" }],
   });
 }
-
-const SCULPTED = new Set(["burger", "donut", "pizza", "coffee", "icecream", "fruit", "octopus", "lobster"]);
 
 export const CHAOS_MISSIONS = Object.freeze([
   // ---- destruction ----
@@ -387,7 +385,9 @@ export const CHAOS_MISSIONS = Object.freeze([
   }),
   buildingMission({ id: "hotdog", title: "핫도그 가게 파괴", test: (b) => b.brand === "hotdog", reward: "exclusive" }),
   buildingMission({ id: "rumWarehouse", title: "럼 창고 파괴", test: (b) => b.brand === "rum" || b.distillery || b.barrelStore, reward: "repair" }),
-  buildingMission({ id: "landmark", title: (m) => `랜드마크 파괴 · ${m.label || ""}`.trim(), test: (b) => b.landmark || (SCULPTED.has(b.brand) && b.brand !== "hotdog"), reward: "shield" }),
+  // (5th round: the city's monuments - world/monuments.js - only. The
+  // shops with a rooftop sculpture and PORT's landmark shops are shops.)
+  buildingMission({ id: "landmark", title: (m) => `랜드마크 파괴 · ${m.label || ""}`.trim(), test: (b) => !!b.monument, reward: "shield", label: (b) => b.monumentName || "LANDMARK", tag: "LANDMARK" }),
   Object.freeze({
     id: "lighthouse",
     category: "destroy",

@@ -201,3 +201,34 @@ test("ARMORED under SHIELD: the map's edge still stops it", () => {
   }
   assert.ok(far < bound + 3, `held at the edge (${far.toFixed(1)} of ${bound})`);
 });
+
+// ---- landmarks ----
+test("LANDMARK: the targets are the city's monuments only (no shop with a rooftop sculpture, no hot dog); each city its own designs, several a map, far taller than the blocks round them", async () => {
+  const { MONUMENTS } = await import("../src/world/monuments.js");
+  const { CHAOS_MISSIONS } = await import("../src/game/chaos-missions.js");
+  const kinds = { downtown: new Set(MONUMENTS.downtown.map((m) => m.kind)), port: new Set(MONUMENTS.port.map((m) => m.kind)) };
+  assert.equal([...kinds.downtown].filter((k) => kinds.port.has(k)).length, 0, "no design shared between the cities");
+  for (const map of ["downtown", "port"])
+    for (let seed = 1; seed <= 12; seed++) {
+      const L = mapGenerator(seed, map);
+      assert.ok(L.monuments.length >= 2, `${map} ${seed}: ${L.monuments.length} monuments`);
+      const tallest = Math.max(...L.buildings.filter((b) => !b.monument).map((b) => b.h));
+      for (const b of L.monuments) {
+        assert.ok(kinds[map].has(b.monument), `${map}: ${b.monument}`);
+        assert.ok(!b.brand && !b.sculpture && !b.destructible, "not a shop");
+        assert.ok(b.h >= tallest * 1.35, `${map} ${seed}: ${b.monument} ${b.h} m vs ${tallest} m`);
+        assert.ok(b.monumentName);
+      }
+      for (const [k, a] of L.monuments.entries()) for (const c of L.monuments.slice(k + 1)) assert.ok(dist(a, c) >= 35, "apart");
+    }
+  const s = chaos("downtown", 3);
+  s.player.x = s.layout.monuments[0].x + 40;
+  s.player.z = s.layout.monuments[0].z;
+  assert.ok(force(s, "landmark"), "offered");
+  const I = s.chaosRun.current.inst;
+  assert.ok(I.b.monument, "a monument");
+  assert.equal(I.label, I.b.monumentName);
+  const def = CHAOS_MISSIONS.find((m) => m.id === "landmark");
+  assert.ok(def);
+  for (const b of s.layout.buildings) if (b.brand === "hotdog" || b.sculpture) assert.ok(!b.monument);
+});
