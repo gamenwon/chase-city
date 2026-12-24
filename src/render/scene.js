@@ -17,6 +17,7 @@ import { WaterJets } from "./water.js";
 import { GeneratedWorld } from "./world.js";
 import { MaterialPass, paintToon } from "./pbr.js";
 import { DestroyerRenderer } from "./destroyer.js";
+import { ImpactFx } from "./impact-fx.js";
 import { HitFx } from "./hitfx.js";
 import { FloatingScores } from "./floating-score.js";
 import { CITY_HALF } from "../world/citygen.js";
@@ -173,6 +174,9 @@ export class CityRenderer {
     if (this.gfx.on) this.carrierView.setGfx(this.gfx);
     this.destroyerView = new DestroyerRenderer(this.scene);
     this.hitFx = new HitFx(this.scene, this.cameraRig);
+    // 6th round: kicks, rings and a short flash for the player's crashes,
+    // building hits and collapses and chain reactions (render only).
+    this.impactFx = new ImpactFx(this.cameraRig, this.hitFx);
     // "+N" over what was destroyed (shared by every map and mission).
     this.floatingScores = new FloatingScores(this.scene, this.renderer);
     if (this.gfx.on) this.destroyerView.setGfx(this.gfx);
@@ -610,6 +614,7 @@ export class CityRenderer {
     this.carrierView.update(sim, (k) => this.cameraRig.kick(k));
     this.destroyerView.update(sim, this.camera);
     this.hitFx.update(sim, dt, { player: this.player, destroyer: this.destroyerView.car, target: this.targetView.car });
+    this.impactFx.update(sim, running ? dt : 0);
     this.floatingScores.update(sim, this.camera, this.safeRect);
     this.water.update(sim.city, sim.elapsed, this.camera);
     this.overpass.update(sim, dt);
@@ -810,6 +815,7 @@ export class CityRenderer {
     this.carrierView.reset();
     this.destroyerView.reset();
     this.hitFx.reset();
+    this.impactFx.reset();
     this.floatingScores.reset();
     this.water.reset();
     this.cameraRig.reset();

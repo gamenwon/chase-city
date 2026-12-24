@@ -812,6 +812,13 @@ body.busted #arrest-countdown {
 #chaos-pop.target { color: #ff4b5c; }
 #chaos-pop.delivery, #chaos-pop.parcel { color: #7cc4ff; text-shadow: 0 2px 0 #0b3a66, 0 0 14px #0009; }
 #chaos-pop.wanted { color: #fff; }
+/* 6th round: the combo grows - hot (x5), big (x10), mega (x20). */
+#chaos-pop.hot { color: #ffb02e; font-size: 29px; }
+#chaos-pop.mega { color: #ff3b2e; font-size: 38px; text-shadow: 0 2px 0 #5a0d00, 0 0 18px #ff8a2a99; animation: chaos-pop 0.32s ease-out, chaos-mega 0.6s ease-in-out 0.32s infinite alternate; }
+@keyframes chaos-mega { to { transform: scale(1.06); } }
+/* 6th round: the impact flash (render/impact-fx.js) - full screen, under
+   the HUD, faded by opacity only. */
+#impact-flash { position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: 0; mix-blend-mode: screen; }
 @keyframes chaos-pop { from { transform: scale(1.4); opacity: 0.3; } }
 #chaos-pop { transform-origin: left center; }
 #chaos-marks { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
@@ -886,9 +893,11 @@ body.busted #arrest-countdown {
 @media (max-width: 700px) {
   #chaos-pop { left: 14px; top: 212px; font-size: 22px; }
   #chaos-pop.big { font-size: 26px; }
+  #chaos-pop.hot { font-size: 24px; }
+  #chaos-pop.mega { font-size: 30px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #chaos-pop { animation: none; }
+  #chaos-pop, #chaos-pop.mega { animation: none; }
 }
 
 /* CITY CHAOS result (interface.js chaosResult). */

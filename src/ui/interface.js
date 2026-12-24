@@ -396,7 +396,9 @@ export class Interface {
     // line's - its feed entry is skipped here.)
     if (k.count >= 2 && now <= k.until) {
       text = `${k.label} ×${k.count}`;
-      kind = k.count >= 10 ? "big" : "combo";
+      // (6th round: the combo grows on screen - hot from 5, big from 10,
+      // mega from 20 - and pops again with every link.)
+      kind = k.count >= 20 ? "big mega" : k.count >= 10 ? "big" : k.count >= 5 ? "combo hot" : "combo";
     } else {
       const f = c.feed[c.feed.length - 1];
       if (f && now - f.time < 1.8 && !(sim.chaosRun && f.kind === "mission")) (text = f.text), (kind = f.kind);

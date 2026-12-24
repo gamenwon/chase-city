@@ -131,3 +131,54 @@ test("6th round: the same mission does not come round again and again (overpass 
     for (let k = 3; k < ids.length; k++) assert.ok(!(ids[k] === ids[k - 1] && ids[k] === ids[k - 2]), `${map}: three in a row ${ids[k]}`);
   }
 });
+
+// ---------------------------------------------------------------- feel --
+test("6th round: impact effects - the player's crash, a building hit, a collapse and a chain link each land on screen (render only)", async () => {
+  const { ImpactFx, IMPACT_FX } = await import("../src/render/impact-fx.js");
+  const kicks = [], rings = [], words = [];
+  const rig = { kick: (k) => kicks.push(k) };
+  const hit = { ring: () => rings.push(1), burst: () => {}, number: (t) => words.push(t) };
+  const fx = new ImpactFx(rig, hit);
+  const sim = { elapsed: 10, player: { x: 0, z: 0, y: 0 }, impacts: [], events: [], impactId: 0, eventId: 0 };
+  fx.update(sim, 1 / 60);
+  // A soft scrape: nothing. A hard crash into a police car: a kick.
+  sim.impacts.push({ id: 1, kind: "player-wall", strength: 5, x: 0, z: 0, time: 10 });
+  fx.update(sim, 1 / 60);
+  assert.equal(kicks.length, 0);
+  sim.impacts.push({ id: 2, kind: "player-police", strength: 24, x: 1, z: 0, time: 10 });
+  fx.update(sim, 1 / 60);
+  assert.equal(kicks.length, 1);
+  assert.ok(kicks[0] > 0.3 && kicks[0] <= IMPACT_FX.crashKick);
+  // A police car's own crash far away: nothing.
+  sim.impacts.push({ id: 3, kind: "police-pair", strength: 30, x: 1, z: 0, time: 10 });
+  fx.update(sim, 1 / 60);
+  assert.equal(kicks.length, 1);
+  // A building hit: kick, ring, hits left.
+  sim.structureHit = { at: 10, x: 2, z: 0, strength: 1, hitsLeft: 2 };
+  fx.update(sim, 1 / 60);
+  assert.equal(kicks.length, 2);
+  assert.equal(rings.length, 1);
+  assert.deepEqual(words, ["2 MORE"]);
+  // A collapse by the player's item: the biggest kick and a flash.
+  sim.structureFall = { at: 10, x: 5, z: 0, h: 12, byPlayer: true, item: true };
+  fx.update(sim, 1 / 60);
+  assert.ok(kicks.at(-1) > 1);
+  assert.ok(fx.flash > 0.3);
+  assert.equal(words.at(-1), "SMASH!");
+  // The flash fades within a fraction of a second.
+  for (let i = 0; i < 30; i++) fx.update(sim, 1 / 60);
+  assert.ok(fx.flash < 0.01);
+  // Chain links near the player: a growing flash, capped.
+  sim.events.push({ id: 1, type: "explosion", chainDepth: 1, x: 3, z: 0, time: 10 });
+  fx.update(sim, 1 / 60);
+  const one = fx.flash;
+  sim.events.push({ id: 2, type: "explosion", chainDepth: 6, x: 3, z: 0, time: 10 });
+  fx.update(sim, 1 / 60);
+  assert.ok(fx.flash > one && fx.flash <= IMPACT_FX.flashChainMax);
+  // The same cue is never played twice; a new run starts clean.
+  const n = kicks.length;
+  fx.update(sim, 1 / 60);
+  assert.equal(kicks.length, n);
+  fx.update({ ...sim, impacts: [...sim.impacts], impactId: 3, events: [] }, 1 / 60);
+  assert.equal(kicks.length, n, "a new sim: what was there is not replayed");
+});

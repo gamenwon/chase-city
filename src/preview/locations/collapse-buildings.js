@@ -150,7 +150,7 @@ export class BuildingCollapse {
         this.collapse(sim, i, -nx, -nz, car);
         continue;
       }
-      if (car === sim.player) sim.structureHit = { at: sim.elapsed, x: car.x, z: car.z, left: s.hp / buildingHits(b), strength: Math.min(1, dmg) };
+      if (car === sim.player) sim.structureHit = { at: sim.elapsed, x: car.x, z: car.z, left: s.hp / buildingHits(b), hitsLeft: Math.max(1, Math.ceil(s.hp / Math.max(dmg, 0.05) - 1e-6)), strength: Math.min(1, dmg) };
       // Stage 1 on the first hit (shops break on their own; a plain wall
       // cracks); dust and chips at the hit every time.
       if (s.damagedAt == null) {
@@ -194,6 +194,9 @@ export class BuildingCollapse {
     this.stats.collapsed++;
     sim.stats.buildingsCollapsed = (sim.stats.buildingsCollapsed || 0) + 1;
     const byPlayer = car === sim.player;
+    // (A cue for the screen's impact effects - render/impact-fx.js; the
+    // game reads nothing from it.)
+    sim.structureFall = { at: sim.elapsed, x: b.x, z: b.z, h: b.h || 8, byPlayer, item: byPlayer && !!(sim.blade || sim.player.giantScale > 1) };
     if (sim.chaos) chaosDestroyed(sim, "building", `building:${i}`, b.x, b.z, 0, byPlayer, groundAnchor(sim, b.x, b.z, (b.h || 8) + 2));
     // The building leaves the batch; its own copy comes down.
     e.gone = true;

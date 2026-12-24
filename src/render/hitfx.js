@@ -113,9 +113,10 @@ export class HitFx {
     g.lineJoin = "round";
     g.lineWidth = big ? 16 : 12;
     g.strokeStyle = "rgba(18,8,8,0.92)";
-    g.strokeText(text, 128, 66);
+    // (6th round: words too - "COLLAPSE!" - squeezed to the canvas.)
+    g.strokeText(text, 128, 66, 240);
     g.fillStyle = color;
-    g.fillText(text, 128, 66);
+    g.fillText(text, 128, 66, 240);
     n.tex.needsUpdate = true;
     Object.assign(n, { t0: now, life: 0.8, x, y, z, big });
     n.s.visible = true;
