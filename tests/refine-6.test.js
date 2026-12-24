@@ -1,0 +1,133 @@
+// V2.0 6th round: CHAOS MODE is about the chase, survival, free driving and
+// destruction; missions are optional extras.
+//   - an ordinary shop (hot dog, ice cream...) is no mission target, but
+//     stays a breakable building of the city
+//   - a mission without a clock that is left alone ends quietly (no fail,
+//     no penalty, the streak kept); a mission with a clock is a CHALLENGE
+//     and can still be lost
+//   - the same mission does not come round again and again
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Simulation } from "../src/game/simulation.js";
+import { mapGenerator } from "../src/world/maps.js";
+import { random } from "../scripts/autoplay.js";
+import { CHAOS_MISSION } from "../src/game/modes.js";
+import { CHAOS_RUN, nextMission, startMission } from "../src/game/chaos-run.js";
+import { CHAOS_MISSIONS, TEST_MISSIONS, MISSION_TUNING, chaosMission } from "../src/game/chaos-missions.js";
+
+function make(map, seed, vehicle = "starter") {
+  const s = new Simulation(mapGenerator(seed, map), { mission: CHAOS_MISSION, city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, stageMap: map, vehicle });
+  s.liveDestruction = true;
+  s.start();
+  return s;
+}
+// (The police stay enabled - the police mission needs them - but no car
+// is left on the road: the rules under test are the missions'.)
+const step = (s, n = 1) => {
+  for (let i = 0; i < n && !s.result; i++) {
+    s.hp = s.maxHp;
+    if (s.quiet) s.police = [];
+    s.update(1 / 60, {});
+  }
+};
+const quiet = (s) => {
+  s.quiet = true;
+  s.police = [];
+};
+function force(s, id) {
+  const run = s.chaosRun;
+  if (run.current) run.current.def.stop?.(s, run, run.current.inst);
+  run.current = null;
+  run.nextAt = 0;
+  assert.ok(startMission(s, run, chaosMission(id)), id);
+  return run.current;
+}
+
+test("6th round: an ordinary shop is no destruction mission's target; it stays a building of the city", () => {
+  assert.ok(!CHAOS_MISSIONS.some((d) => d.id === "hotdog"), "no hot dog mission in play");
+  assert.ok(TEST_MISSIONS.some((d) => d.id === "hotdog"), "kept for developer tests");
+  // The landmark mission is on the city's monuments only, never a shop.
+  const s = make("downtown", 2);
+  const shops = s.layout.buildings.filter((b) => b.brand === "hotdog" || b.brand === "icecream");
+  assert.ok(shops.length > 0, "the shops are still there");
+  for (const b of shops) assert.ok(!b.monument && !b.destructible, "an ordinary, breakable building");
+  for (let k = 0; k < 40; k++) {
+    const d = chaosMission("landmark").available(s, s.chaosRun);
+    if (d) assert.ok(d.b.monument, "a landmark is a monument");
+  }
+});
+
+test("6th round: a mission without a clock left alone ends quietly - no fail, no penalty, the streak kept; the run goes on", () => {
+  const s = make("downtown", 1);
+  quiet(s);
+  const run = s.chaosRun;
+  run.streak = 2;
+  run.lastDoneAt = s.elapsed;
+  const m = force(s, "police");
+  assert.ok(!m.inst.limit, "no clock");
+  const score = s.chaos.score;
+  step(s, Math.round((CHAOS_RUN.expire - 1) * 60));
+  assert.equal(run.current, m, "still offered before its time");
+  step(s, 3 * 60);
+  assert.notEqual(run.current, m, "gone after it was left alone");
+  assert.equal(run.expired, 1);
+  assert.equal(run.failed, 0, "not a fail");
+  assert.equal(run.streak, 2, "streak kept");
+  assert.equal(s.chaos.score >= score, true, "nothing taken away");
+  assert.equal(run.history.at(-1).how, "expired");
+  assert.ok(!s.result, "the run goes on");
+  // The next one comes after the usual breather.
+  step(s, Math.round((CHAOS_RUN.nextDelay[1] + 1) * 60));
+  assert.ok(run.current && run.current !== m, "a new mission after the breather");
+});
+
+test("6th round: a mission that is making progress is not ended at its time", () => {
+  const s = make("downtown", 1);
+  quiet(s);
+  const run = s.chaosRun;
+  const m = force(s, "police");
+  m.inst.need = 9;
+  step(s, Math.round((CHAOS_RUN.expire - 5) * 60));
+  m.inst.have = 1; // (one police car down a few seconds before its time)
+  step(s, 10 * 60);
+  assert.equal(run.current, m, "kept while it is being played");
+  step(s, (CHAOS_RUN.expireGrace + 1) * 60);
+  assert.notEqual(run.current, m, "ended once left alone again");
+});
+
+test("6th round: a mission with a clock is a CHALLENGE - it can still be lost (TIME OVER)", () => {
+  const s = make("downtown", 1);
+  quiet(s);
+  const run = s.chaosRun;
+  const m = force(s, "checkpoint");
+  assert.ok(m.inst.limit > 0);
+  step(s, Math.round((m.inst.limit + 1) * 60));
+  assert.equal(run.failed, 1);
+  assert.equal(run.expired || 0, 0);
+  assert.equal(run.history.at(-1).how, "timeout");
+});
+
+test("6th round: the same mission does not come round again and again (overpass at most twice a run, played ones weigh less)", () => {
+  assert.equal(MISSION_TUNING.overpass.repeat.maxPerRun, 2);
+  for (const map of ["downtown", "port"]) {
+    const s = make(map, 3);
+    quiet(s);
+    const run = s.chaosRun;
+    const ids = [];
+    for (let k = 0; k < 40; k++) {
+      if (run.current) {
+        ids.push(run.current.id);
+        run.current.def.stop?.(s, run, run.current.inst);
+        run.history.push({ id: run.current.id, how: "done" });
+        run.current = null;
+      }
+      nextMission(s, run);
+    }
+    const count = {};
+    for (const id of ids) count[id] = (count[id] || 0) + 1;
+    assert.ok((count.overpass || 0) <= 2, `${map}: overpass ${count.overpass}`);
+    const top = Math.max(...Object.values(count));
+    assert.ok(top / ids.length <= 0.3, `${map}: one mission ${top}/${ids.length} (${JSON.stringify(count)})`);
+    for (let k = 3; k < ids.length; k++) assert.ok(!(ids[k] === ids[k - 1] && ids[k] === ids[k - 2]), `${map}: three in a row ${ids[k]}`);
+  }
+});

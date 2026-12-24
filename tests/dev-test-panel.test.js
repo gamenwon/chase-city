@@ -36,7 +36,7 @@ test("tuning: every mission's read fields exist in the table; session values mer
   assert.deepEqual(missionTuning("delivery").time, { base: 30, perMetre: 0.2 });
   assert.equal(missionTuning("targetCar").repeat.maxPerRun, 2);
   assert.equal(missionTuning("targetCar").repeat.allowed, MISSION_TUNING.targetCar.repeat.allowed);
-  assert.deepEqual(MISSION_TUNING.buildings.quantity, [3, 5], "release table untouched");
+  assert.deepEqual(MISSION_TUNING.buildings.quantity, [2, 3], "release table untouched");
   assert.ok(Object.isFrozen(MISSION_TUNING.buildings));
   // Wrong values and fields a mission does not read are refused.
   assert.ok(setTuningSession("buildings", "quantity", [5, 2]));

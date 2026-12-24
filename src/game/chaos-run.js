@@ -43,7 +43,17 @@ export const CHAOS_RUN = Object.freeze({
   // it is there: it will not come back).
   weights: Object.freeze({ destroy: 3, combat: 2, collect: 2, deliver: 1.5, escape: 1.5 }),
   uniqueBonus: 1.5,
-  avoidRecent: 2, // the last n mission ids are not picked again (if anything else can be)
+  avoidRecent: 3, // the last n mission ids are not picked again (if anything else can be)
+  // 6th round: a mission played already this run weighs less each time
+  // (weight / (1 + repeatDecay x times played)).
+  repeatDecay: 0.6,
+  // 6th round: missions are optional. A mission without a clock that the
+  // player leaves alone ends quietly after `expire` s (no "failed", no
+  // penalty, the streak kept) - unless it made progress in the last
+  // `expireGrace` s. A mission with a clock is a CHALLENGE: its clock
+  // runs out = TIME OVER, as before.
+  expire: 75,
+  expireGrace: 20,
   // After a mission is cleared (or failed): this many seconds [min, max]
   // of free play before the next one starts. One mission at a time: none
   // is picked while the wait runs. (5th round: the wait is not shown -
@@ -100,7 +110,8 @@ export function createChaosRun(sim) {
     bestStreak: 0,
     rewards: { heal: 0, repair: 0, shield: 0, exclusive: 0, score: 0 },
     flash: null, // { text, reward, at } the completion banner
-    failed: 0, // timed missions whose clock ran out
+    failed: 0, // timed missions (CHALLENGE) whose clock ran out
+    expired: 0, // missions without a clock left alone (no penalty)
     failFlash: null, // { text, at } the last one
     nextAt: 0, // no mission is started before this (the breather)
     feed: [],
@@ -157,8 +168,9 @@ function capped(sim, run, def) {
   const max = missionTuning(def.id, run, sim.elapsed)?.repeat?.maxPerRun;
   return max != null && run.history.filter((h) => h.id === def.id && h.how !== "replaced").length >= max;
 }
-function weightOf(def) {
-  return (CHAOS_RUN.weights[def.category] || 1) * (def.repeatable ? 1 : CHAOS_RUN.uniqueBonus);
+function weightOf(def, run) {
+  const played = run ? run.history.filter((h) => h.id === def.id && h.how !== "replaced").length : 0;
+  return ((CHAOS_RUN.weights[def.category] || 1) * (def.repeatable ? 1 : CHAOS_RUN.uniqueBonus)) / (1 + CHAOS_RUN.repeatDecay * played);
 }
 
 // Pick and start the next mission. Never the same id as one of the last
@@ -234,7 +246,7 @@ export function nextMission(sim, run = sim.chaosRun, { exclude = [] } = {}) {
     for (const def of CHAOS_MISSIONS) {
       if (!ok(def) || (def.maps && !def.maps.includes(sim.mapId)) || capped(sim, run, def)) continue;
       const data = def.available(sim, run);
-      if (data) options.push({ def, data, w: weightOf(def) });
+      if (data) options.push({ def, data, w: weightOf(def, run) });
     }
     while (options.length) {
       const total = options.reduce((a, o) => a + o.w, 0);
@@ -255,7 +267,7 @@ export function startMission(sim, run, def, data = def.available(sim, run)) {
   if (!inst) return false;
   inst.startedAt = sim.elapsed;
   if (CHAOS_DEV.time != null) inst.limit = CHAOS_DEV.time > 0 ? CHAOS_DEV.time : 0;
-  run.current = { def, inst, id: def.id, category: def.category, startedAt: sim.elapsed, serial: run.serial };
+  run.current = { def, inst, id: def.id, category: def.category, startedAt: sim.elapsed, serial: run.serial, seenHave: inst.have, progressAt: sim.elapsed };
   run.recent.push(def.id);
   while (run.recent.length > CHAOS_RUN.avoidRecent) run.recent.shift();
   sim.events.push({ id: ++sim.eventId, type: "chaosMission", phase: "start", mission: def.id, time: sim.elapsed });
@@ -305,8 +317,19 @@ function breather(sim, run) {
   run.checkAt = run.nextAt;
 }
 
-// A timed mission whose clock ran out: no reward, the streak broken, the
-// next one after the same breather.
+// 6th round: a mission without a clock left alone - it simply ends, with
+// no penalty (no "failed", the streak kept), and the next one comes after
+// the breather. The run itself never depends on missions.
+function expire(sim, run) {
+  run.expired = (run.expired || 0) + 1;
+  sim.events.push({ id: ++sim.eventId, type: "chaosMission", phase: "expired", mission: run.current.id, time: sim.elapsed });
+  if (sim.events.length > 64) sim.events.shift();
+  stopMission(sim, run, "expired");
+  breather(sim, run);
+}
+
+// A timed mission (a CHALLENGE) whose clock ran out: no reward, the streak
+// broken, the next one after the same breather.
 function fail(sim, run) {
   const m = run.current, c = sim.chaos, now = sim.elapsed;
   run.failed = (run.failed || 0) + 1;
@@ -373,8 +396,10 @@ export function updateChaosRun(sim) {
     return;
   }
   m.def.tick?.(sim, run, m.inst);
+  if (m.inst.have !== m.seenHave) (m.seenHave = m.inst.have), (m.progressAt = now);
   if (m.inst.have >= m.inst.need) return complete(sim, run);
   if (m.inst.limit && now - m.startedAt >= m.inst.limit) return fail(sim, run);
+  if (!m.inst.limit && now - m.startedAt >= CHAOS_RUN.expire && now - (m.progressAt ?? m.startedAt) >= CHAOS_RUN.expireGrace) return expire(sim, run);
   if (now >= run.checkAt) {
     run.checkAt = now + CHAOS_RUN.checkEvery;
     if (!m.def.valid(sim, run, m.inst)) {
@@ -404,6 +429,9 @@ export function chaosRunView(sim) {
     wait,
     // (A timed mission: its clock.)
     time: limit ? { left: Math.max(0, limit - (sim.elapsed - m.startedAt)), total: limit } : null,
+    // (6th round: a mission with a clock is a CHALLENGE - the only kind
+    // that can be lost; the others are optional and simply end.)
+    challenge: !!limit,
     failed: run.failed || 0,
     completed: run.completed,
     elapsed: sim.elapsed,

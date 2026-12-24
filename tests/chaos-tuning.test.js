@@ -10,8 +10,9 @@ import { createLayout } from "../src/world/layout.js";
 import { CHAOS_MISSIONS, TEST_MISSIONS, MISSION_TUNING, MISSION_STAGES, missionTuning, chaosMission } from "../src/game/chaos-missions.js";
 import { nextMission, startMission } from "../src/game/chaos-run.js";
 
-test("one tuning entry per mission (14, plus the test missions), with quantity, time, vehicles and repeat; no stage overrides yet", () => {
-  assert.equal(CHAOS_MISSIONS.length, 14);
+test("one tuning entry per mission (13 in play, plus the test missions - the hot dog shop one since the 6th round), with quantity, time, vehicles and repeat; no stage overrides yet", () => {
+  assert.equal(CHAOS_MISSIONS.length, 13);
+  assert.ok(TEST_MISSIONS.some((d) => d.id === "hotdog") && !CHAOS_MISSIONS.some((d) => d.id === "hotdog"), "an ordinary shop is no mission target");
   assert.deepEqual(Object.keys(MISSION_TUNING).sort(), [...CHAOS_MISSIONS, ...TEST_MISSIONS].map((d) => d.id).sort());
   for (const d of [...CHAOS_MISSIONS, ...TEST_MISSIONS]) {
     const T = MISSION_TUNING[d.id];
@@ -19,8 +20,10 @@ test("one tuning entry per mission (14, plus the test missions), with quantity, 
     assert.equal(d.repeatable, T.repeat.allowed, d.id);
   }
   assert.equal(MISSION_STAGES.length, 0);
-  // The numbers the missions used before.
-  assert.deepEqual(MISSION_TUNING.buildings.quantity, [3, 5]);
+  // The numbers the missions use (6th round: buildings 2-3, overpass at
+  // most twice a run).
+  assert.deepEqual(MISSION_TUNING.buildings.quantity, [2, 3]);
+  assert.equal(MISSION_TUNING.overpass.repeat.maxPerRun, 2);
   assert.deepEqual(MISSION_TUNING.police.quantity, [2, 4]);
   assert.deepEqual(MISSION_TUNING.chain.quantity, [2, 3]);
   assert.deepEqual(MISSION_TUNING.bigCoins.quantity, [3, 5]);

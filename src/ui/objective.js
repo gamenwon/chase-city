@@ -61,7 +61,9 @@ export function objectiveView(sim) {
       // no countdown: the run's own clock and count, as at its start.)
       if (!v.need) return { label: "CHAOS MODE", value: formatTime(sim.elapsed), bar: null, time: null, note: `✔ ${v.completed}`, chaos: true, free: true };
       return {
-        label: v.title,
+        // (6th round: a mission with a clock is a CHALLENGE - the only kind
+        // that can be lost - and says so.)
+        label: v.challenge ? `도전 · ${v.title}` : v.title,
         value: `${Math.min(v.have, v.need)} / ${v.need}`,
         bar: v.need > 1 ? { share: Math.min(1, v.have / v.need), kind: "progress" } : null,
         // (A timed mission - a checkpoint run, a delivery, a chase: its clock.)

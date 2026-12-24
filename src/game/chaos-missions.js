@@ -78,14 +78,16 @@ function detonate(sim, m, b) {
 //              never does: nothing is rebuilt), and at most how many
 //              times in one run (null: no cap)
 //   + per mission: targetCar hits (bar segments) and spawn distance band.
+// (6th round: buildings 3-5 -> 2-3 - each still takes 2-4 hits; the
+// overpass at most twice a run - it had become a third of all missions.)
 export const MISSION_TUNING = Object.freeze({
   hotdog: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
   rumWarehouse: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
   landmark: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
   gasStation: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
   lighthouse: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
-  buildings: Object.freeze({ quantity: Object.freeze([3, 5]), time: null, vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
-  overpass: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: null }) }),
+  buildings: Object.freeze({ quantity: Object.freeze([2, 3]), time: null, vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
+  overpass: Object.freeze({ quantity: 1, time: null, vehicles: 0, repeat: Object.freeze({ allowed: false, maxPerRun: 2 }) }),
   police: Object.freeze({ quantity: Object.freeze([2, 4]), time: null, vehicles: 0, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
   boss: Object.freeze({ quantity: 1, time: null, vehicles: 1, repeat: Object.freeze({ allowed: true, maxPerRun: null }) }),
   // (5th round: real explosive drums on the road - quantity is how many;
@@ -236,6 +238,9 @@ const timeOf = (t, { metres = 0, coins = 0 } = {}) => (t == null ? 0 : typeof t 
 
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// (The buildings mission: how much nearer another building must be before
+// the marker moves to it.)
+const MARKER_SWITCH = 25;
 const pickInt = (sim, [a, b]) => a + Math.floor(sim.random() * (b - a + 1));
 const pick = (sim, list) => list[Math.floor(sim.random() * list.length)];
 // The car down at a spot (within `up` m of the ground there), not on the
@@ -383,7 +388,6 @@ export const CHAOS_MISSIONS = Object.freeze([
     valid: (sim, run, m) => m.have > 0 || (live(sim) && !run.gone.some((q) => q.kind === "gas" && !q.byPlayer && dist(q, m.g) < 30 && q.at >= m.startedAt)),
     markers: (sim, run, m) => [{ x: m.g.x, z: m.g.z, y: 6, label: "GAS" }],
   }),
-  buildingMission({ id: "hotdog", title: "핫도그 가게 파괴", test: (b) => b.brand === "hotdog", reward: "exclusive" }),
   buildingMission({ id: "rumWarehouse", title: "럼 창고 파괴", test: (b) => b.brand === "rum" || b.distillery || b.barrelStore, reward: "repair" }),
   // (5th round: the city's monuments - world/monuments.js - only. The
   // shops with a rooftop sculpture and PORT's landmark shops are shops.)
@@ -428,10 +432,18 @@ export const CHAOS_MISSIONS = Object.freeze([
       m.have = Math.min(m.need, m.have + 1);
     },
     valid: (sim, run, m) => m.have >= m.need || (live(sim) && buildingTargets(sim, run, () => true).length >= m.need - m.have),
-    // (The nearest few that still stand.)
+    // (The nearest one that still stands - and it stays the one pointed
+    // at while the player works on it: 6th round, the marker used to hop
+    // between neighbouring buildings every frame as the car turned, so
+    // the guide never settled. Another one takes over only once it is
+    // MARKER_SWITCH m nearer.)
     markers(sim, run, m) {
       const p = sim.player;
-      return buildingTargets(sim, run, () => true).filter((b) => !m.hit.has(bKey(b))).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, 1).map((b) => ({ x: b.x, z: b.z, y: (b.h || 8) + 2, label: "BUILDING" }));
+      const list = buildingTargets(sim, run, () => true).filter((b) => !m.hit.has(bKey(b)));
+      let near = null;
+      for (const b of list) if (!near || dist(b, p) < dist(near, p)) near = b;
+      if (!m.focus || !list.includes(m.focus) || (near && dist(near, p) + MARKER_SWITCH < dist(m.focus, p))) m.focus = near;
+      return m.focus ? [{ x: m.focus.x, z: m.focus.z, y: (m.focus.h || 8) + 2, label: "BUILDING" }] : [];
     },
   }),
   Object.freeze({
@@ -792,7 +804,11 @@ const HIDDEN_OBJECT = Object.freeze({
     sim.hiddenObjects = (sim.hiddenObjects || []).filter((o) => o.found);
   },
 });
-export const TEST_MISSIONS = Object.freeze([HIDDEN_OBJECT]);
+// 6th round: an ordinary shop (the hot dog stand, the ice-cream parlour...)
+// is no destruction mission's target any more - it stays a building of the
+// city, as breakable as ever. Its mission is kept for developer tests only.
+const HOTDOG = buildingMission({ id: "hotdog", title: "핫도그 가게 파괴", test: (b) => b.brand === "hotdog", reward: "exclusive" });
+export const TEST_MISSIONS = Object.freeze([HIDDEN_OBJECT, HOTDOG]);
 
 export const chaosMission = (id) => CHAOS_MISSIONS.find((d) => d.id === id) || TEST_MISSIONS.find((d) => d.id === id) || null;
 

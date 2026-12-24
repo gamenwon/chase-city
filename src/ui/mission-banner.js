@@ -104,9 +104,10 @@ export class BannerQueue {
   }
   startCard(run, sim = this.sim) {
     const m = run.current;
-    // (Numbered by missions started: a lost one still took its number.)
-    const n = run.completed + (run.failed || 0) + 1;
-    return { kind: "start", title: `MISSION ${pad(n)}`, sub: m.def.title(m.inst), place: sim ? missionPlace(sim, run, m) : "", extra: "", len: BANNER.start, mission: m.id, serial: m.serial };
+    // (Numbered by missions started: a lost or skipped one still took its
+    // number. 6th round: a mission with a clock is a CHALLENGE.)
+    const n = run.completed + (run.failed || 0) + (run.expired || 0) + 1;
+    return { kind: "start", title: `${m.inst.limit ? "CHALLENGE" : "MISSION"} ${pad(n)}`, sub: m.def.title(m.inst), place: sim ? missionPlace(sim, run, m) : "", extra: "", len: BANNER.start, mission: m.id, serial: m.serial };
   }
   clearCard(sim, run) {
     const f = run.flash;
