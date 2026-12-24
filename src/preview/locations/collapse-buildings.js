@@ -1,27 +1,29 @@
-// Cumulative building damage (map review pass; destruction balance pass).
-// Every solid building has a structure (hp) that grows with its size: its
-// footprint and, more, its height (COLLAPSE.hp x sqrt(area / 49 m2) x
-// (height / 7 m)^0.7, capped). Hits wear it down:
-//   stage 1   the first hit that does damage: the ground floor gives (its
+// Cumulative building damage (map review pass; destruction balance pass;
+// V2.0 6th round: by hits, game/destruction.js).
+// Every solid building takes a number of hits that grows with its size
+// (buildingHits: 2 small, 3 mid, 4 big; a landmark 4 - the coupe's count).
+// Hits wear it down:
+//   stage 1   the first hit that counts: the ground floor gives (its
 //             shopfront smashes, storefronts.js; a building with no shop
-//             gets a cracked ground floor). Every further damaging hit
-//             throws dust and chips off the wall.
-//   stage 2   the structure gone: the whole thing comes down: it shudders,
+//             gets a cracked ground floor). Every further hit throws dust
+//             and chips off the wall.
+//   stage 2   no hits left: the whole thing comes down: it shudders,
 //             the upper floors drop and lean the way it was hit and it
 //             settles as a low slab on a heap of rubble, with a big dust
 //             cloud, flying chunks and a camera shake. Cars beside it
 //             (police, civilians, the target, the player) are hit by the
 //             falling debris; parked cars and props around are thrown.
-// A hit's damage: (closing speed - COLLAPSE.min) x the car's structure
-// power (vehicles.js structurePower: weight x destruction power,
-// square-rooted; the BULLDOZER blade on top). So a faster hit, a heavier
-// and more destructive car and a smaller building all mean fewer hits; a
-// slow touch does nothing. Only a fresh hit counts: a car pressed against
-// the wall, or scraping along it, does no more damage until it has
-// backed off and come again (COLLAPSE.rearm), and one building takes at
-// most one hit per COLLAPSE.gap. The police follow the same rules (their
-// cars ram buildings too). Explosions close by weaken a building
-// (COLLAPSE.blast) but never bring it down on their own.
+// What one hit takes off: destruction.js hitValue - the car's factor
+// ((weight x destruction power)^1/4: heavy machines need about one hit
+// fewer, the MINI about one more), a little for speed, and the
+// destruction items (BULLDOZER blade head-on, GIANT): an ordinary
+// building in one hit. A slow touch does nothing. Only a fresh hit
+// counts: a car pressed against the wall, or scraping along it, does no
+// more damage until it has backed off and come again (COLLAPSE.rearm),
+// and one building takes at most one hit per COLLAPSE.gap. The police
+// follow the same rules (their cars ram buildings too). Explosions close
+// by count as part of a hit (DESTRUCTION.blast) and can bring a building
+// down: chain reactions take the street with them.
 //
 // Mobile: no physics on buildings. The building's own mesh is copied and
 // keyframed (scale and tilt about its base), a handful of rubble boxes,
@@ -32,21 +34,29 @@ import { hurt } from "../../game/durability.js";
 import { hurtDestroyerEnv } from "../../game/destroyer.js";
 import { chaosDestroyed } from "../../game/chaos.js";
 import { groundAnchor } from "../../game/scorefx.js";
-import { structurePower } from "../../game/vehicles.js";
-import { bladeFactor } from "../../game/abilities.js";
+import { bladeFactor, abilityActive } from "../../game/abilities.js";
+import { DESTRUCTION, hitValue } from "../../game/destruction.js";
 
-// hp       the structure of a 7 x 7 m, 7 m tall building
+// hp       a 7 x 7 m, 7 m tall building's size measure (buildingHp)
 // cap      the most a building's size multiplies it by
 // min      closing speed (m/s) below which a hit does nothing
 // gap      s between two hits on one building
 // rearm    s a car must have been off a building before it hits it again
-// blast    damage at the centre of a strength-1 blast (never the last hp)
-export const COLLAPSE = Object.freeze({ hp: 48, cap: 3, min: 8, gap: 0.6, rearm: 0.25, blast: 20 });
-// A building's structure (hp) by its size.
+export const COLLAPSE = Object.freeze({ hp: 48, cap: 3, min: DESTRUCTION.min, gap: 0.6, rearm: 0.25 });
+// A building's size measure (footprint and, more, height).
 export const buildingHp = (b) => COLLAPSE.hp * Math.min(COLLAPSE.cap, Math.sqrt(Math.max(1, b.w * b.d) / 49) * Math.pow(Math.max(3, b.h || 7) / 7, 0.7));
-// The damage one hit does (closing: m/s into the face; power: the car's
-// structure power).
-export const hitDamage = (closing, power) => Math.max(0, closing - COLLAPSE.min) * power;
+// The hits (coupe) it takes: 2 small, 3 mid, 4 big; a landmark 4.
+export const buildingHits = (b) => (b.monument ? DESTRUCTION.landmark : buildingHp(b) <= DESTRUCTION.small ? 2 : buildingHp(b) <= DESTRUCTION.mid ? 3 : 4);
+// What one hit takes off (closing: m/s into the face; mass, env: the
+// car's; item: the destruction items' factor).
+export const hitDamage = (closing, mass = 1, env = 1, item = 1) => hitValue(closing, mass, env, item);
+// The player's destruction items on a hit in direction (nx, nz) from the
+// car: the BULLDOZER blade (or ARMORED under SHIELD) head-on, GIANT.
+export function itemFactor(sim, nx, nz) {
+  let k = bladeFactor(sim, nx, nz);
+  if (abilityActive(sim, "giant")) k *= DESTRUCTION.giant;
+  return k;
+}
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const fallIn = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t);
 
@@ -94,8 +104,8 @@ export class BuildingCollapse {
   // The building's damage state (its structure on first use).
   stateOf(i) {
     let s = this.state.get(i);
-    if (!s) this.state.set(i, (s = { hp: buildingHp(this.layout.buildings[i]) }));
-    s.hp ??= buildingHp(this.layout.buildings[i]);
+    if (!s) this.state.set(i, (s = { hp: buildingHits(this.layout.buildings[i]) }));
+    s.hp ??= buildingHits(this.layout.buildings[i]);
     return s;
   }
   // Each car each step. mass, env: its weight and destruction power.
@@ -130,9 +140,9 @@ export class BuildingCollapse {
       const s = this.stateOf(i);
       if (s.collapsing) continue;
       if (s.lastHit != null && sim.elapsed - s.lastHit < COLLAPSE.gap) continue;
-      // (The player's BULLDOZER blade head-on hits harder.)
-      const blade = car === sim.player ? bladeFactor(sim, -nx, -nz) : 1;
-      const dmg = hitDamage(closing, structurePower(mass, env) * blade);
+      // (The player's destruction items: BULLDOZER blade head-on, GIANT.)
+      const item = car === sim.player ? itemFactor(sim, -nx, -nz) : 1;
+      const dmg = hitDamage(closing, mass, env, item);
       s.lastHit = sim.elapsed;
       s.hp -= dmg;
       s.hits = (s.hits || 0) + 1;
@@ -140,6 +150,7 @@ export class BuildingCollapse {
         this.collapse(sim, i, -nx, -nz, car);
         continue;
       }
+      if (car === sim.player) sim.structureHit = { at: sim.elapsed, x: car.x, z: car.z, left: s.hp / buildingHits(b), strength: Math.min(1, dmg) };
       // Stage 1 on the first hit (shops break on their own; a plain wall
       // cracks); dust and chips at the hit every time.
       if (s.damagedAt == null) {
@@ -153,20 +164,26 @@ export class BuildingCollapse {
       sim.city?.events.push({ id: ++sim.city.eventId, type: "prop", action: "break", x: wx, z: wz, strength: 12, sound: "crack" });
     }
   }
-  // An explosion close by (runtime.blast): the buildings within reach are
-  // weakened (shaken, never brought down by it alone: at least 1 hp left).
+  // An explosion close by (runtime.blast): the buildings within reach take
+  // part of a hit (DESTRUCTION.blast x strength x falloff) and come down
+  // when none is left - credited to the player when the blast was part of
+  // the player's scene (attribution.js: the event's attr).
   blast(sim, e, R, k) {
     if (e.rubble) return;
     const reach = R * 0.55, L = this.layout.buildings;
     for (let i = 0; i < L.length; i++) {
       const b = L[i];
-      if (b.destructible) continue;
+      if (b.destructible || !this.world?.entries?.[i]) continue;
       const d = Math.hypot(Math.max(0, Math.abs(e.x - b.x) - b.w / 2), Math.max(0, Math.abs(e.z - b.z) - b.d / 2));
       if (d >= reach) continue;
       const s = this.stateOf(i);
       if (s.collapsing) continue;
-      s.hp = Math.max(Math.min(s.hp, 1), s.hp - COLLAPSE.blast * (1 - d / reach) * k);
+      s.hp -= DESTRUCTION.blast * (1 - d / reach) * Math.min(2, k);
       s.damagedAt ??= sim.elapsed;
+      if (s.hp <= 1e-6) {
+        const dx = b.x - e.x, dz = b.z - e.z, l = Math.hypot(dx, dz) || 1;
+        this.collapse(sim, i, dx / l, dz / l, e.attr ? sim.player : null);
+      }
     }
   }
   collapse(sim, i, fx, fz, car) {

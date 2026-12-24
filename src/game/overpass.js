@@ -39,7 +39,7 @@ import { awardCoins } from "./coins.js";
 // ordinary ones; the plain pillars are tougher (about three hard hits) but
 // no longer unbreakable. Police cars wear them down too (mass 1.2), and
 // blasts near them count, so a chain of explosions can bring a span down.
-export const PILLAR = Object.freeze({ health: 100, strong: 150, hitMin: 5, hitScale: 4.4, power: 20, powerBonus: 1.7, strongScale: 0.75, blast: 125, collapseAt: 2, fall: 1.1 });
+export const PILLAR = Object.freeze({ health: 100, strong: 150, hitMin: 5, hitScale: 4.4, power: 18, powerBonus: 1.7, strongScale: 0.75, blast: 125, collapseAt: 2, fall: 1.1 });
 
 export function createOverpasses(layout) {
   return (layout.overpasses || []).map((op, id) => {
@@ -159,7 +159,10 @@ export function hitPillar(sim, pillar, impact, mass = 1) {
   // The striped (weak) pillars give much sooner; a really hard hit on one
   // takes it out at once.
   let dmg = (impact - PILLAR.hitMin * 0.5) * PILLAR.hitScale * mass;
-  if (pillar.weak && impact * mass >= PILLAR.power) dmg *= PILLAR.powerBonus;
+  // (6th round: the one-hit test uses the car's hit factor, mass^1/2 -
+  // destruction.js carFactor - so the MINI at full speed takes a striped
+  // pillar out too, as the coupe does; the heavy machines no more easily.)
+  if (pillar.weak && impact * Math.sqrt(Math.max(0, mass)) >= PILLAR.power) dmg *= PILLAR.powerBonus;
   if (!pillar.weak) dmg *= PILLAR.strongScale;
   pillar.health -= dmg;
   pillar.lastHit = sim.elapsed;

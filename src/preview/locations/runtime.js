@@ -513,7 +513,7 @@ export class LocationsRuntime {
       const wx = f.b.x + f.nx * (f.half + 0.1), wz = f.b.z + f.nz * (f.half + 0.1);
       if (Math.hypot(wx - e.x, wz - e.z) < R * 0.55) this.storefronts.breakFace(sim, f, 8 + 6 * s);
     }
-    // Buildings close by are shaken (weakened, never brought down by it).
+    // Buildings close by take part of a hit (and may come down).
     this.buildingCollapse?.blast(sim, e, R, s);
   }
   touchGas(sim, car, radius, speed) {

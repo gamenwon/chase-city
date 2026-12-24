@@ -17,11 +17,12 @@
 import * as THREE from "three";
 import { B, cyl, bake } from "./parts.js";
 import { awardCoins } from "../../game/coins.js";
-import { structurePower } from "../../game/vehicles.js";
+import { hitValue } from "../../game/destruction.js";
+import { itemFactor } from "./collapse-buildings.js";
 
 // (min, scale, rearm: a ram's damage, (closing - min) x scale x power, and
 // how long a car must be off the tower before it can hit it again.)
-export const LIGHTHOUSE = Object.freeze({ stage1: 30, stage2: 65, hp: 100, height: 22, r: 3.2, blast: 3.2, min: 6, scale: 1.6, rearm: 0.25 });
+export const LIGHTHOUSE = Object.freeze({ stage1: 30, stage2: 65, hp: 100, height: 22, r: 3.2, blast: 3.2, min: 6, hits: 4, rearm: 0.25 });
 const RED = 0xc8302a, WHITE = 0xf4f1ea, STONE = 0xa89a84, DARK = 0x2a2624, SOOT = 0x3b3633;
 
 function tower(g) {
@@ -222,9 +223,13 @@ export class Lighthouse {
     const closing = Math.max(into(car), pv && now - pv.t <= 0.1 ? into(pv) : 0);
     if (closing <= LIGHTHOUSE.min) return;
     this.hitCool.set(car, now + 0.45);
+    // (6th round: by hits, as the buildings - destruction.js. The tower's
+    // 100 is LIGHTHOUSE.hits hits of the coupe; the MINI needs one more,
+    // the heavy machines one fewer; BULLDOZER / GIANT bring it down.)
     const st = car === sim.player ? sim.vehicle?.stats || {} : null;
-    const power = st ? structurePower(st.mass || 1, st.env || 1) : structurePower(1.2, 1);
-    this.damage(sim, (closing - LIGHTHOUSE.min) * LIGHTHOUSE.scale * power, car.x, car.z, 0);
+    const item = st ? itemFactor(sim, -dx / (d || 1), -dz / (d || 1)) : 1;
+    const v = st ? hitValue(closing, st.mass || 1, st.env || 1, item) : hitValue(closing, 1.2, 1);
+    this.damage(sim, (v * LIGHTHOUSE.hp) / LIGHTHOUSE.hits, car.x, car.z, 0);
   }
   // Blasts nearby (kegs, cars, the gas depot...).
   watch(sim) {
