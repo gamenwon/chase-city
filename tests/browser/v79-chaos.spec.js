@@ -147,7 +147,9 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a CHAOS run
   expect(v.serial).toBe(before.serial + 1);
   expect(v.id).not.toBe("police");
   await expect(banner).toHaveClass(/start/, { timeout: 15000 });
-  await expect(banner.locator(".mb-title")).toHaveText(`MISSION ${String(v.done + 1).padStart(2, "0")}`);
+  // (6th round: a mission with a clock is announced as a CHALLENGE.)
+  const timed = await page.evaluate(() => !!window.__CHASE__.sim.chaosRun.current?.inst?.limit);
+  await expect(banner.locator(".mb-title")).toHaveText(`${timed ? "CHALLENGE" : "MISSION"} ${String(v.done + 1).padStart(2, "0")}`);
 
   // Wrecked: the results.
   await page.evaluate(() => {
