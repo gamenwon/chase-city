@@ -363,7 +363,7 @@ function ram(veh, item, setupTarget, V = 18, secs = 1.4) {
   step(s, 45, () => place(s, at, ln, 0));
   const target = setupTarget(s, at, ln);
   place(s, at, ln, V);
-  let before = V, minAfter = Infinity, hitAt = null;
+  let before = V, minAfter = Infinity, hitAt = null, minAll = V;
   const hp0 = s.hp;
   for (let i = 0; i < secs * 60; i++) {
     const sp0 = Math.hypot(s.player.vx, s.player.vz);
@@ -371,8 +371,9 @@ function ram(veh, item, setupTarget, V = 18, secs = 1.4) {
     const sp = Math.hypot(s.player.vx, s.player.vz);
     if (hitAt == null && sp < sp0 - 1.2) (hitAt = i), (before = sp0);
     if (hitAt != null && i - hitAt < 20) minAfter = Math.min(minAfter, sp);
+    minAll = Math.min(minAll, sp);
   }
-  return { s, target, keep: hitAt == null ? 1 : minAfter / before, hpLoss: hp0 - s.hp };
+  return { s, target, keep: hitAt == null ? 1 : minAfter / before, hpLoss: hp0 - s.hp, minAll };
 }
 const policeAhead = (s, at, ln) => {
   const c = s.police[0];
@@ -428,8 +429,11 @@ test("BULLDOZER vs plain ARMORED: head-on police destroyed and the truck keeps i
   assert.ok(a1.s.events.some((e) => e.type === "item" && e.item === "bulldozer" && e.phase === "hit"), "sparks where it strikes");
   const w0 = ram("armored", null, wreckAhead), w1 = ram("armored", "bulldozer", wreckAhead);
   const moved = (r) => Math.hypot(r.target.w.x - r.target.x, r.target.w.z - r.target.z);
-  assert.ok(moved(w1) > 3 && moved(w0) < 0.5, `wreck shoved ${moved(w0).toFixed(1)} -> ${moved(w1).toFixed(1)}`);
-  assert.ok(w1.keep > w0.keep + 0.3, `wreck: ${w0.keep.toFixed(2)} -> ${w1.keep.toFixed(2)}`);
+  // (5th round: the plain ARMORED shoves a wreck aside too - abilities.js
+  // ARMOR_PLOW - losing speed on it; the blade pushes it further and keeps
+  // the truck's speed.)
+  assert.ok(moved(w1) > 3 && moved(w1) > moved(w0), `wreck shoved ${moved(w0).toFixed(1)} -> ${moved(w1).toFixed(1)}`);
+  assert.ok(w1.keep > 0.85 && w1.minAll > w0.minAll + 2, `wreck: lowest speed ${w0.minAll.toFixed(1)} -> ${w1.minAll.toFixed(1)} m/s`);
   assert.ok(!inSolid(w1.s, w1.target.w, 0.3) || w1.target.w.solid, "the wreck lies at a valid spot");
   // Side and rear: the blade does nothing.
   const s = make("armored");

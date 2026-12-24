@@ -99,7 +99,20 @@ function worldShot(view, sim, mark) {
   dx /= len;
   dz /= len;
   const camera = new THREE.PerspectiveCamera(42, PORTRAIT.width / PORTRAIT.height, 0.5, 600);
-  camera.position.set(mark.x + dx * d * 0.8, (mark.level ? 7 : 0) + ty * 0.7 + d * 0.55, mark.z + dz * d * 0.8);
+  const cy = (mark.level ? 7 : 0) + ty * 0.7 + d * 0.55;
+  // (5th round: never from inside a building - a black picture: the
+  // player's side first, then round the object till the camera is clear.)
+  const inside = (x, z) => (sim.layout?.buildings || []).some((b) => cy < (b.baseY || 0) + (b.h || 8) + 1 && Math.abs(x - b.x) < b.w / 2 + 1 && Math.abs(z - b.z) < b.d / 2 + 1);
+  for (let k = 0; k < 8; k++) {
+    const a = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 4), c = Math.cos(a), s = Math.sin(a);
+    const ux = dx * c - dz * s, uz = dx * s + dz * c;
+    if (!inside(mark.x + ux * d * 0.8, mark.z + uz * d * 0.8)) {
+      dx = ux;
+      dz = uz;
+      break;
+    }
+  }
+  camera.position.set(mark.x + dx * d * 0.8, cy, mark.z + dz * d * 0.8);
   camera.lookAt(mark.x, Math.max(1.5, ty * 0.42), mark.z);
   return snap(view.renderer, view.scene, camera);
 }

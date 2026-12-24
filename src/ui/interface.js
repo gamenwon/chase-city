@@ -17,6 +17,31 @@ const SLOT_ICONS = {
 };
 export { formatTime };
 const credits = (n) => `${Math.round(n).toLocaleString("ko-KR")} 코인`;
+// The CHAOS callout's place: under the objective card at the left, moved
+// down past any of the centred panels its line would cross.
+const POP_CLEAR = ["#objective", "#escape-guidance", "#notice", "#mission-banner"];
+function placePop(pop) {
+  const ob = document.getElementById("objective")?.getBoundingClientRect();
+  let top = ob && ob.height ? Math.round(ob.bottom + 8) : null;
+  if (top == null) {
+    if (pop.style.top) pop.style.top = "";
+    return;
+  }
+  const r = pop.getBoundingClientRect();
+  const h = r.height || 30;
+  const boxes = [];
+  for (const sel of POP_CLEAR) {
+    const e = document.querySelector(sel);
+    if (!e || e.hidden || !e.textContent.trim() || e.classList.contains("out")) continue;
+    const b = e.getBoundingClientRect();
+    if (b.width > 2 && b.height > 2) boxes.push(b);
+  }
+  boxes.sort((a, b) => a.top - b.top);
+  for (const b of boxes) if (r.left < b.right + 6 && r.right > b.left - 6 && top < b.bottom + 4 && top + h > b.top - 4) top = Math.round(b.bottom + 8);
+  const t = `${top}px`;
+  if (pop.style.top !== t) pop.style.top = t;
+}
+
 export class Interface {
   // bestKey: where the best score is saved (developer mode: its own).
   constructor({ bestKey = "chase-city-best" } = {}) {
@@ -381,13 +406,19 @@ export class Interface {
       E.popKey = text;
       E.pop.textContent = text;
       E.pop.className = kind;
-      // (Under the objective card, whatever its height: the CHAOS MODE card
-      // has an extra line, and a fixed offset put the callout under it.)
-      const ob = document.getElementById("objective")?.getBoundingClientRect();
-      E.pop.style.top = ob && ob.height ? `${Math.round(ob.bottom + 8)}px` : "";
       E.pop.style.animation = "none";
       void E.pop.offsetWidth;
       E.pop.style.animation = "";
+      E.popPlacedAt = -1;
+    }
+    // (Under the objective card, whatever its height - the CHAOS MODE card
+    // has an extra line - and, 5th round, never over the guide panel, a
+    // notice or the centred mission card: on a narrow screen the callout
+    // drops below whichever of them it would cross. Checked a few times a
+    // second while shown: those come and go.)
+    if (text && !E.pop.hidden && (E.popPlacedAt < 0 || now - E.popPlacedAt > 0.2 || now < E.popPlacedAt)) {
+      E.popPlacedAt = now;
+      placePop(E.pop);
     }
     E.box.hidden = !!sim.result;
     // Edge arrows (ui/edge-markers.js: kept off the HUD and apart, aimed

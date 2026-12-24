@@ -185,13 +185,15 @@ export const VEHICLES = Object.freeze({
     // police damage already from frontHit m/s, since
     // it is the slow one; police shoving it lose pushResist of their push.
     // No climbing: getting over obstacles stays the MONSTER's.)
-    // (5th round: harder in plain driving - impact 2.2 -> 2.6 against cars,
-    // still under the MONSTER's 3.2 (env 1.8 kept: a big tree still stops it
-    // slow, buildings as before) - and plow: wrecks in its
+    // (5th round: harder in plain driving - impact 2.2 -> 2.3 against cars:
+    // more damage per ram, though a police car still survives one head-on
+    // ram at speed, which only the MONSTER (3.2) and the items manage; env
+    // 1.8 kept: a big tree still stops it slow, buildings as before - and
+    // plow: wrecks in its
     // path shoved aside as it comes at them, and with BULLDOZER or SHIELD
     // on it drives through what can be destroyed without stopping;
     // abilities.js ARMOR_PLOW.)
-    stats: { plow: true, radius: 1.2, retain: 0.7, knockResist: 0.9, impact: 2.6, env: 1.8, frontal: 1.6, frontalEnv: 1.3, frontArc: 0.7, frontHit: 6, pushResist: 0.6, grip: 16, turnRate: 2.5, steerResponse: 5, roll: 0.02, engine: { pitch: 0.65, gain: 1.15 } },
+    stats: { plow: true, radius: 1.2, retain: 0.7, knockResist: 0.9, impact: 2.3, env: 1.8, frontal: 1.6, frontalEnv: 1.3, frontArc: 0.7, frontHit: 6, pushResist: 0.6, grip: 16, turnRate: 2.5, steerResponse: 5, roll: 0.02, engine: { pitch: 0.65, gain: 1.15 } },
   }),
   // V2.0 data-only sample (not in the collection).
   boxy: Object.freeze({

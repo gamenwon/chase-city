@@ -2032,3 +2032,25 @@ body:not(.playing) #dock { visibility: hidden; }
 .dev-tune-row label { display: flex; flex-direction: column; flex: 1 1 70px; font-size: 10px; color: #9fb6b1; }
 .dev-tune-row input { width: 100%; box-sizing: border-box; font: 11px monospace; }
 .dev-tune-row input.changed { border-color: #ffcf19; color: #ffcf19; }
+
+/* ================= 5th round: safe HUD layout =================
+   A long mission name (랜드마크 파괴 · 크라운 스파이어 ...) stays inside the
+   card: one line, cut with an ellipsis, never spilling over the score or
+   the pause button on a narrow phone. The card itself stays clear of the
+   safe-area insets. */
+#objective { max-width: calc(100vw - 2 * (max(8px, var(--sal), var(--sar, 0px)) + 78px)); box-sizing: border-box; }
+#objective .obj-row { min-width: 0; max-width: 100%; }
+#objective small#obj-label, #objective .obj-note {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#objective small#obj-label { letter-spacing: 1px; }
+/* The callout under the card (interface.js placePop moves it down past the
+   centred panels): never wider than the screen. */
+#chaos-pop { max-width: calc(100vw - 2 * max(10px, var(--sal))); overflow: hidden; text-overflow: ellipsis; }
+/* The centred mission card: inside the safe area and above the dock. */
+#mission-banner { max-width: calc(100vw - max(12px, var(--sal)) - max(12px, var(--sar, 0px))); box-sizing: border-box; }
+#mission-banner .mb-title, #mission-banner .mb-place { overflow-wrap: anywhere; }
