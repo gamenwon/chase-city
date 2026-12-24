@@ -1373,6 +1373,8 @@ body.in-menu #final-countdown { visibility: hidden; }
   flex: 0 0 auto; margin: 0; padding: 6px 14px; border-radius: 6px;
   border: 2px solid #34505a; background: #10262d; color: #b9cfca;
   font: 800 12px/1.2 "Barlow Condensed", Impact, sans-serif; letter-spacing: 1px; cursor: pointer;
+  /* (6th round: a finger-sized target - it was 30 px tall on a phone.) */
+  min-height: 44px;
 }
 .home-tabs button[aria-selected="true"] { background: #ffcf19; border-color: #ffcf19; color: #102a32; }
 .hm-card.done .hm-num::after { content: "✓"; display: block; font-size: 0.6em; color: #3fd07a; line-height: 1; }
