@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { writeFileSync, mkdirSync } from "node:fs";
+import { stage } from "../browser-support/pin-stage.js";
 
 // Pin arrest in the real game page: a moment recorded on the code before the
 // fix (the player boxed in by parked police cars, never arrested while the
@@ -9,79 +10,12 @@ import { writeFileSync, mkdirSync } from "node:fs";
 // BUSTED. A recorded moment where a way out existed must not be arrested.
 const OUT = "test-results/pin";
 
-async function stage(page, name) {
-  await page.goto("/?debug&mission=survival60");
-  await page.waitForFunction(() => window.__CHASE__);
-  await page.locator("#start").click();
-  await expect(page.locator("#overlay")).toBeHidden();
-  await page.waitForTimeout(300);
-  return page.evaluate(async (name) => {
-    const { makePolice } = await import("/src/game/police.js");
-    const fx = await (await fetch(`/tests/fixtures/${name}.json`)).json();
-    const s = window.__CHASE__.sim;
-    s.reinforcementsEnabled = false;
-    s.barricadesEnabled = false;
-    s.barricades = [];
-    s.staticSolids.push(...fx.extraSolids);
-    const byId = new Map(s.city.props.map((q) => [q.id, q]));
-    for (const q of fx.props) Object.assign(byId.get(q.id) || {}, q);
-    s.city.grid = new Map();
-    for (const q of s.city.props) {
-      const k = s.city.key(q.x, q.z);
-      if (!s.city.grid.has(k)) s.city.grid.set(k, []);
-      s.city.grid.get(k).push(q);
-    }
-    s.city.parking = [];
-    s.city.pedestrians = [];
-    s.city.traffic = fx.traffic.map((t) => ({
-      lane: { axis: "x", line: 0, dir: 1 },
-      cruise: 0,
-      timer: 999,
-      ...t,
-      state: t.state === "wreck" ? "wreck" : "yield",
-    }));
-    s.refreshNavigation();
-    Object.assign(s.player, fx.player);
-    s.previousPlayer = { x: s.player.x, z: s.player.z };
-    // The police as recorded, staying where they stood.
-    s.police = fx.police.map((c) =>
-      Object.assign(makePolice(c.id, c.generation), c, { stunTimer: 1e9 }),
-    );
-    s.cordon = null;
-    s.roadblock = null;
-    s.cordonCooldownUntil = Infinity;
-    s.roadblockCooldownUntil = Infinity;
-    s.openEscape = () => {};
-    s.arrest = 0;
-    s.motionSamples = [];
-    s.pin.samples = [];
-    // Record what the player sees, every animation frame.
-    const log = (window.__pinLog = []);
-    const t0 = s.elapsed;
-    const start = { x: s.player.x, z: s.player.z };
-    const watch = () => {
-      const box = document.getElementById("arrest-countdown");
-      log.push({
-        t: +(s.elapsed - t0).toFixed(3),
-        moved: +Math.hypot(s.player.x - start.x, s.player.z - start.z).toFixed(3),
-        // (v71: no speedometer on screen; the speed it showed.)
-        speedo: Math.round(s.started && !s.result ? Math.hypot(s.player.vx, s.player.vz) * 3.6 : 0),
-        countdown: box.hidden ? null : document.getElementById("arrest-count").textContent,
-        why: box.hidden ? null : document.getElementById("arrest-why").textContent,
-        arrest: +s.arrest.toFixed(3),
-        pin: s.pin.reason,
-        result: s.result,
-      });
-      if (!s.result || log.at(-2)?.result !== s.result) requestAnimationFrame(watch);
-    };
-    requestAnimationFrame(watch);
-    return { source: fx.source, oldRule: fx.oldRule };
-  }, name);
-}
-
 // pinned-1100-roads-5 is not used: the full game gets out by knocking the
 // lamp beside it over (see tests/pin-arrest.test.js).
-for (const name of ["pinned-1100-evasive-11", "pinned-390-roads-9"])
+// (pinned-390-roads-9 is in tests/browser-legacy/pin-arrest-oldgrid.spec.js:
+// the walls that box it in are the old fixed downtown grid's, and the
+// browser game now plays a generated city - there the car drives away.)
+for (const name of ["pinned-1100-evasive-11"])
   test(`boxed in by police (${name}): throttle on but no movement -> 3-2-1 countdown -> BUSTED`, async ({
     page,
   }, info) => {

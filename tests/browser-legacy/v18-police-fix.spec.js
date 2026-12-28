@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { filmedVideo } from "../browser-support/env.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 // V1.8 police AI fix: scenarios A-E reproduced in the real game page on the
@@ -273,7 +274,7 @@ function save(info, name, record, out) {
 const OUT = process.env.FIX_OUT || "test-results/v18-police-fix";
 const last = (a) => a[a.length - 1];
 
-test.use({ video: "on" });
+test.use({ video: filmedVideo() });
 test.describe("V1.8 police AI fix scenarios", () => {
   test.setTimeout(400000);
 

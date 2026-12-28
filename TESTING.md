@@ -1,5 +1,13 @@
 # CHASE CITY V2.0 검증
 
+## 브라우저 테스트 구성 (7차 안정화)
+
+- 현재 스위트: `tests/browser/` → `npm run test:browser`. 구버전 스위트(예전 UI·예전 고정 지도 전제, 삭제하지 않고 보존): `tests/browser-legacy/` → `npm run test:browser:legacy`. 파일별 근거는 [tests/browser-legacy/README.md](tests/browser-legacy/README.md).
+- 테스트 서버는 `vite.test.config.js`(HMR·파일 감시 끔)로 항상 새로 띄웁니다. 실행 중 src가 바뀌어도 페이지가 다시 로드되지 않습니다.
+- 고정 버전 브라우저가 없는 환경: `PW_CHROMIUM_PATH=/path/to/chromium`, 휴대폰 화면은 `--project=iphone-chromium`. 포트는 `PW_PORT`(기본 5179).
+- Playwright 고정 ffmpeg가 없으면 영상만 끄고 실행합니다(`PW_REQUIRE_VIDEO=1`이면 실패).
+- 결과와 분류: [docs/v2.0-refine-7-stability.md](docs/v2.0-refine-7-stability.md).
+
 ## 체포 판정 수정: 경찰차에 갇혀 못 움직이는데 체포되지 않던 문제 (2026-11-17)
 
 > 첨부하신 모바일 스크린샷은 업로드 폴더에 도착하지 않아 볼 수 없었다. 설명(경찰차 여러 대에 막혀 제자리, 속도계 17 km/h, 충돌·폭발 발생, 체포 안 됨)을 기준으로 같은 상황을 자연 추격에서 찾아 재현했다.
