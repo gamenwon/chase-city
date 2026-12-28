@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { generateCity } from "../src/world/citygen.js";
 import { createLayout } from "../src/world/layout.js";
 import { Simulation } from "../src/game/simulation.js";
-import { COINS, awardCoins, rampArc } from "../src/game/coins.js";
+import { COINS, awardCoins, rampArc, destructionCap } from "../src/game/coins.js";
 import { Progress } from "../src/game/progress.js";
 
 const make = (seed, extra = {}) => {
@@ -108,4 +108,33 @@ test("coins are paid into the saved balance once per run (success or failure), a
   assert.ok(s.coins.every((c) => !c.taken));
   const reload = new Progress(storage);
   assert.equal(reload.credits, 37);
+});
+
+// 7th round economy: CHAOS pays destruction coins up to 150 a run (was 40);
+// the standard modes keep 40. Each object still pays once.
+test("destruction cap: 150 a run in CHAOS MODE, 40 in the standard modes", async () => {
+  const { mapGenerator } = await import("../src/world/maps.js");
+  const { random } = await import("../scripts/autoplay.js");
+  assert.equal(COINS.chaosDestructionCap, 150);
+  assert.equal(COINS.destructionCap, 40);
+  const run = (mission) => {
+    const s = new Simulation(mapGenerator(3, "downtown"), { mission, city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(3), seed: 3 });
+    s.start();
+    let paid = 0;
+    for (let i = 0; i < 100; i++) paid += awardCoins(s, `cap:${i}`, "bridge", 0, 0, 0);
+    // (The same object again pays nothing, cap or not.)
+    assert.equal(awardCoins(s, "cap:0", "bridge", 0, 0, 0), 0);
+    return { s, paid };
+  };
+  const chaos = run("chaosMode");
+  assert.ok(chaos.s.chaos, "a CHAOS run");
+  assert.equal(destructionCap(chaos.s), 150);
+  assert.equal(chaos.paid, 150);
+  assert.equal(chaos.s.coinStats.destruction, 150);
+  for (const mission of ["coinRush", "survival60", "cargoRun", "targetHunt"]) {
+    const std = run(mission);
+    assert.ok(!std.s.chaos, mission);
+    assert.equal(destructionCap(std.s), 40, mission);
+    assert.equal(std.paid, 40, mission);
+  }
 });

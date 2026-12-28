@@ -44,8 +44,15 @@ export const COINS = Object.freeze({
     chainLink: 1, // each further link of a chain reaction...
     chainCap: 6, // ...up to this many per run
   },
-  destructionCap: 40, // destruction coins per run at most
+  // Destruction coins per run at most. CITY CHAOS / CHAOS MODE: 150
+  // (destruction is the mode's core; 40 was reached in 15 of 18 measured
+  // 5-minute runs, mostly within 3-4 minutes). The standard modes keep 40
+  // (short runs that pay a clear reward; they rarely come near it).
+  destructionCap: 40,
+  chaosDestructionCap: 150,
 });
+// The destruction cap that applies to this run.
+export const destructionCap = (sim) => (sim?.chaos ? COINS.chaosDestructionCap : COINS.destructionCap);
 
 function rng(seed) {
   let s = seed >>> 0 || 1;
@@ -204,7 +211,7 @@ export function awardCoins(sim, key, kind, x, z, chainDepth = 0, y = null) {
     sim.coinStats.chain += extra;
     amount += extra;
   }
-  amount = Math.min(amount, COINS.destructionCap - sim.coinStats.destruction);
+  amount = Math.min(amount, destructionCap(sim) - sim.coinStats.destruction);
   if (amount <= 0) return 0;
   sim.coinStats.destruction += amount;
   sim.coinStats.rewards++;
