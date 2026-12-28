@@ -42,6 +42,30 @@ function placePop(pop) {
   if (pop.style.top !== t) pop.style.top = t;
 }
 
+// CITY CHAOS: the one callout line under the score - the running combo,
+// else the latest callout (CHAOS MODE: a cleared mission is the centred
+// banner's, not this line's - its feed entry is skipped). 8th round: a
+// warning - the DESTROYER coming or going down, the police level going up
+// (feed kinds in CALLOUT_ALERTS) - shows for its CALLOUT_SECONDS even over
+// a running combo, which comes back after it. In long CHAOS play the combo
+// held the line about half the time, so the boss's arrival (it comes in
+// out of sight) was not shown at all in 23 of 65 spawns (bots, 114 runs).
+export const CALLOUT_SECONDS = 1.8;
+export const CALLOUT_ALERTS = Object.freeze(["destroyer", "wanted"]);
+export function chaosLine(sim) {
+  const c = sim.chaos;
+  if (!c) return { text: "", kind: "" };
+  const now = sim.elapsed, k = c.combo;
+  const f = c.feed[c.feed.length - 1];
+  const fresh = f && now - f.time < CALLOUT_SECONDS && !(sim.chaosRun && f.kind === "mission");
+  if (fresh && CALLOUT_ALERTS.includes(f.kind)) return { text: f.text, kind: f.kind };
+  if (k.count >= 2 && now <= k.until)
+    // (6th round: the combo grows on screen - hot from 5, big from 10,
+    // mega from 20 - and pops again with every link.)
+    return { text: `${k.label} ×${k.count}`, kind: k.count >= 20 ? "big mega" : k.count >= 10 ? "big" : k.count >= 5 ? "combo hot" : "combo" };
+  return fresh ? { text: f.text, kind: f.kind } : { text: "", kind: "" };
+}
+
 export class Interface {
   // bestKey: where the best score is saved (developer mode: its own).
   constructor({ bestKey = "chase-city-best" } = {}) {
@@ -389,20 +413,8 @@ export class Interface {
       E.box.hidden = true;
       return;
     }
-    // One line at a time: the running combo, else the latest callout.
-    const now = sim.elapsed, k = c.combo;
-    let text = "", kind = "";
-    // (CHAOS MODE: a cleared mission is the centred banner's, not this
-    // line's - its feed entry is skipped here.)
-    if (k.count >= 2 && now <= k.until) {
-      text = `${k.label} ×${k.count}`;
-      // (6th round: the combo grows on screen - hot from 5, big from 10,
-      // mega from 20 - and pops again with every link.)
-      kind = k.count >= 20 ? "big mega" : k.count >= 10 ? "big" : k.count >= 5 ? "combo hot" : "combo";
-    } else {
-      const f = c.feed[c.feed.length - 1];
-      if (f && now - f.time < 1.8 && !(sim.chaosRun && f.kind === "mission")) (text = f.text), (kind = f.kind);
-    }
+    const now = sim.elapsed;
+    const { text, kind } = chaosLine(sim);
     E.pop.hidden = !text || !!sim.result;
     if (text && E.popKey !== text) {
       E.popKey = text;

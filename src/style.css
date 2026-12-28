@@ -1763,6 +1763,13 @@ body.in-menu .hud-layer { visibility: hidden; }
 #options.home-mode #opt-restart,
 #options.home-mode #opt-main { display: none; }
 #opt-restart span { margin-left: 4px; }
+/* 8th round: on a short landscape phone the box scrolls, and RESUME /
+   RESTART / MAIN came under the four TEST rows - below the screen's edge
+   (RESUME's top at 389 px on 844 x 390). The game's own actions come first,
+   right under the sound switches; the TEST rows follow them. */
+@media (orientation: landscape) and (max-height: 520px) {
+  #options .opt-control { order: 1; }
+}
 /* The confirmation (main screen / restart): while it asks, the popup shows
    it alone (so a scrolled popup on a short landscape screen cannot leave it
    half off the box), the two answers stacked full width: CANCEL on top,
