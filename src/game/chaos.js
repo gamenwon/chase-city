@@ -21,6 +21,7 @@
 import { scorePopup } from "./scorefx.js";
 import { createTarget } from "./target.js";
 import { spawnView, inspectSpawn } from "./spawning.js";
+import { COINS, payDestruction } from "./coins.js";
 
 export const CHAOS = Object.freeze({
   // Start calm: two cars a little way back, the wanted level grows.
@@ -195,6 +196,12 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
     c.buildingKeys ||= new Set();
     const bk = `${Math.round(x / 4)},${Math.round(z / 4)}`;
     if (!c.buildingKeys.has(bk)) c.buildingKeys.add(bk), (c.counts.buildings = (c.counts.buildings || 0) + 1);
+    // (CHAOS MODE: the city's own destruction pays coins too, under the
+    // destruction cap; COINS.chaosCity.)
+    if (c.run && sim.coinStats) {
+      const paid = payDestruction(sim, `city:${key}`, kind, x, z, 0, y, COINS.chaosCity[kind] || 0);
+      sim.coinStats.city = (sim.coinStats.city || 0) + paid;
+    }
   }
   // Wanted heat.
   const H = CHAOS.heat, pace = sim.chaosPace || 1;

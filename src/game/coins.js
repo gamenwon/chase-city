@@ -14,7 +14,9 @@
 //   facilities small groups at the gas station, depot, market and other
 //              destructible places
 // Destruction pays too (selected events only, each object once, chain
-// links capped, a per-run cap): see COINS.reward.
+// links capped, a per-run cap): see COINS.reward. CHAOS MODE also pays for
+// the city's buildings and shop fronts (COINS.chaosCity, same cap) and for
+// staying free (COINS.chaosSurvival).
 //
 // Only the player collects (police and traffic never do); coins are never
 // solid. A collected coin does not come back in the same run.
@@ -50,6 +52,20 @@ export const COINS = Object.freeze({
   // (short runs that pay a clear reward; they rarely come near it).
   destructionCap: 40,
   chaosDestructionCap: 150,
+  // CHAOS MODE only (8th round): city destruction that paid no coins
+  // before - a building brought down, a shop front smashed - pays too
+  // (attributed to the player as for the score, each one once, under the
+  // same per-run cap of 150).
+  chaosCity: Object.freeze({ building: 10, shop: 3 }),
+  // CHAOS MODE only (8th round): coins for staying free. Every `every` s
+  // survived pays pay[police stage] (chaos-run.js STAGES: the later, the
+  // harder, the more), but only for a period in which the car drove at
+  // least `minMove` m (a car pinned earns nothing) and the player touched
+  // the steering at least once (a press, a release, a new stick
+  // direction): the car drives itself, so with no hands on it - or one
+  // button held down for good - it would still "survive" for a while.
+  // Not destruction: not under the cap.
+  chaosSurvival: Object.freeze({ every: 10, pay: Object.freeze([10, 12, 14, 16, 18, 20]), minMove: 40, needInput: true }),
 });
 // The destruction cap that applies to this run.
 export const destructionCap = (sim) => (sim?.chaos ? COINS.chaosDestructionCap : COINS.destructionCap);
@@ -187,8 +203,9 @@ export function resetCoins(sim) {
   // place their own.)
   sim.coins = sim.layout && sim.layout.coins !== false ? placeCoins(sim) : [];
   sim.runCoins = 0;
-  sim.coinStats = { picked: 0, pickedValue: 0, byKind: {}, destruction: 0, chain: 0, rewards: 0 };
+  sim.coinStats = { picked: 0, pickedValue: 0, byKind: {}, destruction: 0, chain: 0, rewards: 0, survival: 0, city: 0 };
   sim.coinKeys = new Set();
+  sim.chaosSurvival = null; // (CHAOS MODE survival coins: chaosSurvivalCoins)
   sim.coinFx = []; // { x, y, z, value, time, kind: "pick" | "reward" } for the renderer and sound
   sim.scoreFx = []; // floating scores (scorefx.js)
   sim.scoreFxId = 0;
@@ -202,10 +219,15 @@ export function awardCoins(sim, key, kind, x, z, chainDepth = 0, y = null) {
   // (CITY CHAOS: every reward-worthy destruction feeds the combo and the
   // wanted level; it checks who caused it and counts each object once.)
   if (sim.chaos) chaosDestroyed(sim, kind, key, x, z, chainDepth, false, y);
+  return payDestruction(sim, key, kind, x, z, chainDepth, y);
+}
+// The destruction coins themselves (awardCoins; chaos.js for the CHAOS
+// MODE city destruction, COINS.chaosCity): once per key, under the cap.
+export function payDestruction(sim, key, kind, x, z, chainDepth = 0, y = null, base = null) {
   if (!sim.coinKeys || sim.coinKeys.has(key) || sim.result) return 0;
   sim.coinKeys.add(key);
   const R = COINS.reward;
-  let amount = R[kind] || 0;
+  let amount = base ?? (R[kind] || 0);
   if (chainDepth > 0 && sim.coinStats.chain < R.chainCap) {
     const extra = Math.min(chainDepth, R.chainCap - sim.coinStats.chain) * R.chainLink;
     sim.coinStats.chain += extra;
@@ -220,6 +242,45 @@ export function awardCoins(sim, key, kind, x, z, chainDepth = 0, y = null) {
   // counts SCORE, shown by chaosDestroyed.)
   if (!sim.chaos) scorePopup(sim, amount, x, y, z, kind);
   sim.coinFx.push({ x, y: 2, z, value: amount, time: sim.elapsed, kind: "reward", reason: kind });
+  if (sim.coinFx.length > 40) sim.coinFx.shift();
+  return amount;
+}
+
+// CHAOS MODE survival coins (COINS.chaosSurvival), every step of the run
+// (chaos-run.js). Paid for each whole `every` s survived, at the rate of
+// the police stage in force; a period in which the car drove less than
+// `minMove` m pays nothing (and is not paid later). Returns the coins paid.
+const survivalState = (sim) => (sim.chaosSurvival ||= { paidUpTo: 0, moved: 0, last: { x: sim.player.x, z: sim.player.z }, input: "", touched: 0 });
+// The player's steering this step (simulation.js update): a change of it
+// counts as a touch for the survival coins.
+export function noteSurvivalInput(sim, input = {}) {
+  if (!sim.chaosRun || !sim.player) return;
+  const v = survivalState(sim), s = input.stick;
+  const key = s && Math.hypot(s.x, s.y) > 0.2 ? `s${Math.round(Math.atan2(s.y, s.x) * 4)}` : `${input.left ? "L" : ""}${input.right ? "R" : ""}`;
+  if (key !== v.input) v.touched++, (v.input = key);
+}
+export function chaosSurvivalCoins(sim, stageIndex = 0) {
+  if (!sim.chaosRun || sim.result || !sim.coinStats) return 0;
+  const S = COINS.chaosSurvival, p = sim.player;
+  const v = survivalState(sim);
+  // (A jump back - a respawn or recovery glide - is not driving.)
+  const step = Math.hypot(p.x - v.last.x, p.z - v.last.z);
+  if (step < 12) v.moved += step;
+  v.last = { x: p.x, z: p.z };
+  if (sim.elapsed + 1e-7 < v.paidUpTo + S.every) return 0;
+  v.paidUpTo += S.every;
+  const moved = v.moved, touched = v.touched;
+  v.moved = 0;
+  v.touched = 0;
+  if (moved < S.minMove || (S.needInput && !touched)) {
+    sim.coinStats.survivalSkipped = (sim.coinStats.survivalSkipped || 0) + 1;
+    return 0;
+  }
+  const amount = S.pay[Math.min(S.pay.length - 1, Math.max(0, stageIndex))];
+  sim.runCoins += amount;
+  sim.coinStats.survival += amount;
+  sim.coinStats.rewards++;
+  sim.coinFx.push({ x: p.x, y: 2, z: p.z, value: amount, time: sim.elapsed, kind: "reward", reason: "survival" });
   if (sim.coinFx.length > 40) sim.coinFx.shift();
   return amount;
 }

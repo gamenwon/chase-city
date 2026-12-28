@@ -920,6 +920,9 @@ body.busted #arrest-countdown {
   .cr-score strong { font-size: 38px; }
   .cr-grid { gap: 4px; }
   .cr-grid dd { font-size: 16px; }
+  /* (CHAOS MODE: with the survival / destruction coin rows the total gets
+     the last row to itself on a phone held upright.) */
+  #chaos-result .cr-grid .cr-total { grid-column: 1 / -1; }
 }
 .overlay.chaos-res { padding-top: 70px; padding-bottom: 24px; }
 .overlay.chaos-res h1 { font-size: clamp(26px, 3.4vw, 36px); }

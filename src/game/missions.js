@@ -327,7 +327,10 @@ export const MISSIONS = Object.freeze({
     durationClass: "short",
     timeLimit: null,
     target: 100,
-    reward: Object.freeze({ type: "credits", amount: 600 }),
+    // (8th round: 600 -> 120. Every clear still pays it, however fast and
+    // however often; measured with the bot, 600 made TARGET ~5x the other
+    // standard modes a minute and a fast car's replays ~2,200 coins/min.)
+    reward: Object.freeze({ type: "credits", amount: 120 }),
     rules: Object.freeze({ police: false }),
     failOn: Object.freeze(["destroyed"]),
     continueOn: Object.freeze(["destroyed"]),

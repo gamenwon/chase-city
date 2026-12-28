@@ -11,7 +11,9 @@
 //               next one comes after a short breather (nextDelay), the
 //               game running on meanwhile
 //   rewards     REWARDS: on each completion, one item (or a repair) and a
-//               mission bonus; never past an item's cap
+//               mission bonus; never past an item's cap; no coins (the
+//               run's coins come from survival and destruction, coins.js:
+//               missions stay optional)
 //   difficulty  STAGES: by survival time, capped (police cars, armoured
 //               units, roadblocks, barricades, the boss); no helicopter
 //   score       chaos.js: destruction score and combo (player-made only),
@@ -23,6 +25,7 @@ import { CHAOS_MISSIONS, chaosMission, missionTuning } from "./chaos-missions.js
 import { grantItem, ITEM_CONFIG } from "./items.js";
 import { heal } from "./durability.js";
 import { scorePopup } from "./scorefx.js";
+import { chaosSurvivalCoins } from "./coins.js";
 
 export const CHAOS_RUN = Object.freeze({
   // Police by survival time: [from s] -> on the road, armoured units,
@@ -387,6 +390,9 @@ export function updateChaosRun(sim) {
   }
   sim.pressure.fleet = st.fleet;
   sim.pressure.boss = st.boss || !!run.bossCalled;
+  // Coins for staying free (coins.js COINS.chaosSurvival), by the real
+  // stage (the developer panel's police changes do not move it).
+  chaosSurvivalCoins(sim, chaosStage(now).index);
   // The mission in play.
   const m = run.current;
   if (!m) {

@@ -2,6 +2,7 @@ import { MissionBanner } from "./mission-banner.js";
 import { hudRects, placeMarker, drawMarker, ARROW_HTML } from "./edge-markers.js";
 import { CONFIG } from "../game/config.js";
 import { tallyRows } from "../game/tally.js";
+import { destructionCap } from "../game/coins.js";
 import { formatTime } from "./format.js";
 import { objectiveView, finalSeconds } from "./objective.js";
 import { SLOT_ORDER, itemView, ITEMS } from "../game/items.js";
@@ -592,6 +593,12 @@ export class Interface {
       const fmt = (r) => (r ? `${r.score.toLocaleString("en-US")} (${r.missions}개)` : "-");
       set("cr-map-best", fmt(b.map));
       set("cr-veh-best", fmt(b.vehicle));
+      // (8th round: the coins for staying free and for destruction, the
+      // run's two main sources; destruction shows when it hit its cap.)
+      const cs = sim.coinStats || {};
+      set("cr-survival-coins", `+${(cs.survival || 0).toLocaleString("ko-KR")}`);
+      const cap = destructionCap(sim);
+      set("cr-destruction-coins", `+${(cs.destruction || 0).toLocaleString("ko-KR")}${(cs.destruction || 0) >= cap ? " (최대)" : ""}`);
       document.getElementById("cr-targets").parentElement.hidden = true;
     } else document.getElementById("cr-targets").parentElement.hidden = false;
     set("cr-coins", `+${(info.earned ?? sim.runCoins).toLocaleString("ko-KR")}`);
