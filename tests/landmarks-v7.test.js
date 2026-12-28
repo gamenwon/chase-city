@@ -21,21 +21,26 @@ const SEEDS = Array.from({ length: 16 }, (_, i) => i + 1);
 const MAPS = ["downtown", "port"];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-test("landmark switch: the default is the current six (v6); v7 only by opt-in (setLandmarkSet, ?landmarks=v7, CHASE_LANDMARKS)", () => {
-  assert.equal(LANDMARK_SET_DEFAULT, "v6");
+test("landmark switch: the default is the approved two (v7, one a city); v6 only by opt-in (setLandmarkSet, ?landmarks=v6, CHASE_LANDMARKS)", () => {
+  assert.equal(LANDMARK_SET_DEFAULT, "v7");
   assert.equal(LANDMARK_SETS.v6, MONUMENTS);
   assert.equal(LANDMARK_SETS.v7, MONUMENTS_V7);
   setLandmarkSet(null);
-  if (!process.env.CHASE_LANDMARKS) assert.equal(landmarkSet(), "v6");
-  assert.equal(setLandmarkSet("v7"), "v7");
-  assert.equal(setLandmarkSet("nonsense"), process.env.CHASE_LANDMARKS === "v7" ? "v7" : "v6", "an unknown set falls back");
+  if (!process.env.CHASE_LANDMARKS) assert.equal(landmarkSet(), "v7");
+  assert.equal(setLandmarkSet("v6"), "v6");
+  assert.equal(setLandmarkSet("nonsense"), process.env.CHASE_LANDMARKS === "v6" ? "v6" : "v7", "an unknown set falls back");
   setLandmarkSet(null);
-  // (The six stay in the code, untouched, and are what a default layout gets.)
+  // (The earlier six stay in the code, untouched, for the v6 comparison.)
   assert.deepEqual(MONUMENT_KINDS, ["crownSpire", "orbTower", "stepPyramid", "sailTower", "harborGate", "anchorColumn"]);
   for (const map of MAPS) {
     const L = placeMonuments(generateWithFallback(getMap(map).generate, 5), map, "v6");
     assert.ok(L.monuments.length >= 2);
     for (const b of L.monuments) assert.ok(MONUMENTS[map].some((m) => m.kind === b.monument));
+    // A default layout gets the approved design, one a city.
+    if (!process.env.CHASE_LANDMARKS) {
+      const D = placeMonuments(generateWithFallback(getMap(map).generate, 5), map);
+      assert.deepEqual(D.monuments.map((b) => b.monument), [MONUMENTS_V7[map][0].kind]);
+    }
   }
 });
 

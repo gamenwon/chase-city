@@ -203,23 +203,28 @@ test("ARMORED under SHIELD: the map's edge still stops it", () => {
 });
 
 // ---- landmarks ----
-test("LANDMARK: the targets are the city's monuments only (no shop with a rooftop sculpture, no hot dog); each city its own designs, several a map, far taller than the blocks round them", async () => {
-  const { MONUMENTS } = await import("../src/world/monuments.js");
+// (8th round: the approved designs replace the earlier six - one a city,
+// a natural size next to the blocks round it, set apart by its silhouette
+// rather than its height; was "several a map, far taller".)
+test("LANDMARK: the targets are the city's monument only (no shop with a rooftop sculpture, no hot dog); each city its own design, one a map, a natural size next to the blocks round it", async () => {
+  const { LANDMARK_SETS, landmarkSet } = await import("../src/world/monuments.js");
   const { CHAOS_MISSIONS } = await import("../src/game/chaos-missions.js");
-  const kinds = { downtown: new Set(MONUMENTS.downtown.map((m) => m.kind)), port: new Set(MONUMENTS.port.map((m) => m.kind)) };
+  const set = LANDMARK_SETS[landmarkSet()];
+  const kinds = { downtown: new Set(set.downtown.map((m) => m.kind)), port: new Set(set.port.map((m) => m.kind)) };
   assert.equal([...kinds.downtown].filter((k) => kinds.port.has(k)).length, 0, "no design shared between the cities");
   for (const map of ["downtown", "port"])
     for (let seed = 1; seed <= 12; seed++) {
       const L = mapGenerator(seed, map);
-      assert.ok(L.monuments.length >= 2, `${map} ${seed}: ${L.monuments.length} monuments`);
+      assert.equal(L.monuments.length, set[map].length, `${map} ${seed}: ${L.monuments.length} monuments`);
       const tallest = Math.max(...L.buildings.filter((b) => !b.monument).map((b) => b.h));
       for (const b of L.monuments) {
         assert.ok(kinds[map].has(b.monument), `${map}: ${b.monument}`);
         assert.ok(!b.brand && !b.sculpture && !b.destructible, "not a shop");
-        assert.ok(b.h >= tallest * 1.35, `${map} ${seed}: ${b.monument} ${b.h} m vs ${tallest} m`);
+        // (At most 1.75x the city's tallest block: the approved design measured
+        // 1.2-1.7x; the earlier six were up to 2.9x.)
+        assert.ok(b.h <= tallest * 1.75, `${map} ${seed}: ${b.monument} ${b.h} m vs ${tallest} m: not oversized`);
         assert.ok(b.monumentName);
       }
-      for (const [k, a] of L.monuments.entries()) for (const c of L.monuments.slice(k + 1)) assert.ok(dist(a, c) >= 35, "apart");
     }
   const s = chaos("downtown", 3);
   s.player.x = s.layout.monuments[0].x + 40;

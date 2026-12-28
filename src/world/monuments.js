@@ -44,12 +44,13 @@ export const MONUMENTS_V7 = Object.freeze({
   downtown: Object.freeze([Object.freeze({ kind: "steelTower", name: "레드 스틸 타워", h: 24, minSide: 7.5, shape: "square" })]),
   port: Object.freeze([Object.freeze({ kind: "shipMemorial", name: "해오름호 기념관", h: 10, minSide: 7, shape: "long" })]),
 });
-// The landmark sets: v6 (the current six, three a city - the default)
-// and v7 (the two new designs, one a city - opt-in until approved).
+// The landmark sets: v7 (the two approved designs, one a city - the
+// default since the 8th round) and v6 (the earlier six, three a city -
+// kept only for comparison, ?landmarks=v6).
 export const LANDMARK_SETS = Object.freeze({ v6: MONUMENTS, v7: MONUMENTS_V7 });
-export const LANDMARK_SET_DEFAULT = "v6";
+export const LANDMARK_SET_DEFAULT = "v7";
 // Which set a new layout gets: setLandmarkSet() (node tests, tools), else
-// the page's ?landmarks=v7 (development review), else CHASE_LANDMARKS in
+// the page's ?landmarks=v6|v7 (development comparison), else CHASE_LANDMARKS in
 // the environment (node scripts), else the default.
 let override = null;
 export function setLandmarkSet(id) {
