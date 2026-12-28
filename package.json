@@ -11,7 +11,9 @@
     "test:browser": "playwright test",
     "test:balance": "node scripts/pursuit.js",
     "test:pursuit": "node scripts/pursuit.js",
-    "test:escape": "node scripts/escape-check.js"
+    "test:escape": "node scripts/escape-check.js",
+    "test:browser:legacy": "playwright test -c playwright.legacy.config.js",
+    "dev:test": "vite --config vite.test.config.js --host 127.0.0.1"
   },
   "dependencies": {
     "three": "^0.180.0"

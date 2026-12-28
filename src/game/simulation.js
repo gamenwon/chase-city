@@ -1226,6 +1226,14 @@ export class Simulation {
     this.elapsed += dt;
     this.hitCooldown -= dt;
     const p = this.player;
+    // (7th round: the city's event list keeps its last 64, as city.js's
+    // event() always did. Wall breaks, jumps, climbs, overpass cracks and
+    // the location props push straight onto it, and over a long CHAOS run
+    // it grew without end - 322 after 15 game minutes - while the
+    // renderer, the sound and the locations runtime walk it every frame.
+    // They read by id, newest last, and keep up every frame.)
+    const cityEvents = this.city?.events;
+    if (cityEvents && cityEvents.length > 64) cityEvents.splice(0, cityEvents.length - 64);
     updateWrecks(this);
     // Timed item effects (abilities.js): expiry, the decoy car, the
     // bulldozer blade's sweep, the giant's size, the bombs' fuses.

@@ -1134,13 +1134,18 @@ body {
 /* Phones: START (and 계속 달리기) stays at the bottom of the card while the
    card scrolls. */
 @media (max-width: 600px), (max-height: 520px) {
-  .overlay section #start {
+  .overlay section #start,
+  .overlay section #restart {
     position: sticky;
     bottom: -14px;
     z-index: 2;
     box-shadow: 0 -10px 14px #102e37f0;
   }
 }
+/* (7th round: #restart too. Since V2.0 the result's RETRY is its own
+   button, which this rule never covered: on a landscape phone a CHAOS
+   result opened with the stats filling the card and no RETRY, vehicle or
+   main-screen button in view until the card was scrolled.) */
 
 /* Settings (briefing and pause): fullscreen, sound, PIP, materials, FPS.
    The test switches live here instead of the top HUD. */
@@ -1679,12 +1684,17 @@ body.in-menu .hud-layer { visibility: hidden; }
    starts there. The camera's safe area is measured from the real card, so
    the car stays clear of it in every layout. */
 :root { --hud-h: 96px; }
-#objective { width: min(52vw, 300px); padding: 5px 12px 7px; gap: 4px; }
-#objective .obj-row { flex-direction: column; align-items: center; gap: 1px; }
+/* (7th round: the 5th round's thicker clock bar made a card with both a
+   progress bar and a clock - COIN RUSH, cargo - reach 107 px on a 740 px
+   desktop, past its 14 % budget and onto the guide arrow's row. Tighter
+   padding / gaps and a 0.9 figure line give the same sizes back the
+   room: 98 px there.) */
+#objective { width: min(52vw, 300px); padding: 4px 12px 5px; gap: 3px; }
+#objective .obj-row { flex-direction: column; align-items: center; gap: 0; }
 #objective small#obj-label { font-size: 10px; letter-spacing: 2px; }
 #objective strong {
   font-size: 36px;
-  line-height: 0.95;
+  line-height: 0.9;
   letter-spacing: 0.5px;
   text-shadow: 0 2px 0 #06161b;
 }
@@ -1974,6 +1984,12 @@ body:not(.playing) #dock { visibility: hidden; }
 /* (Vehicle page: the info column scrolls when the records do not fit.) */
 .garage-body { min-height: 0; }
 .garage-info { min-height: 0; overflow-y: auto; }
+/* (7th round: on a short landscape phone the info column overflows and the
+   GO / BUY button, last in it, was cut off at the column's bottom edge - a
+   sliver of yellow over the car strip, its label out of sight until the
+   column was scrolled. It now stays pinned in view at the column's foot;
+   the stats and records scroll under it.) */
+.garage-info .primary { position: sticky; bottom: 0; z-index: 1; flex: none; box-shadow: 0 -8px 12px #0b2730; }
 @media (max-height: 520px) { .gp-records { font-size: 10px; line-height: 1.35; } .gp-item { font-size: 11px; margin-top: 2px; } }
 /* ---- shop (functional layout; the menus' style) ---- */
 .tp-wallet { margin: 0; color: #9fd3df; font: 700 14px/1.4 "Noto Sans KR", sans-serif; text-align: center; }
