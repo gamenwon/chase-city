@@ -33,6 +33,7 @@ import { bigTaken, RUSH } from "./coinrush.js";
 import { groundHeight } from "./jumps.js";
 import { overpassLocal } from "./overpass.js";
 import { overpassHeight, overpassBase } from "../world/citygen.js";
+import { inWater } from "./water.js";
 
 export const POOL = Object.freeze({
   // A target this far away at most (no cross-map treks), at least this
@@ -344,10 +345,151 @@ function relocate(sim, run, q, room = 2.2, keep = () => true) {
 // missions are not offered there (and are replaced if it goes away).
 const live = (sim) => !!sim.liveDestruction;
 
-// A target building of a kind (brand / role) still standing and in reach.
-function buildingTargets(sim, run, test) {
-  const p = sim.player;
-  return (sim.layout.buildings || []).filter((b) => test(b) && breakable(b) && !goneAt(run, b) && dist(b, p) <= POOL.reach && dist(b, p) > 12);
+// 7th round: a building is a target only if a car can actually ram it.
+// A wall counts as a face it can be hit on when, straight out from it,
+// a lane `lane` m wide (a car and some) is clear for `run` m - a run-up
+// long enough for a full-speed hit and room to turn into it and away
+// again: no other building, wall, pillar, fence, rubble or big tree in
+// it, not the water, not off the map - and the lane meets a road point
+// the car can drive to (`link` m). Its outer part (from `pocketFrom` m)
+// is clear over `pocket` m: open road or ground to swing in from, not a
+// gap between two walls. (Before, any building in reach was pointed at:
+// a building closed in by its neighbours whose only free wall faces a
+// 6 m service alley, an overpass ramp or pillars, a crane's feet -
+// measured over 12 seeds: 3.5 % of DOWNTOWN's breakable buildings (0-8 %
+// a seed), 3.2 % of PORT's. And the marker left the building as the car
+// got within 12 m of it - see markers below.)
+export const ACCESS = Object.freeze({ lane: 3.4, run: 14, pocket: 7, pocketFrom: 6, link: 9, refresh: 3 });
+const FACES = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+const ACCESS_CACHE = new WeakMap();
+// (Computed once per building and kept while nothing solid is added or
+// taken away; wrecks, pushed aside, do not count. The road network it
+// links to is the city's main ground network - not the part the car
+// happens to be in, so a car parked in a dead end does not make every
+// target look out of reach.)
+function mainGround(nav) {
+  const base = nav.baseNodeCount ?? nav.nodes.length;
+  const ok = (n) => n && n.id < base && !n.level && !n.foot;
+  const seen = new Set();
+  let best = [];
+  for (const n of nav.nodes) {
+    if (!ok(n) || seen.has(n.id)) continue;
+    const comp = [n];
+    seen.add(n.id);
+    for (let k = 0; k < comp.length; k++)
+      for (const id of comp[k].neighbors || []) {
+        const m = nav.nodes[id];
+        if (!ok(m) || seen.has(id)) continue;
+        seen.add(id);
+        comp.push(m);
+      }
+    if (comp.length > best.length) best = comp;
+  }
+  const ids = new Set(best.map((n) => n.id)), segs = [];
+  for (const n of best) {
+    let alone = true;
+    for (const id of n.neighbors || [])
+      if (ids.has(id)) {
+        alone = false;
+        if (id > n.id) segs.push([n.x, n.z, nav.nodes[id].x, nav.nodes[id].z]);
+      }
+    if (alone) segs.push([n.x, n.z, n.x, n.z]);
+  }
+  return segs;
+}
+function accessCache(sim) {
+  let c = ACCESS_CACHE.get(sim);
+  if (!c) ACCESS_CACHE.set(sim, (c = { at: -Infinity, key: -1, segs: null, trees: [], faces: new Map() }));
+  const now = sim.elapsed || 0;
+  if (now - c.at >= ACCESS.refresh || now < c.at) {
+    c.at = now;
+    let solid = 0;
+    for (const q of sim.solids || []) if (q.solid !== false && q.kind !== "wreck") solid++;
+    if (solid !== c.key) {
+      c.key = solid;
+      c.faces.clear();
+      c.segs ??= sim.navigation?.nodes?.length ? mainGround(sim.navigation) : [];
+      c.trees = (sim.city?.props || []).filter((q) => q.kind === "bigTree" && q.state === "stand");
+    }
+  }
+  return c;
+}
+const segDist = (x, z, [ax, az, bx, bz]) => {
+  const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz;
+  const t = l > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l)) : 0;
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+};
+// The faces of building b a car can ram: [{ nx, nz, x, z, run, sx, sz }]
+// - the outward normal, the lane's middle on the wall, its clear length
+// and the run-up start (`run` m out).
+export function buildingAccess(sim, b) {
+  const c = accessCache(sim);
+  let faces = c.faces.get(b);
+  if (faces) return faces;
+  const A = ACCESS, bound = (sim.escape?.bound ?? 106) - 1.5;
+  faces = [];
+  for (const [nx, nz] of FACES) {
+    const span = nx ? b.d : b.w, half = nx ? b.w / 2 : b.d / 2;
+    if (span < A.lane) continue;
+    // What is round this side's lanes (wrecks are pushed aside).
+    const cx = b.x + nx * (half + A.run / 2), cz = b.z + nz * (half + A.run / 2), reach = A.run / 2 + span / 2 + A.pocket;
+    const solids = (sim.nearSolids?.(cx, cz, reach) || sim.solids || []).filter((q) => q !== b && q.solid !== false && q.kind !== "wreck");
+    const trees = c.trees.filter((t) => Math.abs(t.x - cx) < reach + 2 && Math.abs(t.z - cz) < reach + 2);
+    const segs = c.segs.filter((sg) => Math.min(sg[0], sg[2]) < cx + reach + A.link && Math.max(sg[0], sg[2]) > cx - reach - A.link && Math.min(sg[1], sg[3]) < cz + reach + A.link && Math.max(sg[1], sg[3]) > cz - reach - A.link);
+    if (!segs.length) continue;
+    // (Ground the car cannot be on: off the map, the water - sampled on
+    // a 1 m grid; solids and big trees against the lane's rectangles
+    // exactly. Not the city raster: PORT's piers are drivable ground
+    // outside it.)
+    const ground = (x, z) => Math.abs(x) <= bound && Math.abs(z) <= bound && !inWater(sim.layout, x, z);
+    // A box of the lane: from t0 to t1 m out, `w` m wide, round offset o.
+    const box = (o, t0, t1, w) => {
+      const xa = nx ? b.x + nx * (half + t0) : b.x + o - w / 2, xb = nx ? b.x + nx * (half + t1) : b.x + o + w / 2;
+      const za = nz ? b.z + nz * (half + t0) : b.z + o - w / 2, zb = nz ? b.z + nz * (half + t1) : b.z + o + w / 2;
+      return [Math.min(xa, xb), Math.max(xa, xb), Math.min(za, zb), Math.max(za, zb)];
+    };
+    const clear = ([x0, x1, z0, z1]) => {
+      for (const q of solids) if (q.x + q.w / 2 > x0 && q.x - q.w / 2 < x1 && q.z + q.d / 2 > z0 && q.z - q.d / 2 < z1) return false;
+      for (const t of trees) if (Math.hypot(Math.max(x0 - t.x, 0, t.x - x1), Math.max(z0 - t.z, 0, t.z - z1)) < 0.8) return false;
+      const n = Math.max(1, Math.ceil(x1 - x0)), m = Math.max(1, Math.ceil(z1 - z0));
+      for (let i = 0; i <= n; i++) for (let k = 0; k <= m; k++) if (!ground(x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * k) / m)) return false;
+      return true;
+    };
+    // Lanes across the wall a metre apart, the middle one first.
+    const offs = [];
+    for (let o = -span / 2 + A.lane / 2; o <= span / 2 - A.lane / 2 + 1e-6; o += 1) offs.push(o);
+    offs.sort((p, q) => Math.abs(p) - Math.abs(q));
+    for (const o of offs) {
+      const at = (t, w) => (nx ? [b.x + nx * (half + t), b.z + o + w] : [b.x + o + w, b.z + nz * (half + t)]);
+      if (!clear(box(o, 0.3, A.pocketFrom, A.lane)) || !clear(box(o, A.pocketFrom, A.run, A.pocket))) continue;
+      let linked = false;
+      for (let t = 2; !linked && t <= A.run + 1e-6; t += 1) {
+        const [x, z] = at(t, 0);
+        linked = segs.some((sg) => segDist(x, z, sg) <= A.link);
+      }
+      if (!linked) continue;
+      const [x, z] = at(0, 0), [sx, sz] = at(A.run, 0);
+      faces.push({ nx, nz, x, z, run: A.run, sx, sz });
+      break;
+    }
+  }
+  c.faces.set(b, faces);
+  return faces;
+}
+export const accessible = (sim, b) => buildingAccess(sim, b).length > 0;
+// A target building of a kind (brand / role) still standing and in reach
+// (and, 7th round, one the car can ram: buildingAccess - asked last, and
+// only until `enough` are found). near: also the ones within 12 m (a
+// target already being worked on stays one).
+function buildingTargets(sim, run, test, near = false, enough = Infinity) {
+  const p = sim.player, out = [];
+  for (const b of sim.layout.buildings || []) {
+    if (!(test(b) && breakable(b) && !goneAt(run, b) && dist(b, p) <= POOL.reach && (near || dist(b, p) > 12))) continue;
+    if (!accessible(sim, b)) continue;
+    out.push(b);
+    if (out.length >= enough) break;
+  }
+  return out;
 }
 function buildingMission({ id, title, test, reward = "exclusive", label = (b) => (b.brand ? b.brand.toUpperCase() : ""), tag = null }) {
   return Object.freeze({
@@ -424,7 +566,7 @@ export const CHAOS_MISSIONS = Object.freeze([
     available(sim, run) {
       if (!live(sim)) return null;
       const n = quantityOf(sim, tune(sim, run, "buildings").quantity);
-      return buildingTargets(sim, run, () => true).length >= n + 3 ? { n } : null;
+      return buildingTargets(sim, run, () => true, false, n + 3).length >= n + 3 ? { n } : null;
     },
     start: (sim, run, d) => ({ need: d.n, have: 0, hit: new Set() }),
     event(sim, run, m, ev) {
@@ -435,18 +577,24 @@ export const CHAOS_MISSIONS = Object.freeze([
       m.hit.add(k);
       m.have = Math.min(m.need, m.have + 1);
     },
-    valid: (sim, run, m) => m.have >= m.need || (live(sim) && buildingTargets(sim, run, () => true).length >= m.need - m.have),
+    valid: (sim, run, m) => m.have >= m.need || (live(sim) && buildingTargets(sim, run, () => true, true, m.need - m.have).length >= m.need - m.have),
     // (The nearest one that still stands - and it stays the one pointed
     // at while the player works on it: 6th round, the marker used to hop
     // between neighbouring buildings every frame as the car turned, so
     // the guide never settled. Another one takes over only once it is
     // MARKER_SWITCH m nearer.)
+    // 7th round: the one pointed at stays while the car is at it (it
+    // used to drop out of the list within 12 m of the car, so the marker
+    // jumped to a neighbour just as the car arrived - measured: nearly
+    // every marker change in a DOWNTOWN run), and only buildings with a
+    // face the car can ram are pointed at (buildingAccess).
     markers(sim, run, m) {
       const p = sim.player;
-      const list = buildingTargets(sim, run, () => true).filter((b) => !m.hit.has(bKey(b)));
-      let near = null;
-      for (const b of list) if (!near || dist(b, p) < dist(near, p)) near = b;
-      if (!m.focus || !list.includes(m.focus) || (near && dist(near, p) + MARKER_SWITCH < dist(m.focus, p))) m.focus = near;
+      // (Nearest first: only as many buildings are checked as it takes.)
+      const list = (sim.layout.buildings || []).filter((b) => breakable(b) && !m.hit.has(bKey(b)) && !goneAt(run, b) && dist(b, p) <= POOL.reach).sort((a, b) => dist(a, p) - dist(b, p));
+      const near = list.find((b) => accessible(sim, b)) || null;
+      const keep = m.focus && list.includes(m.focus) && accessible(sim, m.focus);
+      if (!keep || (near && dist(near, p) + MARKER_SWITCH < dist(m.focus, p))) m.focus = near;
       return m.focus ? [{ x: m.focus.x, z: m.focus.z, y: (m.focus.h || 8) + 2, label: "BUILDING" }] : [];
     },
   }),
