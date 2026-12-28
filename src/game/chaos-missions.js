@@ -295,25 +295,49 @@ export function reachableSpots(sim) {
   // (6th round: up on the elevated road, from the deck and down its ramps -
   // the nearest ground node under the deck can be a pocket of its own, and
   // every mission spot looked unreachable while the car was up there.)
-  const deck = !!p.level && nav.nodes.some((n) => n.id < base && n.level);
-  let start = null, sd = Infinity;
+  // (8th round: a deck that came down is no way anywhere - its nodes are
+  // dead - and a car left with its level up there is on the street.)
+  const deck = !!p.level && nav.nodes.some((n) => n.id < base && n.level && !n.dead);
+  const near = [];
   for (const n of nav.nodes) {
-    if (n.id >= base || (deck ? !n.level : n.level)) continue;
-    const d = dist(n, p);
-    if (d < sd) (sd = d), (start = n);
+    if (n.id >= base || n.dead || (deck ? !n.level : n.level)) continue;
+    near.push({ n, d: dist(n, p) });
   }
-  if (!start) return [];
-  const seen = new Set([start.id]), queue = [start];
-  for (let k = 0; k < queue.length; k++)
-    for (const id of queue[k].neighbors) {
-      if (seen.has(id)) continue;
-      const m = nav.nodes[id];
-      if (!m || (m.level && !deck)) continue;
-      seen.add(id);
-      queue.push(m);
-    }
+  if (!near.length) return [];
+  near.sort((a, b) => a.d - b.d);
+  // (8th round: the road network as a car can drive it now - a link cut
+  // by a wreck or rubble, at a police car's width, is not taken: a goal must not
+  // go into a pocket whose only way in is blocked (a span's rubble across
+  // the lanes under a viaduct). And not from a stub of its own: the node
+  // nearest the car can be a two-node piece of road cut off by a ramp, the
+  // car beside it still on the network - the largest network among the
+  // nodes within a few metres more of the nearest.)
+  const grow = (start) => {
+    const seen = new Set([start.id]), queue = [start];
+    for (let k = 0; k < queue.length; k++)
+      for (const id of queue[k].neighbors) {
+        if (seen.has(id)) continue;
+        const m = nav.nodes[id];
+        if (!m || (m.level && !deck)) continue;
+        if (nav.link && !nav.link(queue[k], m)) continue;
+        seen.add(id);
+        queue.push(m);
+      }
+    return queue;
+  };
+  let queue = [], tried = new Set();
+  for (const { n, d } of near.slice(0, 8)) {
+    if (d > near[0].d + REACH_SLACK) break;
+    if (tried.has(n.id)) continue;
+    const q = grow(n);
+    for (const m of q) tried.add(m.id);
+    if (q.length > queue.length) queue = q;
+  }
   return queue.filter((n) => n.id < base && !n.foot && !n.level && !(nav.noSpawn?.(n))).map((n) => ({ x: n.x, z: n.z, id: n.id }));
 }
+// (reachableSpots: how much farther than the nearest node another may be
+// and still be where the car starts from.)
+const REACH_SLACK = 12;
 // Covered by something solid now (a wreck, rubble, a fallen span)?
 export function blocked(sim, q, room = 2.2) {
   return (sim.nearSolids?.(q.x, q.z, 6 + room) || sim.solids || []).some((b) => b.solid !== false && Math.abs(b.x - q.x) < b.w / 2 + room && Math.abs(b.z - q.z) < b.d / 2 + room);
