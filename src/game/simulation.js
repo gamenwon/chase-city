@@ -31,7 +31,7 @@ import { updateBlasts } from "./blast.js";
 import { updateHelicopter } from "./helicopter.js";
 import { CHAOS, chaosDestroyed, chaosFleet, chaosNextPoliceKind } from "./chaos.js";
 import { makeHeavyPolice } from "./police.js";
-import { resetCoins, updateCoins, awardCoins } from "./coins.js";
+import { resetCoins, updateCoins, awardCoins, noteSurvivalInput } from "./coins.js";
 import { resetRepairs, updateRepairs } from "./repairs.js";
 import { updateDestroyer, resetDestroyer } from "./destroyer.js";
 import { resetMine, mineDrive, roughGround } from "./mine.js";
@@ -1225,6 +1225,8 @@ export class Simulation {
     dt = Math.min(dt, 0.05);
     this.elapsed += dt;
     this.hitCooldown -= dt;
+    // (CHAOS MODE survival coins: was the steering touched; coins.js.)
+    if (this.chaosRun) noteSurvivalInput(this, input);
     const p = this.player;
     // (7th round: the city's event list keeps its last 64, as city.js's
     // event() always did. Wall breaks, jumps, climbs, overpass cracks and
