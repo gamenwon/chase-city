@@ -70,7 +70,11 @@ test("COIN RUSH HUD, escape phase, result screen and RETRY", async ({ page }, in
       s.destroyer = null;
       s.arrest = 0;
       const f = s.player.x * e.dx + s.player.z * e.dz;
-      if (f < g - 30) Object.assign(s.player, at(g - 20));
+      // Back onto the gate lane if behind it, drifted sideways (the gate
+      // counts within 7.1 m of its centre line) or already past it off-lane;
+      // otherwise a car that crossed off-centre could never finish.
+      const side = (s.player.x - e.x) * e.dz - (s.player.z - e.z) * e.dx;
+      if (f < g - 30 || f >= g || Math.abs(side) > 5) Object.assign(s.player, at(g - 20));
       Object.assign(s.player, { angle: Math.atan2(-e.dx, -e.dz), vx: e.dx * 22, vz: e.dz * 22 });
     }, 16);
   });
