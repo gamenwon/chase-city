@@ -20,6 +20,7 @@ import { CONFIG } from "../src/game/config.js";
 import { PIN, probeEscape } from "../src/game/pin.js";
 import { escapeAttempts } from "../scripts/audit-arrests.js";
 import { random } from "../scripts/autoplay.js";
+import { mapLayout, mapGenerator } from "../src/world/maps.js";
 
 const layout = createLayout();
 const fixture = (name) =>
@@ -343,3 +344,110 @@ test("standoff: a car that just sits there with the police in sight is caught; d
   assert.ok(out, "steering away gets out of the standoff");
 });
 
+
+// The browser test (tests/browser/pin-arrest.spec.js) plays
+// pinned-1100-evasive-11 in a generated city (the browser game has no old
+// fixed grid). Which walls stand round the recorded spot depends on the
+// city: without a seed some cities left a real way out (escape attempts
+// 17-53 m), so the probe rightly did not call it trapped and the arrest
+// came at ~7 s as a standoff, failing the browser check at random. The
+// browser test now always plays city seed 11 (the recorded run's own seed),
+// with the same setup as tests/browser-support/pin-stage.js. This checks
+// that scenario is what the browser test claims: really boxed in (every
+// one of the audit's 12 steerings, 5 s each, stays within 9 m) and, with
+// the throttle on and no steering, still for 2 s, then the countdown
+// before 3.6 s and BUSTED.
+const BROWSER_SEED = 11;
+function browserStage(name, seed) {
+  const fx = fixture(name);
+  const s = new Simulation(mapLayout("downtown"), {
+    city: true,
+    cityProfile: "desktop",
+    mission: "survival60",
+    cityGenerator: mapGenerator,
+    seed,
+    random: random(seed),
+  });
+  s.start();
+  // (The browser page runs a moment before the scene is put in.)
+  for (let f = 0; f < 18; f++) s.update(1 / 60, {});
+  s.reinforcementsEnabled = false;
+  s.barricadesEnabled = false;
+  s.barricades = [];
+  s.staticSolids.push(...fx.extraSolids);
+  const byId = new Map(s.city.props.map((q) => [q.id, q]));
+  for (const q of fx.props) Object.assign(byId.get(q.id) || {}, q);
+  s.city.grid = new Map();
+  for (const q of s.city.props) {
+    const k = s.city.key(q.x, q.z);
+    if (!s.city.grid.has(k)) s.city.grid.set(k, []);
+    s.city.grid.get(k).push(q);
+  }
+  s.city.parking = [];
+  s.city.pedestrians = [];
+  s.city.traffic = fx.traffic.map((t) => ({
+    lane: { axis: "x", line: 0, dir: 1 },
+    cruise: 0,
+    timer: 999,
+    ...t,
+    state: t.state === "wreck" ? "wreck" : "yield",
+  }));
+  s.city.life = { ...(s.city.life || {}), peds: 0, traffic: s.city.traffic.filter((t) => !t.parked).length };
+  s.refreshNavigation();
+  Object.assign(s.player, fx.player);
+  s.previousPlayer = { x: s.player.x, z: s.player.z };
+  s.police = fx.police.map((c) => Object.assign(makePolice(c.id, c.generation), c, { stunTimer: 1e9 }));
+  s.cordon = null;
+  s.roadblock = null;
+  s.cordonCooldownUntil = Infinity;
+  s.roadblockCooldownUntil = Infinity;
+  s.openEscape = () => {};
+  s.arrest = 0;
+  s.motionSamples = [];
+  s.pin.samples = [];
+  return s;
+}
+const STEERINGS = [
+  ["straight", () => ({})],
+  ["left", () => ({ left: true })],
+  ["right", () => ({ right: true })],
+  ...[0.3, 0.6, 1.0].flatMap((t) => [
+    [`left${t}-straight`, (e) => ({ left: e < t })],
+    [`right${t}-straight`, (e) => ({ right: e < t })],
+  ]),
+  ["left-right", (e) => (e < 0.6 ? { left: true } : e < 1.4 ? { right: true } : {})],
+  ["right-left", (e) => (e < 0.6 ? { right: true } : e < 1.4 ? { left: true } : {})],
+  ["pulse", (e) => ({ left: Math.floor(e * 3) % 2 === 0 })],
+];
+
+test(`browser scenario (pinned-1100-evasive-11 in city seed ${BROWSER_SEED}): really boxed in, countdown before 3.6 s, BUSTED`, () => {
+  const s = browserStage("pinned-1100-evasive-11", BROWSER_SEED);
+  assert.equal(s.layout.seed, BROWSER_SEED);
+  const start = { x: s.player.x, z: s.player.z }, t0 = s.elapsed;
+  let first = null, moved = 0;
+  for (let f = 0; f < 10 * 60 && !s.result; f++) {
+    s.update(1 / 60, {});
+    if (s.arrest > 0 && first == null) first = s.elapsed - t0;
+    if (first == null) moved = Math.max(moved, Math.hypot(s.player.x - start.x, s.player.z - start.z));
+  }
+  assert.ok(first != null && first >= 2 && first < 3.6, `countdown from ${first} s`);
+  assert.ok(moved < 1.5, `moved ${moved} m`);
+  assert.equal(s.result, "arrested");
+  assert.ok(s.pin.events.some((e) => e.type === "pinned" && !e.standoff));
+  // Really closed: the audit's escape steerings from the stuck moment.
+  for (const [how, steer] of STEERINGS) {
+    const t = browserStage("pinned-1100-evasive-11", BROWSER_SEED);
+    for (let f = 0; f < 120; f++) t.update(1 / 60, {});
+    t.pin.disabled = true;
+    const from = { x: t.player.x, z: t.player.z }, e0 = t.elapsed;
+    let best = 0;
+    for (let f = 0; f < 300; f++) {
+      t.arrest = 0;
+      t.health = 100; // (as the audit: damage never ends the attempt)
+      t.update(1 / 60, steer(t.elapsed - e0));
+      assert.equal(t.result, null);
+      best = Math.max(best, Math.hypot(t.player.x - from.x, t.player.z - from.z));
+    }
+    assert.ok(best < 9, `${how}: got ${best.toFixed(1)} m away`);
+  }
+});

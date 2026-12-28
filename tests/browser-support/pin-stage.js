@@ -4,16 +4,29 @@
 // player sees every animation frame (window.__pinLog).
 import { expect } from "@playwright/test";
 
-export async function stage(page, name) {
-  await page.goto("/?debug&mission=survival60");
+//
+// seed: the generated city to play the moment in (?seed=N), plus a seeded
+// game random source and no new street life (the node counterpart's setup,
+// tests/pin-arrest.test.js), so the same scenario plays on every run. The
+// recorded moment was taken on the old fixed downtown grid; the walls round
+// it in a generated city depend on the city, so without a seed it is a
+// different scenario every run (some cities leave a real way out).
+export async function stage(page, name, { seed } = {}) {
+  await page.goto(`/?debug&mission=survival60${seed != null ? `&seed=${seed}&tod=day` : ""}`);
   await page.waitForFunction(() => window.__CHASE__);
   await page.locator("#start").click();
   await expect(page.locator("#overlay")).toBeHidden();
   await page.waitForTimeout(300);
-  return page.evaluate(async (name) => {
+  return page.evaluate(async ({ name, seed }) => {
     const { makePolice } = await import("/src/game/police.js");
     const fx = await (await fetch(`/tests/fixtures/${name}.json`)).json();
     const s = window.__CHASE__.sim;
+    if (seed != null) {
+      // (The game's own random source, seeded as in the node test,
+      // scripts/autoplay.js random(seed).)
+      let n = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+      s.random = () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0), n / 4294967296);
+    }
     s.reinforcementsEnabled = false;
     s.barricadesEnabled = false;
     s.barricades = [];
@@ -35,6 +48,11 @@ export async function stage(page, name) {
       ...t,
       state: t.state === "wreck" ? "wreck" : "yield",
     }));
+    // No new pedestrians or civilian cars drive in (the frame-rate governor
+    // changes the city budget with the wall-clock frame time; the map's own
+    // street-life cap is not touched by it).
+    if (seed != null)
+      s.city.life = { ...(s.city.life || {}), peds: 0, traffic: s.city.traffic.filter((t) => !t.parked).length };
     s.refreshNavigation();
     Object.assign(s.player, fx.player);
     s.previousPlayer = { x: s.player.x, z: s.player.z };
@@ -70,6 +88,6 @@ export async function stage(page, name) {
       if (!s.result || log.at(-2)?.result !== s.result) requestAnimationFrame(watch);
     };
     requestAnimationFrame(watch);
-    return { source: fx.source, oldRule: fx.oldRule };
-  }, name);
+    return { source: fx.source, oldRule: fx.oldRule, seed: s.layout.seed, mapId: s.mapId, runNumber: s.runNumber };
+  }, { name, seed: seed ?? null });
 }
