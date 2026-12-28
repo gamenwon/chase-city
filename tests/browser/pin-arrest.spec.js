@@ -15,12 +15,22 @@ const OUT = "test-results/pin";
 // (pinned-390-roads-9 is in tests/browser-legacy/pin-arrest-oldgrid.spec.js:
 // the walls that box it in are the old fixed downtown grid's, and the
 // browser game now plays a generated city - there the car drives away.)
+// The moment is played in a fixed generated city with a seeded game random
+// source (pin-stage.js), so the same scenario plays on every run. Without a
+// seed the walls round the recorded spot changed every run and some cities
+// left a real way out (the arrest then came only as a ~7 s standoff): the
+// test failed at random. City seed 11 is the recorded run's own seed; that
+// this city really boxes the car in (the audit's 12 escape steerings stay
+// within 9 m) is checked in node, tests/pin-arrest.test.js ("browser
+// scenario").
+const SEEDS = { "pinned-1100-evasive-11": 11 };
 for (const name of ["pinned-1100-evasive-11"])
   test(`boxed in by police (${name}): throttle on but no movement -> 3-2-1 countdown -> BUSTED`, async ({
     page,
   }, info) => {
     test.setTimeout(240000);
-    const meta = await stage(page, name);
+    const meta = await stage(page, name, { seed: SEEDS[name] });
+    expect(meta.seed).toBe(SEEDS[name]);
     expect(meta.oldRule.cordonSealed).toBe(false);
     // Countdown visible at "3", then "1", then BUSTED.
     await expect(page.locator("#arrest-countdown")).toBeVisible({ timeout: 90000 });
