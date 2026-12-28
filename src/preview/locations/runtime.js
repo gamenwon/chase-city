@@ -921,6 +921,17 @@ export class LocationsRuntime {
         }
         continue;
       }
+      if (f.kind === "plume") {
+        // (7th round landmarks: a column of dark smoke rising from the
+        // break for f.life s, thinning out at the end.)
+        if (t > f.life) continue;
+        const k = Math.min(1, t / 0.4) * Math.min(1, (f.life - t) / 2);
+        for (let i = 0; i < 7; i++) {
+          const ph = ((t * 0.3 + i / 7) % 1 + 1) % 1;
+          puff(f.x + ph * 2.4 + Math.sin(i * 2.4) * 0.6, f.y + ph * 9, f.z + ph * 1.2 + Math.cos(i * 2.4) * 0.6, f.size * (0.9 + ph * 2.2) * (1 - ph * 0.7) * k);
+        }
+        continue;
+      }
       if (f.kind === "dust") {
         // A brown cloud that swells and settles in ~1.5 s (smoke puffs).
         if (t > 1.6) continue;

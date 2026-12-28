@@ -36,6 +36,7 @@ import { chaosDestroyed } from "../../game/chaos.js";
 import { groundAnchor } from "../../game/scorefx.js";
 import { bladeFactor, abilityActive } from "../../game/abilities.js";
 import { DESTRUCTION, hitValue } from "../../game/destruction.js";
+import { monumentParts } from "../../render/monuments.js";
 
 // hp       a 7 x 7 m, 7 m tall building's size measure (buildingHp)
 // cap      the most a building's size multiplies it by
@@ -57,6 +58,7 @@ export function itemFactor(sim, nx, nz) {
   if (abilityActive(sim, "giant")) k *= DESTRUCTION.giant;
   return k;
 }
+const _axis = new THREE.Vector3(), _q = new THREE.Quaternion();
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const fallIn = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t);
 
@@ -79,6 +81,7 @@ export class BuildingCollapse {
       this.scene.remove(a.pivot);
       this.scene.remove(a.rubble);
       a.rubble.geometry.dispose();
+      for (const q of a.parts || []) q.mesh.geometry.dispose();
       const e = this.world?.entries?.[a.i];
       if (e) {
         e.gone = false;
@@ -211,13 +214,23 @@ export class BuildingCollapse {
     const pivot = new THREE.Group();
     // (DESERT MINE: a building on a terrace pivots on its own base.)
     const by = b.baseY || 0;
-    pivot.position.set(px, by, pz);
-    const mesh = new THREE.Mesh(e.geometry, this.world.buildingMaterial);
-    mesh.position.set(-px, -by, -pz);
-    mesh.castShadow = mesh.receiveShadow = true;
-    pivot.add(mesh);
+    // (7th round landmarks: they come down in their own parts - the
+    // tower's lattice buckles and its top folds over, the ship breaks its
+    // back and loses its funnel - render/monuments.js monumentParts.)
+    const plan = b.monument ? monumentParts(b) : null;
+    let parts = null, mesh = null;
+    if (plan) {
+      pivot.position.set(b.x, by, b.z);
+      parts = this.partsFor(pivot, plan);
+    } else {
+      pivot.position.set(px, by, pz);
+      mesh = new THREE.Mesh(e.geometry, this.world.buildingMaterial);
+      mesh.position.set(-px, -by, -pz);
+      mesh.castShadow = mesh.receiveShadow = true;
+      pivot.add(mesh);
+    }
     this.scene.add(pivot);
-    const rubble = this.rubbleFor(b, e.geometry, fx, fz);
+    const rubble = this.rubbleFor(b, e.geometry, fx, fz, plan ? 8 : 0, plan ? 0.45 : 1);
     rubble.visible = false;
     this.scene.add(rubble);
     // What goes with it: lit windows, signs, the roof sculpture, awnings.
@@ -236,19 +249,68 @@ export class BuildingCollapse {
       for (const f of sf.faces) if (f.b === b && f.index != null) sf.awnings.setMatrixAt(f.index, zero);
       sf.awnings.instanceMatrix.needsUpdate = true;
     }
-    this.active.push({ i, b, pivot, mesh, rubble, fx, fz, t0: sim.elapsed, landed: false, byPlayer });
+    this.active.push({ i, b, pivot, mesh, parts, fall: plan?.fall || null, cued: 0, rubble, fx, fz, t0: sim.elapsed, landed: false, byPlayer });
     sim.city?.events.push({ id: ++sim.city.eventId, type: "prop", action: "break", x: b.x, z: b.z, strength: 15, sound: "rumble", kick: 0.5 });
   }
+  // A landmark's parts (monumentParts), each a pivot on its anchor,
+  // nested on the part it rides on.
+  partsFor(root, plan) {
+    const byName = new Map(), out = [];
+    for (const p of plan.parts) {
+      const pivot = new THREE.Group();
+      const mesh = new THREE.Mesh(p.geometry, this.world.buildingMaterial);
+      mesh.castShadow = mesh.receiveShadow = true;
+      const [ax, ay, az] = p.anchor;
+      mesh.position.set(-ax, -ay, -az);
+      pivot.add(mesh);
+      const parent = p.parent && byName.get(p.parent);
+      const rel = parent ? [ax - parent.anchor[0], ay - parent.anchor[1], az - parent.anchor[2]] : [ax, ay, az];
+      pivot.position.set(...rel);
+      (parent ? parent.pivot : root).add(pivot);
+      const q = { name: p.name, anchor: p.anchor, motion: p.motion || {}, pivot, mesh, rel, parent: parent || null, squash: 1 };
+      byName.set(p.name, q);
+      out.push(q);
+    }
+    return out;
+  }
+  // A part's pose at t s into the fall (fx, fz: the way it was pushed).
+  posePart(q, t, fx, fz) {
+    const k = (m) => {
+      const u = (t - (m.at || 0)) / Math.max(0.01, m.dur || 1);
+      return m.curve === "in" ? fallIn(u) : ease(u);
+    };
+    const M = q.motion;
+    q.squash = M.squash ? 1 + (M.squash.to - 1) * k(M.squash) : 1;
+    const ps = q.parent ? q.parent.squash : 1;
+    let x = q.rel[0], y = q.rel[1] * ps, z = q.rel[2];
+    if (M.shift) {
+      const s = k(M.shift), f = M.shift.fall || 0;
+      x += ((M.shift.x || 0) + fx * f) * s;
+      y += (M.shift.y || 0) * s;
+      z += ((M.shift.z || 0) + fz * f) * s;
+    }
+    q.pivot.position.set(x, y, z);
+    q.pivot.quaternion.identity();
+    for (const m of M.moves || []) {
+      const ang = m.angle * k(m);
+      if (!ang) continue;
+      const ax = m.axis === "fall" ? _axis.set(fz, 0, -fx) : _axis.set(m.axis[0], m.axis[1], m.axis[2]);
+      if (ax.lengthSq() < 1e-9) continue;
+      q.pivot.quaternion.premultiply(_q.setFromAxisAngle(ax.normalize(), ang));
+    }
+    q.mesh.scale.y = q.squash;
+    q.mesh.position.y = -q.anchor[1] * q.squash;
+  }
   // A rubble heap over the footprint, in the building's own colours.
-  rubbleFor(b, geo, fx, fz) {
+  rubbleFor(b, geo, fx, fz, pieces = 0, size = 1) {
     const col = geo.attributes.color, n = col.count;
     const pick = (k) => new THREE.Color(col.getX(k), col.getY(k), col.getZ(k));
     const parts = [];
     let seed = Math.abs(Math.round(b.x * 13 + b.z * 7));
     const R = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const count = 10 + Math.min(8, Math.floor((b.w * b.d) / 40));
+    const count = pieces || 10 + Math.min(8, Math.floor((b.w * b.d) / 40));
     for (let k = 0; k < count; k++) {
-      const w = 1.2 + R() * 2.6, h = 0.6 + R() * 1.6, d = 1.2 + R() * 2.6;
+      const w = (1.2 + R() * 2.6) * size, h = (0.6 + R() * 1.6) * size, d = (1.2 + R() * 2.6) * size;
       const g = new THREE.BoxGeometry(w, h, d);
       g.rotateY(R() * Math.PI);
       g.rotateX((R() - 0.5) * 0.6);
@@ -284,8 +346,13 @@ export class BuildingCollapse {
   }
   step(sim, now) {
     for (const a of this.active) {
-      const t = now - a.t0;
+      // (a.hold: a fixed moment of the fall, for the design-review shots.)
+      const t = a.hold ?? now - a.t0;
       if (a.done) continue;
+      if (a.parts) {
+        this.stepParts(sim, a, t);
+        continue;
+      }
       const b = a.b;
       // 0-0.35 s: a shudder; then the upper floors come down (falling),
       // leaning over the pivot edge; settled by 1.7 s.
@@ -309,6 +376,32 @@ export class BuildingCollapse {
         a.done = true;
         a.pivot.scale.y = 0.14;
       }
+    }
+  }
+  // A landmark's own fall: its parts by their motions, the cues (dust,
+  // smoke, fire) as they come, the debris blow when the heavy parts land.
+  stepParts(sim, a, t) {
+    const b = a.b, F = a.fall;
+    const shake = t < 0.35 ? Math.sin(t * 70) * 0.01 : 0;
+    a.pivot.rotation.set(shake, 0, -shake);
+    for (const q of a.parts) this.posePart(q, t, a.fx, a.fz);
+    const cues = F.cues || [];
+    while (a.cued < cues.length && t >= cues[a.cued].at) {
+      const c = cues[a.cued++], f = c.fall || 0;
+      const x = b.x + c.x + a.fx * f, z = b.z + c.z + a.fz * f, y = (b.baseY || 0) + (c.y || 0);
+      if (c.kind === "dust") this.rt.fx?.push({ kind: "dust", x, z, born: sim.elapsed, size: c.size || 1 });
+      else if (c.kind === "plume") this.rt.fx?.push({ kind: "plume", x, y, z, born: sim.elapsed, size: c.size || 1, life: c.life || 6 });
+      else if (c.kind === "burn") this.rt.fx?.push({ kind: "burn", x, y, z, born: sim.elapsed, size: c.size || 0.8, decay: true });
+    }
+    if (!a.landed && t >= F.land) {
+      a.landed = true;
+      a.rubble.visible = true;
+      this.impact(sim, a);
+    }
+    if (t >= F.end && a.hold == null) {
+      for (const q of a.parts) this.posePart(q, 99, a.fx, a.fz);
+      a.pivot.rotation.set(0, 0, 0);
+      a.done = true;
     }
   }
   // The debris lands around the footprint.
