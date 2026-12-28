@@ -11,6 +11,8 @@ export const WRECK_LIFT = 1.75;
 export const FLAME_COUNT = 5;
 export const SMOKE_COUNT = 6;
 export const EMBER_COUNT = 4;
+// Off-screen wrecks that keep their render slot (see update()).
+export const WRECK_SLOT_KEEP = 64;
 
 // Extra fire intensity when a nearby explosion re-ignites a wreck.
 export function flareBoost(wreck, elapsed) {
@@ -176,8 +178,9 @@ export class WreckRenderer {
       let slot = this.slots.get(w.id);
       // Offscreen data survives without allocating or animating render objects.
       if (!visible) {
-        if (slot) {
+        if (slot && slot.group.visible) {
           slot.group.visible = false;
+          slot.hiddenAt = sim.elapsed;
           this.scene.remove(slot.group);
         }
         continue;
@@ -259,15 +262,34 @@ export class WreckRenderer {
     if (this.slots.size && (sim.stats?.cleared || 0) !== this.clearedSeen) {
       this.clearedSeen = sim.stats?.cleared || 0;
       const ids = new Set(sim.wrecks.map((w) => w.id));
-      for (const [id, slot] of this.slots)
-        if (!ids.has(id)) {
-          slot.id = null;
-          slot.group.visible = false;
-          this.scene.remove(slot.group);
-          this.slots.delete(id);
-        }
+      for (const [id, slot] of this.slots) if (!ids.has(id)) this.release(id, slot);
+    }
+    // 8th round: an off-screen wreck keeps its slot (it comes back into
+    // view in the same one) only while there are at most WRECK_SLOT_KEEP
+    // slots; past that, the ones off screen longest go back to the pool.
+    // Before, every wreck ever seen held a slot (~34 meshes) until RESTART,
+    // so a long run's memory grew with every police car wrecked. A slot
+    // keeps nothing of its own - pose, scale and the fire's animation are
+    // set from the wreck's data when it is taken again - so nothing on
+    // screen changes; the pool is now as big as the most wrecks ever on
+    // screen together (or WRECK_SLOT_KEEP).
+    if (this.slots.size > WRECK_SLOT_KEEP) {
+      const hidden = [];
+      for (const [id, slot] of this.slots) if (!slot.group.visible) hidden.push([id, slot]);
+      hidden.sort((a, b) => (a[1].hiddenAt ?? 0) - (b[1].hiddenAt ?? 0));
+      for (const [id, slot] of hidden) {
+        if (this.slots.size <= WRECK_SLOT_KEEP) break;
+        this.release(id, slot);
+      }
     }
     this.draw();
+  }
+  // A slot back to the pool (its wreck off screen or gone).
+  release(id, slot) {
+    slot.id = null;
+    slot.group.visible = false;
+    this.scene.remove(slot.group);
+    this.slots.delete(id);
   }
   // The batch for one (shape, material), grown (doubled) when full.
   batch(key, need) {

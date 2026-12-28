@@ -689,7 +689,23 @@ function finishRun() {
   ui.gameover(sim, resultInfo());
   refreshAds();
 }
-document.querySelector("#pause").addEventListener("click", pause);
+// 8th round: a finger on II pauses at once (pointerdown), as the item
+// slots work: a phone makes no click from a second finger's tap while the
+// first one holds a steering zone, so II did nothing mid-turn. (Mouse and
+// keyboard keep the click; the click that may follow the same touch is
+// skipped, so it does not resume at once.)
+const pauseButton = document.querySelector("#pause");
+let pauseTouchAt = -Infinity;
+pauseButton.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "touch" || state !== "running") return;
+  e.preventDefault();
+  pauseTouchAt = performance.now();
+  pause();
+});
+pauseButton.addEventListener("click", () => {
+  if (performance.now() - pauseTouchAt < 1000) return;
+  pause();
+});
 // Item slots (REPAIR / SHIELD / CLEAR): only while the game runs (a tap
 // on a paused or finished game does nothing and uses nothing).
 ui.bindItems((id) => (state === "running" ? sim.useItem(id) : { ok: false, reason: "not-running" }));
