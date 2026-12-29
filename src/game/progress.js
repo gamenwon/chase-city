@@ -71,6 +71,14 @@ export class Progress {
       if (saved?.version === PROGRESS_VERSION) {
         const out = { ...emptyProgress(), ...saved };
         for (const k of ["standard", "trophies", "chaos"]) if (!out[k] || typeof out[k] !== "object") out[k] = {};
+        // (A damaged save - a field null or of the wrong type - must not
+        // stop the game from starting: that field starts over, the rest is
+        // kept. Credits are a plain, finite, non-negative number.)
+        if (!out.missions || typeof out.missions !== "object" || Array.isArray(out.missions)) out.missions = {};
+        if (!out.vehicles || typeof out.vehicles !== "object" || Array.isArray(out.vehicles)) out.vehicles = emptyProgress().vehicles;
+        if (!Array.isArray(out.paidRuns)) out.paidRuns = [];
+        const credits = typeof out.credits === "string" && out.credits.trim() !== "" ? Number(out.credits) : out.credits;
+        out.credits = typeof credits === "number" && Number.isFinite(credits) && credits > 0 ? credits : 0;
         return out;
       }
     } catch {}
@@ -207,6 +215,8 @@ export class Progress {
   // bests before this run.
   recordChaos(mapId, vehicleId, run) {
     const m = (this.data.chaos[mapId] ||= { plays: 0, best: null, byVehicle: {} });
+    if (!m.byVehicle || typeof m.byVehicle !== "object") m.byVehicle = {};
+    if (!Number.isFinite(m.plays)) m.plays = 0;
     const before = { map: m.best ? { ...m.best } : null, vehicle: m.byVehicle[vehicleId] ? { ...m.byVehicle[vehicleId] } : null };
     m.plays++;
     const keep = { score: run.score, time: run.time, missions: run.missions, combo: run.combo, police: run.police, buildings: run.buildings, vehicle: vehicleId };
@@ -219,6 +229,6 @@ export class Progress {
   chaosRecord(mapId, vehicleId = null) {
     const m = this.data.chaos[mapId];
     if (!m) return null;
-    return vehicleId ? m.byVehicle[vehicleId] || null : m.best;
+    return vehicleId ? m.byVehicle?.[vehicleId] || null : m.best || null;
   }
 }
