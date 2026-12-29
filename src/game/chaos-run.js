@@ -45,19 +45,24 @@ export const CHAOS_RUN = Object.freeze({
   // length): on the road, armoured units, roadblocks, barricades, the
   // boss; respawn: s before a wrecked police car is replaced (CONFIG
   // respawnSeconds 2.5 elsewhere). The last stage holds to the end.
+  // pace: added to the police's own chase difficulty (police.js: sprint
+  // speed and length, 0-1 over the first minute) - the late stages chase
+  // harder, not only with more cars.
   stages: Object.freeze([
-    Object.freeze({ at: 0, name: "초반 추격", wanted: 1, fleet: 3, armored: 0, roadblocks: false, barricades: false, boss: false, respawn: 3.5 }),
-    Object.freeze({ at: 20, name: "경찰 증원", wanted: 2, fleet: 4, armored: 0, roadblocks: false, barricades: false, boss: false, respawn: 3 }),
-    Object.freeze({ at: 40, name: "도로 차단", wanted: 3, fleet: 5, armored: 0, roadblocks: true, barricades: true, boss: false, respawn: 2.5 }),
-    Object.freeze({ at: 60, name: "보스 트럭", wanted: 4, fleet: 6, armored: 0, roadblocks: true, barricades: true, boss: true, respawn: 2.5 }),
-    Object.freeze({ at: 80, name: "최종 추격", wanted: 5, fleet: 7, armored: 1, roadblocks: true, barricades: true, boss: true, respawn: 2 }),
+    Object.freeze({ at: 0, name: "초반 추격", wanted: 1, fleet: 3, armored: 0, roadblocks: false, barricades: false, boss: false, respawn: 3.5, pace: 0 }),
+    Object.freeze({ at: 20, name: "경찰 증원", wanted: 2, fleet: 4, armored: 0, roadblocks: false, barricades: false, boss: false, respawn: 3, pace: 0 }),
+    Object.freeze({ at: 40, name: "도로 차단", wanted: 3, fleet: 5, armored: 0, roadblocks: true, barricades: true, boss: false, respawn: 2.5, pace: 0.1 }),
+    Object.freeze({ at: 60, name: "보스 트럭", wanted: 4, fleet: 6, armored: 1, roadblocks: true, barricades: true, boss: true, respawn: 2, pace: 0.25 }),
+    Object.freeze({ at: 80, name: "최종 추격", wanted: 5, fleet: 7, armored: 2, roadblocks: true, barricades: true, boss: true, respawn: 1.5, pace: 0.4 }),
   ]),
   // Barricades go up this long after their stage starts (s).
   barricadeDelays: Object.freeze([2, 12]),
   // The boss truck: comes in this long after its stage opens (s, out of
   // sight, by the usual spawn rules), with this share of its full
   // durability (destroyer.js DESTROYER.health) - a 20-30 s fight.
-  boss: Object.freeze({ delay: Object.freeze([2, 4]), health: 0.6 }),
+  // charge: s its ram gauge takes to fill (destroyer.js chargeSeconds 2
+  // elsewhere): in a 30 s fight it has to be a threat.
+  boss: Object.freeze({ delay: 3, health: 0.4, charge: 1.2 }),
   // SUPPLY at each new police level (stage 2 on): one item or a repair
   // (giveReward: a hurt car is repaired first). 0: none.
   supply: true,
@@ -114,6 +119,14 @@ export function chaosLength() {
   return v == null ? CHAOS_RUN.length : v;
 }
 export const chaosMissionsOn = () => CHAOS_DEV.missions ?? CHAOS_RUN.missions;
+
+// The police's own chase clock in CHAOS MODE (police.js: its difficulty
+// grows over the first 60 s): scaled to the run's length, so a 60 s or a
+// 120 s run ramps up over the same share of it.
+export function chaosPoliceClock(sim) {
+  const L = sim.chaosRun?.length;
+  return L > 0 ? (sim.elapsed * CHAOS_DESIGN_LENGTH) / L : sim.elapsed;
+}
 
 // The police stage at a run time; `length` scales the 90 s design's stage
 // times (0 / none: the design's own times).
@@ -174,9 +187,9 @@ export function createChaosRun(sim) {
   sim.pressure = { level: 0, fleet: run.stage.fleet, boss: false };
   sim.barricadeTimes = [];
   // (Read by destroyer.js and simulation.js while this run is on.)
-  const [ba, bb] = CHAOS_RUN.boss.delay;
-  run.bossDelay = Math.round((ba + sim.random() * (bb - ba)) * 100) / 100;
+  run.bossDelay = CHAOS_RUN.boss.delay;
   run.bossHealth = CHAOS_RUN.boss.health;
+  run.bossCharge = CHAOS_RUN.boss.charge;
   // What chaos.js reports.
   c.onDestroyed = (ev) => chaosRunEvent(sim, { type: "destroyed", ...ev });
   c.onSeen = (ev) => {

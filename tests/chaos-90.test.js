@@ -115,7 +115,7 @@ test("a real run: no sub-mission, no marker or guide; the HUD counts down with t
   assert.deepEqual(run.stageLog.map((t) => Math.round(t)), [0, 20, 40, 60, 80]);
   assert.ok(maxFleet <= 7);
   // (The boss comes soon after its stage opens, with the CHAOS share.)
-  assert.ok(bossAt != null && bossAt >= 60 + CHAOS_RUN.boss.delay[0] - 0.05 && bossAt <= 60 + CHAOS_RUN.boss.delay[1] + 3, `boss at ${bossAt}`);
+  assert.ok(bossAt != null && bossAt >= 60 + CHAOS_RUN.boss.delay - 0.05 && bossAt <= 60 + CHAOS_RUN.boss.delay + 3, `boss at ${bossAt}`);
   assert.equal(s.destroyer.maxHealth, DESTROYER.health * CHAOS_RUN.boss.health);
   // SUPPLY: one at each new police level (an item, or a repair when hurt).
   assert.equal(run.supplies, 4);

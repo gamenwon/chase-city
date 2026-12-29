@@ -65,12 +65,14 @@ export const COINS = Object.freeze({
   // direction): the car drives itself, so with no hands on it - or one
   // button held down for good - it would still "survive" for a while.
   // Not destruction: not under the cap.
-  // (9th round: five police stages in a 90 s run, chaos-run.js.)
-  chaosSurvival: Object.freeze({ every: 10, pay: Object.freeze([12, 14, 16, 18, 20]), minMove: 40, needInput: true }),
+  // (9th round: five police stages in a 90 s run, chaos-run.js; 92 coins
+  // for a whole run - with the destruction coins, the boss and the clear
+  // bonus about 150-200 coins a minute, bot-measured.)
+  chaosSurvival: Object.freeze({ every: 10, pay: Object.freeze([8, 9, 10, 11, 12]), minMove: 40, needInput: true }),
   // CHAOS MODE only (9th round): surviving to the end of the run's clock
   // (CHAOS CLEAR) pays this, on top of what the run earned. Every clear,
   // no first-clear-only rule.
-  chaosClear: 50,
+  chaosClear: 40,
 });
 // The destruction cap that applies to this run.
 export const destructionCap = (sim) => (sim?.chaos ? COINS.chaosDestructionCap : COINS.destructionCap);

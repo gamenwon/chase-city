@@ -235,7 +235,8 @@ export function updateDestroyer(sim, dt) {
         setState(sim, d, "charge");
         S.charges++;
       }
-      d.charge = Math.min(1, d.charge + dt / D.chargeSeconds);
+      // (CHAOS MODE: its own, shorter charge - chaos-run.js CHAOS_RUN.boss.)
+      d.charge = Math.min(1, d.charge + dt / (sim.chaosRun?.bossCharge ?? D.chargeSeconds));
       if (d.charge >= 1) {
         // Full: lunge at where the player is heading.
         setState(sim, d, "attack");

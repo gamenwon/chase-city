@@ -153,6 +153,7 @@ export function steerPolice(
   navigation,
   fleet = [],
   elapsed = 0,
+  pace = 0,
 ) {
   if (!navigation) return;
   c.routeTimer = (c.routeTimer || 0) - dt;
@@ -222,7 +223,9 @@ export function steerPolice(
         : elapsed >= (heli ? Math.min(CONFIG.frontBlockStart, 10) : CONFIG.frontBlockStart)
           ? "front"
           : "pursuit";
-  const difficulty = Math.min(1, elapsed / 60);
+  // (pace: CHAOS MODE's later police stages chase harder still - longer,
+  // faster sprints; chaos-run.js CHAOS_RUN stages.)
+  const difficulty = Math.min(1, elapsed / 60) + pace;
   const lead =
     c.role === "pursuit"
       ? 0
