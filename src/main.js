@@ -623,6 +623,27 @@ function refreshAds() {
   });
 }
 ads.onChange(refreshAds);
+// (10th round, for a real ad system: an ad that gets ready after the
+// result screen is up enables its button - re-checked about once a second
+// while a result with ad buttons is shown; nothing happens without a
+// provider - and the game's sound is suspended while an ad is on screen.)
+setInterval(() => {
+  if (state === "over" && result && ads.provider && !ads.busy) refreshAds();
+}, 1000);
+let adMuted = false;
+ads.onShow((on) => {
+  const ctx = audio.context;
+  if (!ctx) return;
+  try {
+    if (on && ctx.state === "running") {
+      adMuted = true;
+      Promise.resolve(ctx.suspend()).catch(() => {});
+    } else if (!on && adMuted) {
+      adMuted = false;
+      Promise.resolve(ctx.resume()).catch(() => {});
+    }
+  } catch {}
+});
 document.querySelector("#ad-continue").addEventListener("click", async () => {
   if (state !== "over") return;
   const run = sim.runNumber;
