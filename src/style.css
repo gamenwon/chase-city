@@ -1401,6 +1401,7 @@ body.in-menu #final-countdown { visibility: hidden; }
 .opt-control button[aria-pressed="true"] { background: #ffcf19; border-color: #ffcf19; color: #102a32; }
 .opt-bgm { grid-template-columns: auto repeat(4, 1fr); }
 .opt-wx { grid-template-columns: auto repeat(5, 1fr); }
+.opt-hidden[hidden] { display: none; }
 .opt-hidden { grid-template-columns: auto repeat(4, 1fr); }
 .opt-hidden button b { font-size: 12px; }
 .opt-hidden #opt-hidden-test:disabled { opacity: 0.4; cursor: default; }

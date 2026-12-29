@@ -23,7 +23,7 @@ import { STANDARD_MODES, CHAOS_MISSION, hasModes } from "./game/modes.js";
 import { showTrophies } from "./ui/trophy.js";
 import { cityBudget } from "./game/city.js";
 import { HIDDEN_HINT, HIDDEN_HINT_MODES } from "./game/chaos-missions.js";
-import { CHAOS_DEV, devStartMission } from "./game/chaos-run.js";
+import { CHAOS_DEV, CHAOS_RUN, devStartMission } from "./game/chaos-run.js";
 import { mountDevPanel } from "./ui/dev-test-panel.js";
 import { MAPS as MAP_TABLE } from "./world/maps.js";
 import { MODE_MAPS } from "./game/modes.js";
@@ -279,6 +279,17 @@ function setHint(mode, remember = true) {
   setHint(params.get("hint") || saved || HIDDEN_HINT.mode, false);
   for (const b of document.querySelectorAll("[data-hint]")) b.addEventListener("click", () => setHint(b.dataset.hint));
   if (params.get("chaosmission")) CHAOS_DEV.first = params.get("chaosmission");
+  // 9th round: CHAOS MODE has no sub-missions; the hidden-object test row
+  // (a sub-mission) only in developer mode. ?dev&chaosTime=60|90|120
+  // compares run lengths, ?dev&chaosMissions=1 turns the preserved
+  // sub-missions back on (this page session only).
+  const hiddenRow = document.querySelector("#options .opt-hidden");
+  if (hiddenRow && !params.has("dev")) hiddenRow.hidden = true;
+  if (params.has("dev")) {
+    const len = Number(params.get("chaosTime"));
+    if (CHAOS_RUN.lengths.includes(len)) CHAOS_DEV.length = len;
+    if (params.get("chaosMissions") === "1") CHAOS_DEV.missions = true;
+  }
   const test = document.getElementById("opt-hidden-test");
   const opts = document.getElementById("options");
   const sync = () => (test.disabled = !sim?.chaosRun || !!sim.result);
@@ -676,7 +687,7 @@ function finishRun() {
   let chaosBest = null;
   if (sim.chaosRun) {
     const c = sim.chaos, run = sim.chaosRun;
-    const entry = { score: c.score, time: Math.round(sim.elapsed), missions: run.completed, combo: c.combo.best, police: c.counts.police, buildings: c.counts.buildings || 0 };
+    const entry = { score: c.score, time: Math.round(sim.elapsed), missions: run.completed, combo: c.combo.best, police: c.counts.police, buildings: c.counts.buildings || 0, cleared: success };
     const before = recordedRun !== runKey() ? progress.recordChaos(sim.mapId, sim.vehicleId, entry) : chaosRecordBefore;
     chaosRecordBefore = before;
     const better = (a) => (!a || entry.score > a.score ? entry : a);

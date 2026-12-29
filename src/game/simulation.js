@@ -30,6 +30,7 @@ import { updateJump, groundHeight, clearAbove, overWreck } from "./jumps.js";
 import { updateBlasts } from "./blast.js";
 import { updateHelicopter } from "./helicopter.js";
 import { CHAOS, chaosDestroyed, chaosFleet, chaosNextPoliceKind } from "./chaos.js";
+import { chaosPoliceClock } from "./chaos-run.js";
 import { makeHeavyPolice } from "./police.js";
 import { resetCoins, updateCoins, awardCoins, noteSurvivalInput } from "./coins.js";
 import { resetRepairs, updateRepairs } from "./repairs.js";
@@ -1343,7 +1344,8 @@ export class Simulation {
       if (c.state !== "active") {
         c.wreckAge += dt;
         if (
-          c.wreckAge >= CONFIG.respawnSeconds &&
+          // (CHAOS MODE: the stage's own replacement delay.)
+          c.wreckAge >= (this.chaosRun?.stage.respawn ?? CONFIG.respawnSeconds) &&
           this.elapsed >= (c.respawnRetryAt || 0)
         ) {
           const spawn = this.navigation.spawn(
@@ -1389,7 +1391,9 @@ export class Simulation {
       // (Lured by a DECOY: it chases the decoy for a while instead.)
       const goal = c.lureUntil != null ? policeTarget(this, c) : p;
       // (Shoved by CLEAR: it slides out and rolls to a stop, no steering.)
-      if (!shoveStep(this, c, dt)) steerPolice(c, i, goal, dt, this.navigation, this.police, this.elapsed);
+      // (CHAOS MODE: the police clock follows the run's length, and its
+      // later stages add pace; chaos-run.js chaosPolicePace.)
+      if (!shoveStep(this, c, dt)) steerPolice(c, i, goal, dt, this.navigation, this.police, this.chaosRun ? chaosPoliceClock(this) : this.elapsed, this.chaosRun ? this.chaosRun.stage.pace || 0 : 0);
       // Up a ramp only to chase the player onto the elevated road, or on a
       // route that runs over it.
       c.noRamp = !(goal.level === 1 || c.route?.some((q) => q.level === 1));

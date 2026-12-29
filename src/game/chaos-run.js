@@ -1,47 +1,72 @@
-// CHAOS MODE (V2.0): endless short missions, one at a time, on a map whose
-// four standard modes are cleared (modes.js). No clock: the run ends only
-// when the car is wrecked or the player is arrested; the HUD shows how
-// long it has lasted.
+// CHAOS MODE (V2.0), 9th round: a 90 s survival run on a map whose four
+// standard modes are cleared (modes.js). Survive to the end of the clock
+// = CHAOS CLEAR (a success); WRECKED or BUSTED before it ends the run.
+// The core is the chase, destruction, the combo and the items: no
+// sub-missions (their code is kept below and in chaos-missions.js, off
+// unless CHAOS_RUN.missions / CHAOS_DEV.missions turns it on).
 //
-//   missions    chaos-missions.js: picked for this map, this car and the
-//               world as it is now (never a destroyed or missing target,
-//               not the same kind twice in a row), revalidated every half
-//               second; an impossible one is replaced at once with no
-//               penalty; after one is done (or its clock runs out) the
-//               next one comes after a short breather (nextDelay), the
-//               game running on meanwhile
-//   rewards     REWARDS: on each completion, one item (or a repair) and a
-//               mission bonus; never past an item's cap; no coins (the
-//               run's coins come from survival and destruction, coins.js:
-//               missions stay optional)
-//   difficulty  STAGES: by survival time, capped (police cars, armoured
-//               units, roadblocks, barricades, the boss); no helicopter
+//   clock       CHAOS_RUN.length s (developer mode: 60 / 90 / 120 to
+//               compare, CHAOS_DEV.length); the HUD counts it down
+//   difficulty  STAGES: by run time, scaled to the run's length (police
+//               cars, armoured units, roadblocks, barricades, the boss,
+//               how fast a wrecked police car is replaced); no helicopter
+//   supply      SUPPLY: at each new police level one item (or a repair)
+//               - the in-run item chances the missions' rewards used to
+//               give (giveReward)
 //   score       chaos.js: destruction score and combo (player-made only),
-//               chain bonus; plus the mission bonus with a streak; no
-//               score for just surviving
+//               chain bonus; no score for just surviving
+//   coins       coins.js: survival (by stage), destruction (capped), the
+//               boss, and the CHAOS CLEAR bonus (COINS.chaosClear)
+//
+// (The preserved sub-missions, when on: picked for this map, this car and
+// the world as it is now, revalidated every half second; one at a time
+// with a short breather between; each completion gives REWARDS.)
 //
 // All numbers are here; nothing below is per map.
 import { CHAOS_MISSIONS, chaosMission, missionTuning } from "./chaos-missions.js";
 import { grantItem, ITEM_CONFIG } from "./items.js";
 import { heal } from "./durability.js";
 import { scorePopup } from "./scorefx.js";
-import { chaosSurvivalCoins } from "./coins.js";
+import { chaosSurvivalCoins, chaosClearCoins } from "./coins.js";
+import { completeMission } from "./missions.js";
+
+// The run's design length: the stage times below are for it, and scale to
+// another length (developer comparison runs).
+export const CHAOS_DESIGN_LENGTH = 90;
 
 export const CHAOS_RUN = Object.freeze({
-  // Police by survival time: [from s] -> on the road, armoured units,
-  // roadblocks, barricades, the boss. The last stage is the cap.
+  // 9th round: survive this long = CHAOS CLEAR (s). Developer mode can
+  // compare the LENGTHS (the curve scales with it).
+  length: CHAOS_DESIGN_LENGTH,
+  lengths: Object.freeze([60, 90, 120]),
+  // Sub-missions: off (9th round). The code is kept for later use.
+  missions: false,
+  // Police by run time ([at] s of the 90 s design, scaled to the run's
+  // length): on the road, armoured units, roadblocks, barricades, the
+  // boss; respawn: s before a wrecked police car is replaced (CONFIG
+  // respawnSeconds 2.5 elsewhere). The last stage holds to the end.
+  // pace: added to the police's own chase difficulty (police.js: sprint
+  // speed and length, 0-1 over the first minute) - the late stages chase
+  // harder, not only with more cars.
   stages: Object.freeze([
-    // (6th round: three police cars from the start - the chase is the
-    // core of the mode; was 2.)
-    Object.freeze({ at: 0, wanted: 1, fleet: 3, armored: 0, roadblocks: false, barricades: false, boss: false }),
-    Object.freeze({ at: 45, wanted: 2, fleet: 3, armored: 0, roadblocks: false, barricades: false, boss: false }),
-    Object.freeze({ at: 100, wanted: 3, fleet: 4, armored: 0, roadblocks: true, barricades: false, boss: false }),
-    Object.freeze({ at: 170, wanted: 3, fleet: 5, armored: 0, roadblocks: true, barricades: false, boss: true }),
-    Object.freeze({ at: 250, wanted: 4, fleet: 6, armored: 1, roadblocks: true, barricades: true, boss: true }),
-    Object.freeze({ at: 340, wanted: 5, fleet: 7, armored: 2, roadblocks: true, barricades: true, boss: true }),
+    Object.freeze({ at: 0, name: "초반 추격", wanted: 1, fleet: 3, armored: 0, roadblocks: false, barricades: false, boss: false, respawn: 3.5, pace: 0 }),
+    Object.freeze({ at: 20, name: "경찰 증원", wanted: 2, fleet: 4, armored: 0, roadblocks: false, barricades: false, boss: false, respawn: 3, pace: 0 }),
+    Object.freeze({ at: 40, name: "도로 차단", wanted: 3, fleet: 5, armored: 0, roadblocks: true, barricades: true, boss: false, respawn: 2.5, pace: 0.1 }),
+    Object.freeze({ at: 60, name: "보스 트럭", wanted: 4, fleet: 6, armored: 1, roadblocks: true, barricades: true, boss: true, respawn: 2, pace: 0.25 }),
+    Object.freeze({ at: 80, name: "최종 추격", wanted: 5, fleet: 7, armored: 2, roadblocks: true, barricades: true, boss: true, respawn: 1.5, pace: 0.4 }),
   ]),
   // Barricades go up this long after their stage starts (s).
-  barricadeDelays: Object.freeze([2, 14]),
+  barricadeDelays: Object.freeze([2, 12]),
+  // The boss truck: comes in this long after its stage opens (s, out of
+  // sight, by the usual spawn rules), with this share of its full
+  // durability (destroyer.js DESTROYER.health) - a 20-30 s fight.
+  // charge: s its ram gauge takes to fill (destroyer.js chargeSeconds 2
+  // elsewhere): in a 30 s fight it has to be a threat.
+  boss: Object.freeze({ delay: 3, health: 0.4, charge: 1.2 }),
+  // SUPPLY at each new police level (stage 2 on): one item or a repair
+  // (giveReward: a hurt car is repaired first). 0: none.
+  supply: true,
+  supplyDelay: 2, // s after the new level's callout
   // How often missions are checked (s) and how soon the first one shows.
   checkEvery: 0.5,
   // Category weights for the pick (a specific target is preferred while
@@ -87,16 +112,38 @@ const REWARD_LABEL = Object.freeze({ heal: "+HP", repair: "+REPAIR", shield: "+S
 // goneAt, gasStation).
 const KEEP_GONE = new Set(["shop", "building", "sculpture", "gas"]);
 
-export function chaosStage(elapsed) {
+// The run's length in s (0: no clock - the RC1 endless run, kept for the
+// preserved mission code's own tests) and whether sub-missions run.
+export function chaosLength() {
+  const v = CHAOS_DEV.length;
+  return v == null ? CHAOS_RUN.length : v;
+}
+export const chaosMissionsOn = () => CHAOS_DEV.missions ?? CHAOS_RUN.missions;
+
+// The police's own chase clock in CHAOS MODE (police.js: its difficulty
+// grows over the first 60 s): scaled to the run's length, so a 60 s or a
+// 120 s run ramps up over the same share of it.
+export function chaosPoliceClock(sim) {
+  const L = sim.chaosRun?.length;
+  return L > 0 ? (sim.elapsed * CHAOS_DESIGN_LENGTH) / L : sim.elapsed;
+}
+
+// The police stage at a run time; `length` scales the 90 s design's stage
+// times (0 / none: the design's own times).
+export function chaosStage(elapsed, length = chaosLength()) {
+  const k = length > 0 ? length / CHAOS_DESIGN_LENGTH : 1;
   let s = CHAOS_RUN.stages[0], i = 0;
-  CHAOS_RUN.stages.forEach((q, k) => {
-    if (elapsed + 1e-7 >= q.at) (s = q), (i = k);
+  CHAOS_RUN.stages.forEach((q, n) => {
+    if (elapsed + 1e-7 >= q.at * k) (s = q), (i = n);
   });
-  return { ...s, index: i };
+  return { ...s, index: i, from: s.at * k };
 }
 
 export function createChaosRun(sim) {
+  const length = chaosLength();
   const run = {
+    length,
+    missions: chaosMissionsOn(),
     current: null,
     completed: 0,
     replaced: 0,
@@ -110,10 +157,13 @@ export function createChaosRun(sim) {
     lastDoneAt: null,
     lastBossAt: null,
     checkAt: 0,
-    stage: chaosStage(0),
+    stage: chaosStage(0, length),
     stageAt: 0,
+    stageLog: [0], // when each stage began (s)
     bestStreak: 0,
     rewards: { heal: 0, repair: 0, shield: 0, exclusive: 0, score: 0 },
+    supplies: 0, // SUPPLY handed out
+    cleared: false,
     flash: null, // { text, reward, at } the completion banner
     failed: 0, // timed missions (CHALLENGE) whose clock ran out
     expired: 0, // missions without a clock left alone (no penalty)
@@ -132,9 +182,14 @@ export function createChaosRun(sim) {
   c.level = run.stage.wanted;
   c.maxLevel = run.stage.wanted;
   c.stage = run.stage;
-  // (The boss: only from its stage, or for a BOSS mission.)
+  // (The boss: only from its stage, or for a BOSS mission; 9th round: soon
+  // after its stage opens, with the CHAOS share of its durability.)
   sim.pressure = { level: 0, fleet: run.stage.fleet, boss: false };
   sim.barricadeTimes = [];
+  // (Read by destroyer.js and simulation.js while this run is on.)
+  run.bossDelay = CHAOS_RUN.boss.delay;
+  run.bossHealth = CHAOS_RUN.boss.health;
+  run.bossCharge = CHAOS_RUN.boss.charge;
   // What chaos.js reports.
   c.onDestroyed = (ev) => chaosRunEvent(sim, { type: "destroyed", ...ev });
   c.onSeen = (ev) => {
@@ -150,10 +205,10 @@ export function createChaosRun(sim) {
     }
   };
   c.onBoss = () => chaosRunEvent(sim, { type: "boss" });
-  // (Nothing waits from the start: chaos.js placed no target; the first
-  // mission now.)
+  // (Nothing waits from the start: chaos.js placed no target. With the
+  // sub-missions on - or a developer's first mission - the first one now.)
   sim.target = null;
-  nextMission(sim, run);
+  if (run.missions || CHAOS_DEV.first) nextMission(sim, run);
   return run;
 }
 
@@ -188,7 +243,10 @@ function weightOf(def, run) {
 // cap CONFIG.maxPolice; cars already out stay); boss: 0 none / 1 allowed
 // at any stage (the game runs one boss at a time); time: every mission
 // started from now gets this clock (s; 0: none). null: the real rules.
-export const CHAOS_DEV = { first: null, police: null, boss: null, time: null };
+// 9th round: length: the run's clock for developer comparison runs (60 /
+// 90 / 120 s; 0: no clock, the RC1 endless run); missions: the preserved
+// sub-missions on (true) or off (false); null: CHAOS_RUN's own.
+export const CHAOS_DEV = { first: null, police: null, boss: null, time: null, length: null, missions: null };
 const devOn = () => CHAOS_DEV.police != null || CHAOS_DEV.boss != null;
 export function devStage(st) {
   if (!devOn()) return st;
@@ -231,7 +289,9 @@ export function devNextMission(sim) {
   stopMission(sim, run, "replaced");
   run.nextAt = 0;
   run.checkAt = sim.elapsed + CHAOS_RUN.checkEvery;
+  run.devPick = true;
   const m = nextMission(sim, run, { exclude: id ? [id] : [] });
+  run.devPick = false;
   return m ? { ok: true, id: m.id } : { ok: false, why: "지금 고를 수 있는 미션이 없습니다" };
 }
 export function nextMission(sim, run = sim.chaosRun, { exclude = [] } = {}) {
@@ -239,6 +299,11 @@ export function nextMission(sim, run = sim.chaosRun, { exclude = [] } = {}) {
     run.devFirstDone = true;
     const def = chaosMission(CHAOS_DEV.first);
     if (def && startMission(sim, run, def)) return run.current;
+  }
+  // (Sub-missions off: only a developer's own picks start one.)
+  if (!run.missions && !run.devPick) {
+    run.current = null;
+    return null;
   }
   const lastCat = run.history[run.history.length - 1]?.category;
   const tries = [
@@ -368,31 +433,69 @@ export function giveReward(sim, run, prefer) {
   return r;
 }
 
-// Each step (CHAOS MODE's mission update, after physics).
+// SUPPLY: a new police level hands out one item or a repair (9th round:
+// the in-run item chances the sub-missions' rewards used to give).
+function supply(sim, run) {
+  if (!CHAOS_RUN.supply) return null;
+  // (Hurt: a repair first; else REPAIR, SHIELD, the car's own item in
+  // turn - never past a slot's cap.)
+  const order = ["repair", "shield", "exclusive"];
+  const reward = giveReward(sim, run, order[run.supplies % order.length]);
+  run.supplies++;
+  const c = sim.chaos;
+  c.feed.push({ text: `SUPPLY ${REWARD_LABEL[reward.kind] || ""}`.trim(), kind: "supply", time: sim.elapsed });
+  if (c.feed.length > 6) c.feed.shift();
+  if (reward.score) c.score += reward.score;
+  sim.events.push({ id: ++sim.eventId, type: "chaosSupply", reward: reward.kind, item: reward.item || null, time: sim.elapsed });
+  if (sim.events.length > 64) sim.events.shift();
+  return reward;
+}
+
+// The clock ran out with the car free and whole: CHAOS CLEAR.
+function clearRun(sim, run) {
+  run.cleared = true;
+  const c = sim.chaos;
+  chaosClearCoins(sim);
+  c.feed.push({ text: "CHAOS CLEAR!", kind: "clear", time: sim.elapsed });
+  if (c.feed.length > 6) c.feed.shift();
+  if (run.current) stopMission(sim, run, "replaced");
+  completeMission(sim);
+}
+
+// Each step (CHAOS MODE's update, after physics).
 export function updateChaosRun(sim) {
   const run = sim.chaosRun, c = sim.chaos;
   if (!run || !c || sim.result) return;
   const now = sim.elapsed;
-  // Difficulty by survival time.
-  const st = devStage(chaosStage(now));
+  // Difficulty by run time.
+  const st = devStage(chaosStage(now, run.length));
   // (Developer panel values changed mid-stage: in force at once.)
   if (st.index === run.stage.index && (st.dev || run.stage.dev) && (st.fleet !== run.stage.fleet || st.boss !== run.stage.boss || !st.dev)) run.stage = c.stage = st;
   if (st.index !== run.stage.index) {
     run.stage = st;
     run.stageAt = now;
+    run.stageLog.push(Math.round(now * 100) / 100);
     c.stage = st;
     c.level = st.wanted;
     c.maxLevel = Math.max(c.maxLevel, st.wanted);
     c.levelUpAt = now;
-    c.feed.push({ text: `POLICE LEVEL ${st.index + 1}`, kind: "wanted", time: now });
+    c.feed.push({ text: `POLICE LV ${st.index + 1} · ${st.name}`, kind: "wanted", time: now });
     if (c.feed.length > 6) c.feed.shift();
     if (st.barricades && !sim.barricadeTimes?.length) sim.barricadeTimes = CHAOS_RUN.barricadeDelays.map((d) => Math.round((now + d) * 100) / 100);
+    // (The SUPPLY after the level's own callout has had its moment.)
+    if (!run.missions && CHAOS_RUN.supply) run.supplyAt = Math.round((now + CHAOS_RUN.supplyDelay) * 100) / 100;
+  }
+  if (run.supplyAt != null && now + 1e-7 >= run.supplyAt) {
+    run.supplyAt = null;
+    supply(sim, run);
   }
   sim.pressure.fleet = st.fleet;
   sim.pressure.boss = st.boss || !!run.bossCalled;
   // Coins for staying free (coins.js COINS.chaosSurvival), by the real
   // stage (the developer panel's police changes do not move it).
-  chaosSurvivalCoins(sim, chaosStage(now).index);
+  chaosSurvivalCoins(sim, chaosStage(now, run.length).index);
+  // The clock (none in the endless test run).
+  if (run.length > 0 && now + 1e-7 >= run.length) return clearRun(sim, run);
   // The mission in play.
   const m = run.current;
   if (!m) {
@@ -428,6 +531,12 @@ export function chaosRunView(sim) {
   const wait = !m && run.nextAt > sim.elapsed ? Math.ceil(run.nextAt - sim.elapsed - 1e-6) : 0;
   const limit = m?.inst.limit || 0;
   return {
+    // (9th round: the run's own clock and police level.)
+    length: run.length,
+    left: run.length > 0 ? Math.max(0, run.length - sim.elapsed) : null,
+    stageName: run.stage.name,
+    missions: run.missions,
+    cleared: run.cleared,
     // (Between missions: free driving, nothing announced - no countdown
     // to the next one; it simply starts when the breather is over.)
     title: m ? m.def.title(m.inst) : "CHAOS MODE",

@@ -52,7 +52,8 @@ function placePop(pop) {
 // held the line about half the time, so the boss's arrival (it comes in
 // out of sight) was not shown at all in 23 of 65 spawns (bots, 114 runs).
 export const CALLOUT_SECONDS = 1.8;
-export const CALLOUT_ALERTS = Object.freeze(["destroyer", "wanted"]);
+// (9th round: a SUPPLY - the item a new police level hands out - too.)
+export const CALLOUT_ALERTS = Object.freeze(["destroyer", "wanted", "supply"]);
 export function chaosLine(sim) {
   const c = sim.chaos;
   if (!c) return { text: "", kind: "" };
@@ -229,6 +230,9 @@ export class Interface {
     const notice = document.querySelector("#notice");
     let note = "";
     if (sim.escape.phase === "open" && sim.elapsed - sim.escape.openedAt < 4) note = "ESCAPE ROUTE OPEN!";
+    // (9th round: nothing over the result screen - a barricade warning
+    // due when the run ended stayed on top of it.)
+    if (sim.result) note = "";
     else if (sim.barricadeWarning) note = `${Math.max(1, Math.ceil(sim.barricadeWarning.time - sim.elapsed))}초 후 전방 도로 통제 · 다른 도로로 우회하세요`;
     else if (sim.cargo?.note && sim.elapsed - sim.cargo.note.at < 2.5) note = sim.cargo.note.text;
     else if (sim.rush?.note && sim.elapsed - sim.rush.note.at < 2.2) note = sim.rush.note.text;
@@ -479,7 +483,7 @@ export class Interface {
   }
   show(eyebrow, title, message, button) {
     this.overlay.hidden = false;
-    this.overlay.classList.remove("chaos-res");
+    this.overlay.classList.remove("chaos-res", "chaos-clear");
     document.body.classList.remove("playing");
     this.elements.eyebrow.textContent = eyebrow;
     this.elements.title.textContent = title;
@@ -571,10 +575,15 @@ export class Interface {
   chaosResult(sim, info = {}) {
     const c = sim.chaos, e = this.elements;
     const busted = sim.result === "arrested";
-    const why = busted
-      ? sim.pin?.trapped ? "경찰차에 막혀 빠져나오지 못했습니다." : "포위에서 빠져나오지 못했습니다."
-      : "차량 내구도가 모두 소진됐습니다.";
-    this.show(busted ? "BUSTED!" : "WRECKED!", busted ? "체포됨" : "차량 파괴", why, "RETRY →");
+    // (9th round: CHAOS MODE survived to the end of its clock.)
+    const cleared = sim.result === "success";
+    const why = cleared
+      ? `${formatTime(Math.round(sim.elapsed))} 생존 · CHAOS CLEAR 보너스 +${(sim.coinStats?.clear || 0).toLocaleString("ko-KR")} 코인`
+      : busted
+        ? sim.pin?.trapped ? "경찰차에 막혀 빠져나오지 못했습니다." : "포위에서 빠져나오지 못했습니다."
+        : "차량 내구도가 모두 소진됐습니다.";
+    this.show(cleared ? "CHAOS CLEAR!" : busted ? "BUSTED!" : "WRECKED!", cleared ? "끝까지 살아남았습니다" : busted ? "체포됨" : "차량 파괴", why, "RETRY →");
+    this.overlay.classList.toggle("chaos-clear", cleared);
     e["chaos-result"].hidden = false;
     this.overlay.classList.add("chaos-res");
     const set = (id, v) => (document.getElementById(id).textContent = v);
@@ -582,7 +591,8 @@ export class Interface {
     const best = info.previousBest ?? 0;
     document.getElementById("cr-best").hidden = !(c.score > best);
     set("cr-prev", best > 0 ? `최고 기록 ${Math.max(best, c.score).toLocaleString("en-US")}` : "첫 기록");
-    set("cr-time", formatTime(sim.elapsed));
+    // (A CHAOS CLEAR lands on the last step of the clock: its whole length.)
+    set("cr-time", formatTime(cleared ? Math.round(sim.elapsed) : sim.elapsed));
     set("cr-wanted", "★".repeat(c.maxLevel));
     set("cr-combo", c.combo.best >= 2 ? `×${c.combo.best}` : "-");
     set("cr-police", c.counts.police);
@@ -600,9 +610,13 @@ export class Interface {
     if (run) {
       set("cr-wanted", `LV ${run.stage.index + 1}`);
       set("cr-missions", run.completed);
+      // (No sub-missions in this build: the row is left out.)
+      document.getElementById("cr-missions").parentElement.hidden = !run.missions && !run.completed;
       set("cr-buildings", c.counts.buildings || 0);
       const b = info.chaosBest || {};
-      const fmt = (r) => (r ? `${r.score.toLocaleString("en-US")} (${r.missions}개)` : "-");
+      // (A best: its score and how the run ended - CLEAR, or how long it
+      // lasted; an older record with missions keeps its count.)
+      const fmt = (r) => (r ? `${r.score.toLocaleString("en-US")} (${r.cleared ? "CLEAR" : r.missions ? `${r.missions}개` : formatTime(r.time || 0)})` : "-");
       set("cr-map-best", fmt(b.map));
       set("cr-veh-best", fmt(b.vehicle));
       // (8th round: the coins for staying free and for destruction, the

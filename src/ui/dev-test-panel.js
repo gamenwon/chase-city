@@ -6,7 +6,7 @@
 // building collapse (game/dev-test.js), and session-only tuning values
 // (chaos-missions.js TUNING_SESSION: never saved, a reload clears them).
 import { CHAOS_MISSIONS, TEST_MISSIONS, MISSION_TUNING, TUNING_READS, TUNING_SESSION, missionTuning, setTuningSession, setTuningStages, resetTuningSession, tuningSessionJson } from "../game/chaos-missions.js";
-import { CHAOS_DEV, devStartMission, devRestartMission, devNextMission } from "../game/chaos-run.js";
+import { CHAOS_DEV, CHAOS_RUN, devStartMission, devRestartMission, devNextMission } from "../game/chaos-run.js";
 import { devAddWrecks, devCollapseBuildings, devConditions } from "../game/dev-test.js";
 import { summonDestroyer } from "../game/destroyer.js";
 import { DEV_LIMITS, devUnlockAll, devGiveVehicle, devGiveCredits, devSetCredits, devGiveStock, devGivePass, devGiveRunItems, devResetProfile, devProfileSummary } from "../game/dev-profile.js";
@@ -138,6 +138,33 @@ export function mountDevPanel(hooks) {
     }) }),
   );
 
+  // ---- 9th round: CHAOS length (60 / 90 / 120 s, the curve scales with
+  // it) and the preserved sub-missions; both for the next new CHAOS run,
+  // this page session only ----
+  const length = el("select", { "aria-label": "CHAOS 길이" }, ...[["", `길이: 기본 ${CHAOS_RUN.length}초`], ...CHAOS_RUN.lengths.map((n) => [String(n), `CHAOS ${n}초`]), ["0", "시간 제한 없음 (RC1 방식)"]].map(([v, t]) => el("option", { value: v, text: t })));
+  length.value = CHAOS_DEV.length == null ? "" : String(CHAOS_DEV.length);
+  length.addEventListener("change", () => {
+    CHAOS_DEV.length = length.value === "" ? null : Number(length.value);
+    say(`CHAOS 길이: ${CHAOS_DEV.length == null ? `기본 ${CHAOS_RUN.length}초` : CHAOS_DEV.length ? `${CHAOS_DEV.length}초` : "제한 없음"} (다음 새 CHAOS 런부터, 단계 시간이 길이에 맞춰 늘거나 줄어듦)`);
+  });
+  const subs = el("select", { "aria-label": "서브 미션" }, ...[["", `서브 미션: 기본 (${CHAOS_RUN.missions ? "켬" : "끔"})`], ["1", "서브 미션 켬 (보존 코드 테스트)"], ["0", "서브 미션 끔"]].map(([v, t]) => el("option", { value: v, text: t })));
+  subs.value = CHAOS_DEV.missions == null ? "" : CHAOS_DEV.missions ? "1" : "0";
+  subs.addEventListener("change", () => {
+    CHAOS_DEV.missions = subs.value === "" ? null : subs.value === "1";
+    say(`서브 미션 ${(CHAOS_DEV.missions ?? CHAOS_RUN.missions) ? "켬" : "끔"} (다음 새 CHAOS 런부터)`);
+  });
+  const lengthRow = el(
+    "div",
+    { class: "dev-row" },
+    length,
+    subs,
+    el("button", { type: "button", text: "이 길이로 새 CHAOS 런", onclick: () => {
+      const v = seed.value.trim();
+      if (v && !/^\d+$/.test(v)) return say("시드는 숫자만", true);
+      hooks.newRun({ map: map.value, vehicle: car.value, seed: v ? Number(v) : undefined, first: null });
+    } }),
+  );
+
   // ---- run: map, car, seed ----
   const map = el("select", { "aria-label": "맵" }, ...hooks.maps.map((m) => el("option", { value: m.id, text: m.name })));
   const car = el("select", { "aria-label": "차량" }, ...hooks.vehicles.map((v) => el("option", { value: v.id, text: v.name })));
@@ -250,14 +277,14 @@ export function mountDevPanel(hooks) {
       `sim ${m.simMsPerFrame ?? "-"}ms/frame  draw ${m.drawCalls ?? "-"}  tri ${m.triangles != null ? Math.round(m.triangles / 1000) + "k" : "-"}\n` +
       `geo ${m.geometries ?? "-"}  tex ${m.textures ?? "-"}  heap ${m.heapMB ?? "-"}MB  dpr ${m.pixelRatio ?? "-"}\n` +
       `잔해 ${c.wrecks} (트레일러 ${c.trailerWrecks})  붕괴 ${c.buildingsCollapsed}  경찰 ${c.police.onRoad}/${c.police.total}  보스 ${c.boss}\n` +
-      `미션 ${c.mission ?? "-"}  단계 ${c.stage ?? "-"}  완료 ${c.completed}  실패 ${c.failed}  ${Math.round(c.elapsed)}s  시드 ${c.seed}` +
+      `미션 ${c.mission ?? "-"}  단계 ${c.stage ?? "-"}  완료 ${c.completed}  실패 ${c.failed}  ${Math.round(c.elapsed)}s${c.chaosLength != null ? `/${c.chaosLength || "∞"}s` : ""}  시드 ${c.seed}` +
       `\n(최근 ${m.sampleFrames}프레임, 일시정지 직전까지)`;
   }
   const conditions = () => ({
     build: hooks.build,
     ...devConditions(sim),
     ...(acc ? { account: devProfileSummary(acc.progress, acc.economy) } : {}),
-    dev: { police: CHAOS_DEV.police, boss: CHAOS_DEV.boss, time: CHAOS_DEV.time, firstMission: CHAOS_DEV.first },
+    dev: { police: CHAOS_DEV.police, boss: CHAOS_DEV.boss, time: CHAOS_DEV.time, firstMission: CHAOS_DEV.first, chaosLength: sim.chaosRun?.length ?? CHAOS_DEV.length ?? CHAOS_RUN.length, chaosMissions: CHAOS_DEV.missions ?? CHAOS_RUN.missions },
     tuning: JSON.parse(tuningSessionJson()),
     perf: metrics(),
     screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`,
@@ -427,10 +454,12 @@ export function mountDevPanel(hooks) {
     { class: "opt-dev", id: "opt-dev" },
     el("summary", { text: "개발자 테스트 DEV" }),
     ...(acc ? [el("h3", { text: "테스트 계정 (개발자 전용 저장 데이터)" }), ...accountRows] : []),
-    el("h3", { text: "미션" }),
-    missionRow,
     el("h3", { text: "맵 · 차량 · 시드" }),
     runRow,
+    el("h3", { text: "CHAOS 길이 비교 (60 · 90 · 120초)" }),
+    lengthRow,
+    el("h3", { text: "미션 (보존된 서브 미션 코드 · 기본 CHAOS에서는 꺼짐)" }),
+    missionRow,
     el("h3", { text: "경찰 · 보스 · 제한 시간" }),
     pressureRow,
     el("h3", { text: "부하 테스트" }),

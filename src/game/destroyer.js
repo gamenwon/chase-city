@@ -119,10 +119,12 @@ function spawn(sim) {
   const next = route[1] || p0(sim);
   const angle = Math.atan2(-(next.x - n.x), -(next.z - n.z));
   sim.destroyerStats.spawns++;
+  // (CHAOS MODE: a share of its durability for a 90 s run's fight.)
+  const health = DESTROYER.health * (sim.chaosRun?.bossHealth ?? 1);
   const d = {
     id: ++sim.destroyerSerial,
     x: n.x, z: n.z, y: 0, angle, vx: 0, vz: 0, speed: 0, level: 0,
-    health: DESTROYER.health, maxHealth: DESTROYER.health,
+    health, maxHealth: health,
     state: "chase", stateAt: sim.elapsed, charge: 0, route, routeAt: sim.elapsed,
     hitThisAttack: false, spawnedAt: sim.elapsed, isDestroyer: true, passes: destroyerPasses,
   };
@@ -210,7 +212,8 @@ export function updateDestroyer(sim, dt) {
   if (!sim.destroyerStats) resetDestroyer(sim);
   if (!destroyerEnabled(sim) || sim.result) return;
   const now = sim.elapsed;
-  if (sim.destroyerDueAt == null && !sim.destroyer) sim.destroyerDueAt = now + (sim.destroyerFirstAt ?? rand(sim, DESTROYER.firstAt));
+  // (CHAOS MODE: soon after its stage opens, chaos-run.js CHAOS_RUN.boss.)
+  if (sim.destroyerDueAt == null && !sim.destroyer) sim.destroyerDueAt = now + (sim.destroyerFirstAt ?? sim.chaosRun?.bossDelay ?? rand(sim, DESTROYER.firstAt));
   let d = sim.destroyer;
   if ((!d || d.state === "wrecked") && sim.destroyerDueAt != null && now >= sim.destroyerDueAt) {
     if (spawn(sim)) sim.destroyerDueAt = null;
@@ -232,7 +235,8 @@ export function updateDestroyer(sim, dt) {
         setState(sim, d, "charge");
         S.charges++;
       }
-      d.charge = Math.min(1, d.charge + dt / D.chargeSeconds);
+      // (CHAOS MODE: its own, shorter charge - chaos-run.js CHAOS_RUN.boss.)
+      d.charge = Math.min(1, d.charge + dt / (sim.chaosRun?.bossCharge ?? D.chargeSeconds));
       if (d.charge >= 1) {
         // Full: lunge at where the player is heading.
         setState(sim, d, "attack");
@@ -500,7 +504,7 @@ export function blastDestroyer(sim, e, R, s, policeDamage) {
   d.blasts.add(e);
   const k = 1 - dd / R;
   // (The SPEED car's BOMB: a set share of its full durability.)
-  const dmg = e.bossShare ? DESTROYER.health * e.bossShare : policeDamage * k * s * DESTROYER.resist.blast;
+  const dmg = e.bossShare ? (d.maxHealth || DESTROYER.health) * e.bossShare : policeDamage * k * s * DESTROYER.resist.blast;
   d.health -= dmg;
   if (dmg >= 4) pushHitFx(sim, { kind: "destroyer", hp: dmg, env: true, x: d.x, z: d.z });
   d.lastCause = e.bomb ? "bomb" : "blast";

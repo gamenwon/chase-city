@@ -51,11 +51,16 @@ test("in a real CHAOS MODE run: the boss's arrival and the next police level sho
   assert.match(chaosLine(s).text, /×12$/);
   chaosReward(s, { text: "DESTROYER 출현!", kind: "destroyer" });
   assert.equal(chaosLine(s).text, "DESTROYER 출현!");
-  // The police level going up (CHAOS MODE's stage by survival time).
-  s.elapsed = 45;
+  // The police level going up (CHAOS MODE's stage by run time; 9th
+  // round: 20 s, the level's name with it).
+  s.elapsed = 20;
   updateChaosRun(s);
-  assert.equal(chaosLine(s).text, "POLICE LEVEL 2");
-  s.elapsed = 45 + CALLOUT_SECONDS + 0.1;
+  assert.equal(chaosLine(s).text, "POLICE LV 2 · 경찰 증원");
+  s.elapsed = 20 + CALLOUT_SECONDS + 0.1;
   c.combo.until = s.elapsed + 5;
   assert.match(chaosLine(s).text, /×12$/);
+  // (9th round: then the level's SUPPLY, a warning of its own.)
+  s.elapsed = 22.05;
+  updateChaosRun(s);
+  assert.match(chaosLine(s).text, /^SUPPLY/);
 });

@@ -65,7 +65,14 @@ export const COINS = Object.freeze({
   // direction): the car drives itself, so with no hands on it - or one
   // button held down for good - it would still "survive" for a while.
   // Not destruction: not under the cap.
-  chaosSurvival: Object.freeze({ every: 10, pay: Object.freeze([10, 12, 14, 16, 18, 20]), minMove: 40, needInput: true }),
+  // (9th round: five police stages in a 90 s run, chaos-run.js; 92 coins
+  // for a whole run - with the destruction coins, the boss and the clear
+  // bonus about 150-200 coins a minute, bot-measured.)
+  chaosSurvival: Object.freeze({ every: 10, pay: Object.freeze([8, 9, 10, 11, 12]), minMove: 40, needInput: true }),
+  // CHAOS MODE only (9th round): surviving to the end of the run's clock
+  // (CHAOS CLEAR) pays this, on top of what the run earned. Every clear,
+  // no first-clear-only rule.
+  chaosClear: 40,
 });
 // The destruction cap that applies to this run.
 export const destructionCap = (sim) => (sim?.chaos ? COINS.chaosDestructionCap : COINS.destructionCap);
@@ -281,6 +288,19 @@ export function chaosSurvivalCoins(sim, stageIndex = 0) {
   sim.coinStats.survival += amount;
   sim.coinStats.rewards++;
   sim.coinFx.push({ x: p.x, y: 2, z: p.z, value: amount, time: sim.elapsed, kind: "reward", reason: "survival" });
+  if (sim.coinFx.length > 40) sim.coinFx.shift();
+  return amount;
+}
+
+// CHAOS CLEAR (chaos-run.js): the clear bonus, once per run.
+export function chaosClearCoins(sim) {
+  if (!sim.chaosRun || sim.result || !sim.coinStats || sim.coinStats.clear) return 0;
+  const amount = COINS.chaosClear;
+  const p = sim.player;
+  sim.runCoins += amount;
+  sim.coinStats.clear = amount;
+  sim.coinStats.rewards++;
+  sim.coinFx.push({ x: p.x, y: 2, z: p.z, value: amount, time: sim.elapsed, kind: "reward", reason: "clear" });
   if (sim.coinFx.length > 40) sim.coinFx.shift();
   return amount;
 }

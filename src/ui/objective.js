@@ -57,6 +57,21 @@ export function objectiveView(sim) {
       // done and how long the run has lasted (no clock: it counts up).
       const v = chaosRunView(sim);
       if (!v) return { label: "CHAOS MODE", value: formatTime(sim.elapsed), bar: null, time: null, note: null };
+      // 9th round: no sub-missions - the time left to CHAOS CLEAR (big,
+      // with its bar: orange / red at the end) and the police level.
+      if (!v.need && v.left != null) {
+        const left = v.left, level = timeLevel(left);
+        return {
+          label: "CHAOS · 생존",
+          value: formatTime(Math.ceil(left)),
+          bar: null,
+          time: { left, total: v.length, text: null, share: left / v.length, level },
+          note: `POLICE LV ${v.stage} · ${v.stageName}`,
+          urgent: level === "red",
+          chaos: true,
+          free: true,
+        };
+      }
       const note = `✔ ${v.completed} · ⏱ ${formatTime(sim.elapsed)}`;
       // (Between missions: free driving. Nothing about the next mission -
       // no countdown: the run's own clock and count, as at its start.)

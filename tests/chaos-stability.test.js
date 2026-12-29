@@ -9,13 +9,18 @@ import { Simulation } from "../src/game/simulation.js";
 import { random } from "../scripts/autoplay.js";
 import { mapGenerator } from "../src/world/maps.js";
 import { CHAOS_MISSIONS, TEST_MISSIONS, chaosMission, reachableSpots, blocked } from "../src/game/chaos-missions.js";
-import { startMission, chaosRunView, chaosRunGuide, CHAOS_RUN } from "../src/game/chaos-run.js";
+import { startMission, chaosRunView, chaosRunGuide, CHAOS_RUN, CHAOS_DEV } from "../src/game/chaos-run.js";
 import { chaosDestroyed } from "../src/game/chaos.js";
 import { breakPillar } from "../src/game/overpass.js";
 import { resolveTargetContact } from "../src/game/target.js";
 import { wreckDestroyer, placeDestroyer } from "../src/game/destroyer.js";
 import { groundHeight } from "../src/game/jumps.js";
 import { MissionBanner } from "../src/ui/mission-banner.js";
+// 9th round: CHAOS MODE ships with no sub-missions and a 90 s clock
+// (tests/chaos-90.test.js). The sub-mission code is kept; these tests
+// exercise it as RC1 ran it - sub-missions on, no clock.
+CHAOS_DEV.missions = true;
+CHAOS_DEV.length = 0;
 
 const ALL = [...CHAOS_MISSIONS, ...TEST_MISSIONS].map((d) => d.id);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -315,9 +320,18 @@ test("wrecked or arrested on the step the goal is reached: the result wins, no e
       if (!force(s, id)) continue;
       const m = r.current, before = r.completed;
       achieve(s);
-      if (how === "destroyed") s.hp = 0;
+      // (9th round: the car is put down by hand at the goal, and a repair
+      // toolbox in reach there mended it from 0 HP before the wreck was
+      // decided - about 1 file run in 15. In play the HP only reaches 0
+      // inside a step, whose end decides the result at once. The boxes
+      // are put out of play for this one step.)
+      if (how === "destroyed") {
+        s.hp = 0;
+        for (const q of s.repairs || []) q.taken ||= "test";
+      }
       else s.arrest = 99;
       step(s);
+      for (const q of s.repairs || []) if (q.taken === "test") q.taken = false;
       if (!s.result) s.result = "arrested"; // (an arrest is decided over time)
       step(s, 5);
       assert.equal(r.completed, before, `${how} ${id}: not completed after the result`);
