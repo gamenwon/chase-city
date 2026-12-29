@@ -67,6 +67,15 @@ if (params.has("lockcars")) DEV_CONFIG.unlockAllVehicles = false;
 const economy = new Economy(progress);
 // (A car saved before the shop that is not owned: back to the coupe.)
 if (!economy.owns(progress.selectedVehicle)) progress.selectVehicle("starter");
+// (The game open in another tab too: its saves are taken over here, so
+// neither tab erases what the other earned; progress.js watch.)
+progress.watch(window);
+progress.onExternalChange = () => {
+  economy.normalize();
+  ui.setWallet(progress.credits);
+  menus.setHomeCoins(progress.credits);
+  if (!menus.titlePage.hidden) menus.renderWallet();
+};
 const evalMode = params.has("eval");
 // (?mission=<id>: the first mission when none was played yet, e.g. for
 // tests and links; the last one played still comes back after a reload.)

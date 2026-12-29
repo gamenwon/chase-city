@@ -89,6 +89,28 @@ export class Progress {
       this.storage.setItem(this.key, JSON.stringify(this.data));
     } catch {}
   }
+  // 10th round (continuous play): the game open in two tabs at once. Each
+  // tab kept the save it loaded and wrote all of it back on every change,
+  // so the last tab to write erased what the other had earned or bought
+  // since (credits, cars, items). Every change is saved at once, so the
+  // save in storage is always the newest state of whichever tab wrote
+  // last: when another tab writes it, this tab takes it over (the browser's
+  // "storage" event, sent to the OTHER tabs of the same site) and goes on
+  // from there. onExternalChange (optional) is told, e.g. to redraw the
+  // wallet. (Storage events arrive a moment later: two tabs writing within
+  // the same few milliseconds can still lose one write.)
+  watch(target = globalThis) {
+    if (this.watching || typeof target?.addEventListener !== "function") return false;
+    this.watching = (e) => {
+      // (key null: the other tab cleared all storage.)
+      if (e.key != null && e.key !== this.key) return;
+      if (e.storageArea && e.storageArea !== this.storage) return;
+      this.data = this.load();
+      this.onExternalChange?.();
+    };
+    target.addEventListener("storage", this.watching);
+    return true;
+  }
   get credits() {
     return this.data.credits;
   }
