@@ -2063,6 +2063,11 @@ body:not(.playing) #dock { visibility: hidden; }
 .dev-perf { margin: 0 0 4px; padding: 6px; background: #071419; font: 11px/1.35 monospace; white-space: pre-wrap; color: #9dffb0; }
 .dev-status { margin: 6px 0 0; min-height: 1.3em; color: #9dffb0; }
 .dev-status.bad { color: #ff8a7a; }
+/* 10th round: local play statistics (developer panel only) */
+.dev-stats-wrap { overflow-x: auto; max-width: 100%; }
+.dev-stats { border-collapse: collapse; width: 100%; font: 11px/1.3 monospace; color: #d8ece6; }
+.dev-stats th, .dev-stats td { border-bottom: 1px solid #23414a; padding: 2px 4px; text-align: left; white-space: nowrap; }
+.dev-stats th { color: #ffcf19; font-weight: 700; }
 .dev-note { margin: 4px 0; color: #9fb6b1; font-size: 11px; }
 .dev-tune { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
 .dev-tune-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: end; border-top: 1px solid #23414a; padding-top: 4px; }
