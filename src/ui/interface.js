@@ -230,6 +230,9 @@ export class Interface {
     const notice = document.querySelector("#notice");
     let note = "";
     if (sim.escape.phase === "open" && sim.elapsed - sim.escape.openedAt < 4) note = "ESCAPE ROUTE OPEN!";
+    // (9th round: nothing over the result screen - a barricade warning
+    // due when the run ended stayed on top of it.)
+    if (sim.result) note = "";
     else if (sim.barricadeWarning) note = `${Math.max(1, Math.ceil(sim.barricadeWarning.time - sim.elapsed))}초 후 전방 도로 통제 · 다른 도로로 우회하세요`;
     else if (sim.cargo?.note && sim.elapsed - sim.cargo.note.at < 2.5) note = sim.cargo.note.text;
     else if (sim.rush?.note && sim.elapsed - sim.rush.note.at < 2.2) note = sim.rush.note.text;
@@ -575,7 +578,7 @@ export class Interface {
     // (9th round: CHAOS MODE survived to the end of its clock.)
     const cleared = sim.result === "success";
     const why = cleared
-      ? `${formatTime(sim.elapsed)} 생존 · CHAOS CLEAR 보너스 +${(sim.coinStats?.clear || 0).toLocaleString("ko-KR")} 코인`
+      ? `${formatTime(Math.round(sim.elapsed))} 생존 · CHAOS CLEAR 보너스 +${(sim.coinStats?.clear || 0).toLocaleString("ko-KR")} 코인`
       : busted
         ? sim.pin?.trapped ? "경찰차에 막혀 빠져나오지 못했습니다." : "포위에서 빠져나오지 못했습니다."
         : "차량 내구도가 모두 소진됐습니다.";
@@ -588,7 +591,8 @@ export class Interface {
     const best = info.previousBest ?? 0;
     document.getElementById("cr-best").hidden = !(c.score > best);
     set("cr-prev", best > 0 ? `최고 기록 ${Math.max(best, c.score).toLocaleString("en-US")}` : "첫 기록");
-    set("cr-time", formatTime(sim.elapsed));
+    // (A CHAOS CLEAR lands on the last step of the clock: its whole length.)
+    set("cr-time", formatTime(cleared ? Math.round(sim.elapsed) : sim.elapsed));
     set("cr-wanted", "★".repeat(c.maxLevel));
     set("cr-combo", c.combo.best >= 2 ? `×${c.combo.best}` : "-");
     set("cr-police", c.counts.police);
