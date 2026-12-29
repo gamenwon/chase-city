@@ -15,7 +15,7 @@ import { MISSIONS } from "../src/game/missions.js";
 import { TARGET, resolveTargetContact } from "../src/game/target.js";
 import { ECONOMY } from "../src/game/economy.js";
 
-const TARGET_REWARD = 120; // (was 600)
+const TARGET_REWARD = 50; // (8th round 600 -> 120; 9th round 120 -> 50 with the 60 s hunt)
 const make = (mission, seed = 3, map = "downtown", extra = {}) => {
   const s = new Simulation(mapGenerator(seed, map), { mission, city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, stageMap: map, ...extra });
   s.start();

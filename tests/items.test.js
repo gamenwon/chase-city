@@ -250,8 +250,9 @@ test("HUD mission card: coins / cargo / escape time / target bar per map, with t
   c.start();
   let v = objectiveView(c);
   assert.equal(v.label, "BIG COIN");
-  assert.equal(v.value, "0 / 10");
-  assert.ok(v.time && v.time.total === 180 && v.time.text === "03:00");
+  // (9th round: five BIG COINS in 75 s; was ten in 180 s.)
+  assert.equal(v.value, "0 / 5");
+  assert.ok(v.time && v.time.total === 75 && v.time.text === "01:15");
   const p = make("cargoRun", "port");
   p.start();
   v = objectiveView(p);
@@ -269,7 +270,8 @@ test("HUD mission card: coins / cargo / escape time / target bar per map, with t
   assert.equal(v.label, "TARGET");
   assert.equal(v.bar.kind, "target");
   assert.equal(v.bar.share, 1);
-  assert.equal(v.time, null, "no clock");
+  // (9th round: a 60 s clock; it had none.)
+  assert.ok(v.time && v.time.total === 60 && v.time.text === "01:00");
   t.target.health = 40;
   assert.equal(objectiveView(t).bar.share, 0.4);
   const ch = make("cityChaos");

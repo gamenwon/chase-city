@@ -1,16 +1,16 @@
-// COIN RUSH (DOWNTOWN): three coin carriers (gold / blue / green), five
+// COIN RUSH (9th round redesign): two coin carriers (gold / blue), five
 // BIG COINS each, one knocked out per valid player ram (holding contact
 // pays nothing more), the fifth hit blows the van up (a wreck stays, no
-// new van); only BIG COINS count (the map's coins are score); ten open the
-// escape gate, all fifteen can be had, success only through the gate; the
-// police pressure follows the coins held; every one of the five cars can
-// do it; records per car.
+// new van); only BIG COINS count (the map's coins are score); five win at
+// once (no escape stage) within 75 s; a BIG COIN close by slides to the
+// car; a far van comes back round; the police pressure follows the coins
+// held; every one of the five cars can do it; records per car.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
 import { mapGenerator } from "../src/world/maps.js";
 import { MISSIONS } from "../src/game/missions.js";
-import { RUSH, RUSH_TOTAL, bigTaken, rushScore } from "../src/game/coinrush.js";
+import { RUSH, RUSH_TOTAL, RUSH_SCORE, bigTaken, rushScore } from "../src/game/coinrush.js";
 import { destroyerEnabled } from "../src/game/destroyer.js";
 import { applyBlast } from "../src/game/blast.js";
 import { Progress } from "../src/game/progress.js";
@@ -77,23 +77,27 @@ const pickAll = (s) => {
   }
 };
 
-test("three coin carriers, gold / blue / green, five BIG COINS each, apart and away from the player; the map's coins stay but do not count", () => {
+test("two coin carriers, gold / blue, five BIG COINS each, apart and away from the player; 75 s, five to win, two police cars to start; the map's coins stay but do not count", () => {
+  // (9th round: 3 vans / 10 to open the gate / 180 s -> 2 vans / 5 win / 75 s.)
+  assert.equal(MISSIONS.coinRush.timeLimit, 75);
+  assert.equal(MISSIONS.coinRush.target, 5);
+  assert.equal(RUSH_TOTAL, 10);
+  assert.equal(MISSIONS.coinRush.rules.policeCount, 2);
   for (const seed of [3, 4, 5, 11]) {
     const s = make(seed);
-    assert.equal(MISSIONS.coinRush.timeLimit, 180);
-    assert.equal(MISSIONS.coinRush.target, 10);
-    assert.equal(RUSH_TOTAL, 15);
-    assert.equal(s.carriers.length, 3);
-    assert.deepEqual(s.carriers.map((t) => t.carrier.color), ["gold", "blue", "green"]);
+    assert.equal(s.police.length, RUSH.police, "two police cars at the start");
+    assert.equal(s.carriers.length, 2);
+    assert.deepEqual(s.carriers.map((t) => t.carrier.color), ["gold", "blue"]);
     assert.equal(s.target, null, "no TARGET HUNT van");
     for (const t of s.carriers) {
       assert.equal(t.carrier.stock, 5);
       assert.ok(Math.hypot(t.x - s.player.x, t.z - s.player.z) >= RUSH.spawnMin - 1, "away from the player");
       assert.ok(s.navigation.allowed(t), "on a road");
-      // Same driving as the others.
-      assert.equal(t.cruise, RUSH.cruise);
+      // Same driving as the other (COIN RUSH's own van speed).
+      assert.equal(t.cruise, RUSH.vanCruise);
+      assert.ok(Math.hypot(t.x - s.player.x, t.z - s.player.z) <= RUSH.spawnMax + 8, "close enough to reach in the first seconds");
     }
-    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(Math.hypot(s.carriers[i].x - s.carriers[j].x, s.carriers[i].z - s.carriers[j].z) >= 25, `seed ${seed}: vans apart`);
+    for (let i = 0; i < 2; i++) for (let j = i + 1; j < 2; j++) assert.ok(Math.hypot(s.carriers[i].x - s.carriers[j].x, s.carriers[i].z - s.carriers[j].z) >= 25, `seed ${seed}: vans apart`);
     // The ordinary coins: picked up for score, not for the objective.
     const regular = s.coins.filter((c) => !c.big);
     assert.ok(regular.length > 20, "map coins stay");
@@ -155,7 +159,7 @@ test("one BIG COIN per valid ram; holding contact or a soft bump pays nothing; t
   step(s, 60 * 20);
   assert.equal(s.coins.filter((c) => c.big).length, 5);
   assert.equal(booms(), 1, "no second explosion");
-  assert.equal(s.carriers.length, 3);
+  assert.equal(s.carriers.length, 2);
   assert.equal(s.carriers.filter((q) => q.state === "wrecked").length, 1);
   // Its BIG COINS lie on the road, reachable.
   for (const c of s.coins.filter((c) => c.big)) {
@@ -196,116 +200,144 @@ test("only the player's rams count: police, traffic, blasts, chain explosions, C
   assert.equal(s.coins.filter((c) => c.big && !c.taken).length + s.coins.filter((c) => c.big && c.taken).length, 5, "the BIG COINS are still there");
 });
 
-test("ten BIG COINS open the escape gate (not before), all fifteen can be had, success only by passing the gate; the clock keeps running", () => {
+test("five BIG COINS win at once (no escape stage; four do not); the score counts the time left; the clock ends the run at 75 s", () => {
+  // (9th round: was ten to open the escape gate, then out through it.)
   const s = make(5);
   step(s, 30);
-  for (const t of s.carriers) for (let h = 0; h < 5; h++) ramOnce(s, t);
-  assert.equal(s.coins.filter((c) => c.big).length, 15);
-  assert.ok(s.carriers.every((t) => t.state === "wrecked"));
+  const t = s.carriers[0];
+  for (let h = 0; h < 5; h++) ramOnce(s, t);
+  assert.equal(t.state, "wrecked");
+  assert.equal(s.coins.filter((c) => c.big).length, 5);
   // (Some are picked up during the rams: they lie on the van's road.)
-  // One at a time from there: the gate shut and no result until ten; then
-  // open, and the card and arrow turn to the escape.
   const far = parkSpot(s);
-  const e = s.escape.exit;
   for (const c of s.coins.filter((c) => c.big && !c.taken)) {
-    const n = bigTaken(s);
-    if (n < 10) {
-      assert.equal(s.escape.phase, "locked", `${n}: shut`);
-      assert.equal(s.result, null);
-      // Driving over the exit line before ten does nothing.
-      if (n === 9) {
-        Object.assign(s.player, { x: e.anchor.x - e.dx * 3, z: e.anchor.z - e.dz * 3, vx: e.dx * 20, vz: e.dz * 20 });
-        step(s, 30);
-        assert.equal(s.result, null, "no win through a shut gate");
-      }
-    } else {
-      assert.equal(s.escape.phase, "open", `${n}: open`);
-      assert.equal(s.mission.status, "escape");
-      assert.equal(s.result, null, "not a win yet");
-    }
+    assert.ok(bigTaken(s) < RUSH.need);
+    assert.equal(s.result, null, `${bigTaken(s)}: not yet`);
     Object.assign(s.player, { x: c.x, z: c.z, y: c.y - 1.9, vy: 0, air: false, vx: 0, vz: 0, speed: 0 });
     step(s, 1);
     assert.ok(c.taken, "picked up by driving onto it");
-    hold(s, far, 2);
+    if (bigTaken(s) < RUSH.need) hold(s, far, 2);
   }
-  assert.equal(bigTaken(s), 15, "all fifteen");
-  assert.equal(s.escape.phase, "open");
-  const g = MISSIONS.coinRush.guide(s);
-  assert.ok(g.only && g.name === e.name, "the arrow points at the gate");
-  assert.equal(s.result, null);
-  // Through the gate: success.
-  const t0 = s.elapsed;
-  Object.assign(s.player, { x: e.anchor.x - e.dx * 6, z: e.anchor.z - e.dz * 6, angle: Math.atan2(-e.dx, -e.dz) });
-  // (The gate line is the map's gate distance out along the exit road.)
-  for (let f = 0; f < 300 && !s.result; f++) {
-    calm(s);
-    s.player.vx = e.dx * 20;
-    s.player.vz = e.dz * 20;
-    s.update(1 / 60, {});
-  }
-  assert.equal(s.result, "success");
-  assert.equal(s.escape.phase, "escaped");
-  assert.ok(s.elapsed > t0);
-  assert.ok(rushScore(s) > s.runCoins, "a clear bonus on top");
-  // Time runs out while escaping: TIME OUT.
+  assert.equal(bigTaken(s), 5);
+  assert.equal(s.result, "success", "the fifth wins at once");
+  assert.equal(s.escape.phase, "locked", "no escape gate");
+  assert.equal(s.credits, MISSIONS.coinRush.reward.amount);
+  const left = MISSIONS.coinRush.timeLimit - s.mission.completedAt;
+  assert.equal(rushScore(s), s.runCoins + RUSH_SCORE.clear + Math.ceil(left) * RUSH_SCORE.perSecond);
+  assert.equal(MISSIONS.coinRush.progress(s), 5);
+  // Nothing at all: TIME OUT at 75 s, not before.
   const q = make(6);
-  step(q, 30);
-  for (const t of q.carriers) for (let h = 0; h < 5; h++) ramOnce(q, t);
-  pickAll(q);
-  assert.equal(q.escape.phase, "open");
   const park = parkSpot(q);
-  for (let f = 0; f < 60 * 181 && !q.result; f++) {
+  for (let f = 0; f < 60 * 76 && !q.result; f++) {
     calm(q);
     Object.assign(q.player, { x: park.x, z: park.z, vx: 0, vz: 0, speed: 0 });
     q.update(1 / 60, {});
+    if (q.elapsed < 74.9) assert.equal(q.result, null);
   }
   assert.equal(q.result, "timeout");
+  assert.ok(q.elapsed <= 75.05);
 });
 
-test("police pressure follows the BIG COINS: 0-3 standard, 4-6 raised, 7-9 boss truck + barricades, 10 the escape", () => {
+test("a BIG COIN lying close to the car slides to it (magnet), one further off stays", () => {
+  const s = make(4);
+  step(s, 30);
+  const t = s.carriers[0];
+  ramOnce(s, t);
+  const c = s.coins.find((q) => q.big && !q.taken);
+  assert.ok(c, "a BIG COIN on the road");
+  const far = parkSpot(s);
+  hold(s, far, 1);
+  const at = { x: c.x, z: c.z };
+  hold(s, far, 30);
+  assert.deepEqual([c.x, c.z], [at.x, at.z], "out of reach: it stays");
+  // The car parked 7 m off (in reach): it comes to the car and is taken.
+  const n = bigTaken(s);
+  let spot = null;
+  for (let a = 0; a < 16 && !spot; a++) {
+    const q = { x: c.x + Math.cos(a * 0.39) * 7, z: c.z + Math.sin(a * 0.39) * 7 };
+    if (s.navigation.allowed(q) && clearSegment(q, c, s.navigation.solids, 0.6)) spot = q;
+  }
+  assert.ok(spot, "a free spot 7 m from it");
+  assert.ok(RUSH.magnet.radius > 7);
+  hold(s, spot, 60);
+  assert.ok(c.taken, "pulled in and picked up");
+  assert.equal(bigTaken(s), n + 1);
+});
+
+test("a van far from the player comes back round (it roams towards him), and one pressed along by the car breaks away so the next ram can count", () => {
+  for (const seed of [3, 8]) {
+    const s = make(seed);
+    const park = parkSpot(s);
+    const closest = s.carriers.map(() => Infinity);
+    for (let f = 0; f < 60 * 40; f++) {
+      calm(s);
+      Object.assign(s.player, { x: park.x, z: park.z, vx: 0, vz: 0, speed: 0 });
+      s.update(1 / 60, {});
+      s.carriers.forEach((t, i) => (closest[i] = Math.min(closest[i], Math.hypot(t.x - park.x, t.z - park.z))));
+    }
+    for (const d of closest) assert.ok(d < RUSH.fleeRange + 25, `seed ${seed}: a van came back within ${Math.round(d)} m`);
+  }
+  // Pushed along from behind, bumper to bumper, a little faster than it:
+  // after a moment it floors it, over the car's top speed.
+  const s = make(3);
+  step(s, 30);
+  const t = s.carriers[0];
+  ramFrom(s, t, 2);
+  let broke = false;
+  for (let f = 0; f < 90 && !broke; f++) {
+    const fx = -Math.sin(t.angle), fz = -Math.cos(t.angle);
+    Object.assign(s.player, { x: t.x - fx * 3.2, z: t.z - fz * 3.2, angle: t.angle, vx: fx * (t.speed + 1), vz: fz * (t.speed + 1) });
+    step(s, 1);
+    broke = t.breakT > 0;
+  }
+  assert.ok(broke, "it breaks away");
+  assert.equal(t.carrier.stock, 5, "pushing pays nothing");
+});
+
+test("police pressure follows the BIG COINS: 0-1 standard (two cars), 2-3 raised, 4 boss truck + barricades; the fifth wins", () => {
+  // (9th round: was 0-3 / 4-6 / 7-9 / 10 the escape.)
+  assert.deepEqual([...RUSH.levels], [0, 2, 4]);
   const s = make(7);
   step(s, 10);
   assert.equal(s.pressure.level, 0);
   assert.equal(destroyerEnabled(s), false, "no boss yet");
   assert.deepEqual(s.barricadeTimes, []);
   assert.equal(s.pressure.fleet, RUSH.fleet[0]);
-  const expect = (n) => (n >= 10 ? 3 : n >= 7 ? 2 : n >= 4 ? 1 : 0);
+  const expect = (n) => (n >= 4 ? 2 : n >= 2 ? 1 : 0);
   const check = () => {
     const n = bigTaken(s), lv = expect(n);
+    if (n >= RUSH.need) return assert.equal(s.result, "success");
     assert.equal(s.pressure.level, lv, `${n} coins`);
     assert.equal(s.pressure.fleet, RUSH.fleet[lv]);
     assert.equal(destroyerEnabled(s), lv >= 2, `${n}: boss`);
-    assert.equal(s.escape.phase !== "locked", n >= 10, `${n}: gate`);
     if (lv === 2) assert.equal(s.barricadeTimes.length, RUSH.barricades.length, "barricades scheduled");
-    if (lv === 3) {
-      assert.deepEqual(s.barricadeTimes, []);
-      assert.equal(s.barricades.length, 0, "the way to the gate is clear");
-    }
   };
   // Every step of the way, as the coins come in (rams pick some up).
-  for (const t of s.carriers) for (let h = 0; h < 5; h++) {
+  const t = s.carriers[0];
+  for (let h = 0; h < 5 && !s.result; h++) {
     ramOnce(s, t);
     check();
   }
   const far = parkSpot(s);
   for (const c of s.coins.filter((c) => c.big && !c.taken)) {
+    if (s.result) break;
     Object.assign(s.player, { x: c.x, z: c.z, y: c.y - 1.9, vy: 0, air: false, vx: 0, vz: 0, speed: 0 });
     step(s, 1);
-    hold(s, far, 2);
+    if (!s.result) hold(s, far, 2);
     check();
   }
-  assert.equal(bigTaken(s), 15);
+  assert.equal(s.result, "success");
   assert.ok(s.rush.levelAt[2] != null && s.rush.levelAt[1] <= s.rush.levelAt[2], "levels in order");
   assert.ok(RUSH.fleet.every((f) => f <= 8), "within the police budget");
 });
 
-test("all five cars can catch a van, take its coins and escape (rams at the car's own top speed, from behind)", () => {
+test("all five cars can catch a van, take its five coins and win (rams at the car's own top speed, from behind)", () => {
   for (const vehicle of PLAYER_LINEUP) {
     const s = make(9, { vehicle });
     step(s, 20);
     const top = s.vehicle.stats.topSpeed;
-    assert.ok(top - RUSH.cruise >= 5, `${vehicle}: faster than a van by a valid hit`);
-    for (const t of s.carriers) {
+    assert.ok(top - RUSH.vanCruise >= 5, `${vehicle}: faster than a van by a valid hit`);
+    for (const t of s.carriers.slice(0, 1)) {
       for (let h = 0; h < 5; h++) {
         // (A van shoved off the road against a building is left to drive
         // back onto it first: a ram from behind needs room behind it.)
@@ -317,26 +349,18 @@ test("all five cars can catch a van, take its coins and escape (rams at the car'
         // it is clear under it then; jumps.js clearAbove.)
         for (let k = 0; k < 240 && !(open(t) && open(behind()) && !t.air); k++) step(s, 1);
         // From behind, at this car's top speed, the van at cruise.
-        t.speed = RUSH.cruise;
+        t.speed = RUSH.vanCruise;
         const fx = -Math.sin(t.angle), fz = -Math.cos(t.angle);
         Object.assign(s.player, { x: t.x - fx * 3.1, z: t.z - fz * 3.1, angle: t.angle, vx: fx * top, vz: fz * top, speed: top });
-        t.vx = fx * RUSH.cruise;
-        t.vz = fz * RUSH.cruise;
+        t.vx = fx * RUSH.vanCruise;
+        t.vz = fz * RUSH.vanCruise;
         step(s, 4);
         apart(s);
       }
       assert.equal(t.state, "wrecked", `${vehicle}: van down`);
     }
     pickAll(s);
-    assert.equal(bigTaken(s), 15, vehicle);
-    const e = s.escape.exit;
-    Object.assign(s.player, { x: e.anchor.x - e.dx * 6, z: e.anchor.z - e.dz * 6, angle: Math.atan2(-e.dx, -e.dz) });
-    for (let f = 0; f < 240 && !s.result; f++) {
-      calm(s);
-      s.player.vx = e.dx * top;
-      s.player.vz = e.dz * top;
-      s.update(1 / 60, {});
-    }
+    assert.equal(bigTaken(s), 5, vehicle);
     assert.equal(s.result, "success", vehicle);
   }
 });
@@ -368,7 +392,7 @@ test("records per car: plays, clears, best score and clear time saved; a new rec
   assert.equal(s.vehicleId, "monster");
   assert.notEqual(s.layout.seed, first.seed, "a new layout");
   assert.deepEqual(Object.values(s.items).map((i) => i.count), [3, 3, 3]); // (V2.0: three of each)
-  assert.equal(s.carriers.length, 3);
+  assert.equal(s.carriers.length, 2);
   assert.ok(s.carriers.every((t) => t.carrier.stock === 5));
   assert.equal(bigTaken(s), 0);
 });

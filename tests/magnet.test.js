@@ -363,9 +363,11 @@ test("delivery: taken as soon as the car is over the zone's frame (corner, edge,
   assert.ok(lights >= 2, "lighthouse zones covered");
 });
 
-test("BIG COINS and other mission items are not magnetic", async () => {
+test("ordinary coins are not magnetic; COIN RUSH's BIG COINS are (9th round), through the shared reach rule (no wall or level between)", async () => {
+  // (Until the 9th round no BIG COIN was magnetic; the redesign asked for
+  // easier BIG COIN pickups. coinrush.test.js tests the pull itself.)
   const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("../src/game/coinrush.js", import.meta.url), "utf8"));
-  assert.ok(!/magnet/.test(src));
+  assert.ok(/connected\(sim, p, here, c\)/.test(src), "the shared reachability check");
   const coins = await import("node:fs").then((fs) => fs.readFileSync(new URL("../src/game/coins.js", import.meta.url), "utf8"));
   assert.ok(!/magnet/.test(coins));
 });
