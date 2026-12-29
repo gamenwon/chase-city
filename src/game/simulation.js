@@ -180,6 +180,10 @@ export class Simulation {
     this.target = null; // TARGET HUNT: the fleeing car (target.js)
     this.carriers = []; // COIN RUSH: the three coin carriers (coinrush.js)
     this.rush = null;
+    // (CARGO RUN state, set by its setup: cleared here so the next run's
+    // mode does not keep the last CARGO RUN's depots - their flags drawn
+    // in the new city, CHAOS MODE's delivery crate not shown on the car.)
+    this.cargo = null;
     this.pressure = null; // (a mission's own police pressure: fleet, boss)
     this.barricadeTimes = null; // (a mission's own barricade times)
     resetDestroyer(this); // the hostile ram truck (destroyer.js)
