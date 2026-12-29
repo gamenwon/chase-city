@@ -1046,7 +1046,9 @@ function frame(ms) {
 }
 // V2.0 4th round: the developer test panel (?dev only: a section of the
 // options popup; ui/dev-test-panel.js). Without ?dev it is never built.
-function devNewRun({ map, vehicle, seed, first }) {
+// (mode: any standard mode or CHAOS MODE, 9th round - every car and mode
+// can be tried at once, without owning the car or the GOLD trophy.)
+function devNewRun({ map, vehicle, seed, first, mode }) {
   if (!renderer) return;
   menus.hideOptions();
   if (isStageMap(map)) {
@@ -1057,13 +1059,15 @@ function devNewRun({ map, vehicle, seed, first }) {
   // (The run's first mission: the panel's choice, this run only.)
   const keep = CHAOS_DEV.first;
   CHAOS_DEV.first = first || null;
-  newRun(CHAOS_MISSION, Number.isFinite(seed) ? seed : undefined);
+  const id = DEV_MODES.some((m) => m.id === mode) ? mode : CHAOS_MISSION;
+  newRun(id, Number.isFinite(seed) ? seed : undefined);
   CHAOS_DEV.first = keep;
-  progress.setLastMission(CHAOS_MISSION);
+  progress.setLastMission(id);
   ui.setMissionHud(sim, missionNumber());
   if (devPanel) devPanel.perf.n = devPanel.perf.i = 0; // (the read-out starts over)
   startGame();
 }
+const DEV_MODES = [...STANDARD_MODES.map((m) => ({ id: m.mission, name: m.label })), { id: CHAOS_MISSION, name: "CHAOS MODE" }];
 const devPanel =
   params.has("dev") && renderer
     ? mountDevPanel({
@@ -1072,6 +1076,7 @@ const devPanel =
         state: () => state,
         maps: MODE_MAPS.filter((id) => isStageMap(id)).map((id) => ({ id, name: `${MAP_TABLE[id]?.name || id} (${id})` })),
         vehicles: PLAYER_LINEUP.map((id) => ({ id, name: `${getVehicle(id).name} (${id})` })),
+        modes: DEV_MODES,
         newRun: devNewRun,
         account: {
           progress,

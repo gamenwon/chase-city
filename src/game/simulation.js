@@ -197,6 +197,11 @@ export class Simulation {
     this.chaosRun = null;
     this.chaosMode = !!missionRules.chaos;
     this.blastQueue = []; // chain links waiting to go off (blast.js)
+    // (The last building hit/collapse cues for the impact effects: cleared
+    // so a new run does not replay the old run's cue or skip its own hits
+    // until the clock passes the old time - render/impact-fx.js.)
+    this.structureHit = null;
+    this.structureFall = null;
     this.cameraRig.reset();
     this.cameraRig.update(this.layout.start || { x: 0, z: 8, angle: 0 }, 0);
     this.spawnEvents = [];

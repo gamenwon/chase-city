@@ -169,6 +169,9 @@ export function mountDevPanel(hooks) {
   const map = el("select", { "aria-label": "맵" }, ...hooks.maps.map((m) => el("option", { value: m.id, text: m.name })));
   const car = el("select", { "aria-label": "차량" }, ...hooks.vehicles.map((v) => el("option", { value: v.id, text: v.name })));
   const seed = el("input", { type: "text", inputmode: "numeric", placeholder: "시드 (빈칸: 새 도시)", "aria-label": "맵 시드" });
+  // (9th round: any mode with any car, at once - car ownership and the
+  // CHAOS lock do not apply to a developer run.)
+  const modeSel = el("select", { "aria-label": "모드" }, ...(hooks.modes || []).map((m) => el("option", { value: m.id, text: m.name })));
   const runRow = el(
     "div",
     { class: "dev-row" },
@@ -179,6 +182,12 @@ export function mountDevPanel(hooks) {
       const s = String(sim.layout?.seed ?? "");
       seed.value = s;
       say((await copy(s, out)) ? `시드 ${s} 복사됨` : `시드 ${s} (아래 칸에서 복사)`);
+    } }),
+    modeSel,
+    el("button", { type: "button", text: "이 모드로 바로 시작", onclick: () => {
+      const v = seed.value.trim();
+      if (v && !/^\d+$/.test(v)) return say("시드는 숫자만", true);
+      hooks.newRun({ map: map.value, vehicle: car.value, seed: v ? Number(v) : undefined, first: null, mode: modeSel.value });
     } }),
     el("button", { type: "button", class: "dev-wide", text: "이 설정으로 새 CHAOS 런 (선택한 미션부터)", onclick: () => {
       const v = seed.value.trim();
