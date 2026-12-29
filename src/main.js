@@ -738,9 +738,10 @@ applySound();
 if (params.has("dev")) document.querySelector("#dev-open").hidden = false;
 window.addEventListener("keydown", (e) => {
   if (e.code === "Backquote" && !e.repeat) menus.toggleDev();
-  if (e.code === "Escape" && !e.repeat) {
-    if (state === "paused") resume();
-    else if (!menus.options.hidden) menus.hideOptions();
+  // (In a run Escape is a pause key like P: game/input.js pauses and, when
+  // paused, resumes. Answering it here too undid that pause at once.)
+  if (e.code === "Escape" && !e.repeat && state !== "running" && state !== "paused") {
+    if (!menus.options.hidden) menus.hideOptions();
     else if (!menus.garage.hidden) menus.hideGarage();
   }
   if (e.code === "KeyG" && !e.repeat && renderer) toggleGfx();
