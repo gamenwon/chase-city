@@ -295,74 +295,104 @@ test("police congestion: reinforcements never spawn on a ship's deck or a lighth
 });
 
 // ---------------------------------------------- CARGO RUN destinations --
-import { cargoDests, planDeliveries, DESTS } from "../src/game/cargo.js";
+// (9th round: two packages, one to each destination, placed by route
+// length; the RC1 tests of six packages over ships and lighthouses -
+// lighthouse destinations, the platform package, the 6-package plan caps -
+// are replaced by these.)
+import { CARGO, cargoSpots, cargoDests, planCargo, routeLength } from "../src/game/cargo.js";
 import { MISSIONS } from "../src/game/missions.js";
-test("CARGO RUN destinations (24 seeds): ship A, ship B and each lighthouse; seeded, varied, spread, never to the package's own lighthouse", () => {
-  const plans = new Set();
-  const total = {};
-  for (let seed = 1; seed <= 24; seed++) {
-    const a = citySim("port", seed, "starter", "cargoRun"), b = citySim("port", seed, "starter", "cargoRun");
-    const pa = a.pickups.filter((q) => q.cargo).map((q) => q.ship), pb = b.pickups.filter((q) => q.cargo).map((q) => q.ship);
-    assert.deepEqual(pa, pb, `seed ${seed}: the same seed, the same plan`);
-    plans.add(pa.join());
-    const L = a.layout, keys = Object.keys(a.cargo.zones);
-    assert.deepEqual(keys, [L.ships[0].id, L.ships[1].id, "LA", ...(L.piers?.length ? ["LB"] : [])]);
-    for (const k of keys) {
-      const n = pa.filter((x) => x === k).length;
-      total[k] = (total[k] || 0) + n;
-      assert.ok(n >= 1 && n <= DESTS.cap[a.cargo.dests[k].kind], `seed ${seed}: ${n} to ${k}`);
+test("CARGO RUN destinations (24 seeds, PORT and DOWNTOWN): one package to each of the two destinations; seeded, varied; every leg inside its route-length band", () => {
+  const B = CARGO.legs, within = ([lo, hi], v) => v >= lo && v <= hi;
+  for (const map of ["port", "downtown"]) {
+    const plans = new Set(), firsts = new Set();
+    let inBand = 0;
+    for (let seed = 1; seed <= 24; seed++) {
+      const a = citySim(map, seed, "starter", "cargoRun"), b = citySim(map, seed, "starter", "cargoRun");
+      const pa = a.pickups.filter((q) => q.cargo), pb = b.pickups.filter((q) => q.cargo);
+      assert.deepEqual(pa.map((q) => [q.x, q.z, q.ship]), pb.map((q) => [q.x, q.z, q.ship]), `${map} ${seed}: the same seed, the same plan`);
+      plans.add(pa.map((q) => `${q.place}@${Math.round(q.x)},${Math.round(q.z)}>${q.ship}`).join());
+      firsts.add(pa[0].ship);
+      const keys = Object.keys(a.cargo.zones);
+      assert.equal(keys.length, 2, `${map} ${seed}: two destinations`);
+      assert.deepEqual(pa.map((q) => q.ship).sort(), [...keys].sort(), `${map} ${seed}: one package each`);
+      // Package 1 (the first listed) is the nearer from the start, by road and in a straight line.
+      const st = a.layout.start, [p1, p2] = pa;
+      assert.ok(Math.hypot(p1.x - st.x, p1.z - st.z) < Math.hypot(p2.x - st.x, p2.z - st.z), `${map} ${seed}: package 1 nearer`);
+      const L = a.cargo.legs;
+      // (A leg to or from a ship's deck weighs CARGO.deckExtra more.)
+      const deck = (k) => (a.cargo.dests[k].kind === "ship" ? CARGO.deckExtra : 0), [k1, k2] = a.cargo.plan;
+      const W = [L[0], L[1] + deck(k1), L[2] + deck(k1), L[3] + deck(k2)], total = W.reduce((x, y) => x + y, 0);
+      // The legs are real route lengths.
+      assert.ok(Math.abs(L[0] - routeLength(a.navigation, a.player, p1)) < 1, `${map} ${seed}: leg 1`);
+      assert.ok(Math.abs(L[1] - routeLength(a.navigation, p1, a.cargo.zones[p1.ship])) < 1, `${map} ${seed}: leg 2`);
+      if (within(B.first, W[0]) && within(B.carry, W[1]) && within(B.between, W[2]) && within(B.carry, W[3]) && within(B.total, total)) inBand++;
+      // (When no pair of places fits every band, the nearest plan: never far out.)
+      assert.ok(a.cargo.legsOff <= 40, `${map} ${seed}: legs ${L} ${a.cargo.legsOff.toFixed(0)} m outside the bands`);
+      // Clear of the zones, apart.
+      for (const q of pa) for (const z of Object.values(a.cargo.zones)) assert.ok(Math.hypot(q.x - z.x, q.z - z.z) >= CARGO.spacing - 0.01, `${map} ${seed}: a package by a zone`);
+      assert.ok(Math.hypot(p1.x - p2.x, p1.z - p2.z) >= CARGO.spacing - 0.01);
     }
-    const lh = a.pickups.find((q) => q.cargo && q.place === "lighthouse");
-    assert.notEqual(lh.ship, "LA");
-    // Lighthouse zones: clear of every package, nothing explosive in them.
-    for (const k of keys.filter((k) => k.startsWith("L"))) {
-      const z = a.cargo.zones[k];
-      for (const q of a.pickups.filter((q) => q.cargo)) assert.ok(Math.hypot(q.x - z.x, q.z - z.z) >= 10, `seed ${seed}: a package by ${k}'s zone`);
-      for (const h of L.features.flatMap((f) => f.hazards || []).filter((h) => EXPLOSIVE.has(h.type))) assert.ok(Math.hypot(h.x - z.x, h.z - z.z) > 9, `seed ${seed}: ${h.type} by ${k}'s zone`);
-    }
+    assert.ok(inBand >= 18, `${map}: ${inBand}/24 plans inside every band`);
+    assert.ok(plans.size >= 20, `${map}: varied plans: ${plans.size}`);
+    assert.equal(firsts.size, 2, `${map}: either destination first`);
   }
-  assert.ok(plans.size >= 8, `varied plans: ${plans.size}`);
-  assert.ok(total.LA > 0 && total.LB > 0 && total.A > 0 && total.B > 0, JSON.stringify(total));
 });
 
-test("CARGO RUN: a package for a lighthouse is unloaded in that lighthouse's zone (not the other's, not a ship's); HUD reads DELIVER TO LIGHTHOUSE", () => {
-  const s = citySim("port", 1, "starter", "cargoRun");
-  s.police = []; s.policeEnabled = false; s.destroyer = null; s.destroyerDueAt = Infinity;
-  const q = s.pickups.find((x) => x.cargo && x.ship.startsWith("L"));
-  assert.ok(q, "a lighthouse package");
-  const put = (x, z, y = 0) => Object.assign(s.player, { x, z, y, vx: 0, vz: 0, speed: 0, level: 0 });
-  put(q.x, q.z);
-  s.update(1 / 60, {});
-  assert.equal(s.cargo.carried[0], q);
-  const d = s.cargo.dests[q.ship];
-  assert.equal(MISSIONS.cargoRun.guide(s).name, `DELIVER TO ${d.label}`);
-  assert.match(MISSIONS.cargoRun.hud(s), new RegExp(`DELIVER TO LIGHTHOUSE [AB]`));
-  for (const k of Object.keys(s.cargo.zones).filter((k) => k !== q.ship)) {
-    const z = s.cargo.zones[k];
+test("CARGO RUN: a package is unloaded only in its own destination's zone (not the other's); HUD reads DELIVER TO; one delivered is not yet the clear", () => {
+  for (const map of ["port", "downtown"]) {
+    const s = citySim(map, 1, "starter", "cargoRun");
+    s.police = []; s.policeEnabled = false; s.destroyer = null; s.destroyerDueAt = Infinity;
+    const q = s.pickups.find((x) => x.cargo);
+    const put = (x, z, y = 0) => Object.assign(s.player, { x, z, y, vx: 0, vz: 0, speed: 0, level: 0 });
+    put(q.x, q.z);
+    s.update(1 / 60, {});
+    assert.equal(s.cargo.carried[0], q);
+    const d = s.cargo.dests[q.ship];
+    assert.equal(MISSIONS.cargoRun.guide(s).name, `DELIVER TO ${d.label}`);
+    assert.match(MISSIONS.cargoRun.hud(s), new RegExp(`운송 0 / 2 · DELIVER TO ${d.label}`));
+    for (const k of Object.keys(s.cargo.zones).filter((k) => k !== q.ship)) {
+      const z = s.cargo.zones[k];
+      put(z.x, z.z, z.y);
+      s.update(1 / 60, {});
+      assert.equal(s.cargo.delivered, 0, `${map}: not at ${k}`);
+    }
+    const z = s.cargo.zones[q.ship];
     put(z.x, z.z, z.y);
     s.update(1 / 60, {});
-    assert.equal(s.cargo.delivered, 0, `not at ${k}`);
+    assert.equal(s.cargo.delivered, 1);
+    assert.equal(q.state, "delivered");
+    assert.equal(s.cargo.carried.length, 0);
+    assert.equal(s.result, null, `${map}: one of two`);
   }
-  const z = s.cargo.zones[q.ship];
-  put(z.x, z.z, z.y);
-  s.update(1 / 60, {});
-  assert.equal(s.cargo.delivered, 1);
-  assert.equal(q.state, "delivered");
-  assert.equal(s.cargo.carried.length, 0);
 });
 
-test("CARGO RUN plan: every destination at least once and never past its cap, for 1 or 2 lighthouses", () => {
-  const spots = [{ kind: "lighthouse" }, ...Array.from({ length: 5 }, () => ({ kind: "market" }))];
-  for (const nL of [1, 2]) {
-    const dests = [{ key: "A", kind: "ship" }, { key: "B", kind: "ship" }, ...[0, 1].slice(0, nL).map((i) => ({ key: ["LA", "LB"][i], kind: "lighthouse", pier: i }))];
-    for (let r = 1; r <= 200; r++) {
-      const plan = planDeliveries(spots, dests, random(r));
-      assert.equal(plan.length, 6);
-      for (const d of dests) {
-        const n = plan.filter((k) => k === d.key).length;
-        assert.ok(n >= 1 && n <= DESTS.cap[d.kind], `${d.key}: ${n}`);
-      }
-      assert.notEqual(plan[0], "LA");
-    }
+test("CARGO RUN plan: inside the bands when the places allow; package 1 always the nearer; the nearest plan when nothing fits", () => {
+  // A straight road: the route length is the distance.
+  const nav = { findPath: (a, b) => [{ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }] };
+  const from = { x: 0, z: 0 };
+  const dests = [{ key: "A", zone: { x: 200, z: 0 } }, { key: "B", zone: { x: -200, z: 0 } }];
+  const spots = [];
+  for (let x = -240; x <= 240; x += 40) for (let z = -240; z <= 240; z += 40) spots.push({ x, z, kind: "grid" });
+  for (let r = 1; r <= 60; r++) {
+    const p = planCargo(nav, from, spots, dests, random(r));
+    const [a, b] = p.spots;
+    assert.ok(Math.hypot(a.x, a.z) < Math.hypot(b.x, b.z), "package 1 nearer the start");
+    assert.notEqual(p.dests[0].key, p.dests[1].key);
+    assert.equal(p.off, 0, `seed ${r}: in the bands ${p.legs}`);
+  }
+  // Nothing in the bands (all far): still a plan, the nearest.
+  const far = [{ x: 900, z: 0 }, { x: 950, z: 10 }, { x: -900, z: 0 }];
+  const p = planCargo(nav, from, far, dests, random(1));
+  assert.ok(p && p.off > 0 && p.spots.length === 2);
+});
+
+test("CARGO RUN places: every spot off the lighthouse platforms and piers, on level ground, apart (20 seeds)", () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const L = mapGenerator(seed, "port");
+    const spots = cargoSpots(L, cargoDests(L).map((d) => d.zone));
+    assert.ok(spots.length >= 12, `seed ${seed}: ${spots.length} places`);
+    for (const P of [L.pier, ...(L.piers || [])].filter(Boolean))
+      for (const q of spots) assert.ok(!(q.x > P.plat.x0 - 2 && q.x < P.plat.x1 + 2 && q.z > P.plat.z0 - 2 && q.z < P.plat.z1 + 2), `seed ${seed}: ${q.kind} on a platform`);
+    for (const q of spots) assert.ok(groundHeight(L.mounds || [], q.x, q.z) < 0.25);
   }
 });

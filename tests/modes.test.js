@@ -65,7 +65,7 @@ test("modes: every standard mode and CHAOS MODE runs on DOWNTOWN and PORT (map-a
         if (m === "coinRush") assert.equal(s.carriers.length, 2, `${map} ${seed}: two coin vans (9th round; was three)`);
         if (m === "targetHunt") assert.ok(s.target, "a target car");
         if (m === "cargoRun") {
-          assert.equal(s.pickups.filter((q) => q.cargo).length, CARGO.count, `${map} ${seed}: six packages`);
+          assert.equal(s.pickups.filter((q) => q.cargo).length, CARGO.count, `${map} ${seed}: two packages`);
           const zones = Object.values(s.cargo.zones);
           assert.ok(zones.length >= 2, "two or more destinations");
           for (const q of [...s.pickups.filter((q) => q.cargo), ...zones]) assert.ok(s.navigation.findPath(s.player, q).length > 0, `${map} ${seed}: route to ${q.x},${q.z}`);
@@ -78,7 +78,7 @@ test("modes: every standard mode and CHAOS MODE runs on DOWNTOWN and PORT (map-a
   assert.equal(s.mapId, "downtown");
 });
 
-test("CARGO RUN on DOWNTOWN: two depots a real drive apart, on reachable level ground, never a package in a zone; PORT unchanged", () => {
+test("CARGO RUN on DOWNTOWN: two depots a real drive apart, on reachable level ground, never a package in a zone, one package each; PORT: the two ships", () => {
   for (let seed = 1; seed <= 10; seed++) {
     const L = mapGenerator(seed, "downtown");
     const z = depotZones(L, random(seed));
@@ -88,11 +88,10 @@ test("CARGO RUN on DOWNTOWN: two depots a real drive apart, on reachable level g
     const zones = Object.values(s.cargo.zones);
     for (const q of s.pickups.filter((q) => q.cargo)) for (const d of zones) assert.ok(Math.hypot(q.x - d.x, q.z - d.z) > 12, `seed ${seed}: package outside zones`);
     const plan = s.cargo.plan;
-    for (const k of Object.keys(s.cargo.zones)) assert.ok(plan.filter((p) => p === k).length <= 3, "at most three to one depot");
-    assert.ok(zones.every((d) => plan.includes(Object.keys(s.cargo.zones).find((k) => s.cargo.zones[k] === d))), "each depot gets one or more");
+    assert.deepEqual([...plan].sort(), Object.keys(s.cargo.zones).sort(), "one package to each depot");
   }
   const p = make("port", 3, "cargoRun");
-  assert.ok(Object.keys(p.cargo.zones).includes("A") && Object.keys(p.cargo.zones).some((k) => k.startsWith("L")), "PORT: ships and lighthouse as before");
+  assert.deepEqual(Object.keys(p.cargo.zones), ["A", "B"], "PORT: ship A and ship B (9th round: no lighthouse destination)");
 });
 
 // Every standard mode completes on both maps, by its own rules (police off
@@ -123,7 +122,7 @@ test("modes: COIN RUSH, CARGO RUN, ESCAPE and TARGET are all cleared on DOWNTOWN
     }
 });
 
-test("modes: CARGO RUN on DOWNTOWN and PORT: each package delivered to its own destination, then the gate", () => {
+test("modes: CARGO RUN on DOWNTOWN and PORT: each package delivered to its own destination; the last one is the clear (no gate)", () => {
   for (const map of MODE_MAPS)
     for (const seed of [1, 2]) {
       const s = make(map, seed, "cargoRun");
@@ -142,18 +141,7 @@ test("modes: CARGO RUN on DOWNTOWN and PORT: each package delivered to its own d
         assert.equal(c.carried.length, 0, `${map} ${seed}: unloaded at ${z.label}`);
       }
       assert.equal(c.delivered, CARGO.count);
-      assert.equal(s.escape.phase, "open");
-      const e = s.escape.exit;
-      putAt(s, e.anchor.x, e.anchor.z);
-      s.player.angle = Math.atan2(-e.dx, -e.dz);
-      const prev = { x: e.anchor.x, z: e.anchor.z };
-      for (let k = 0; k < 400 && !s.result; k++) {
-        s.player.x += e.dx * 0.5;
-        s.player.z += e.dz * 0.5;
-        if (crossedExit(prev, s.player, e)) break;
-      }
-      s.previousPlayer = { ...prev };
-      s.mission.definition.update(s);
+      assert.equal(s.escape.phase, "locked", "no escape stage");
       assert.equal(s.result, "success", `${map} ${seed}: cleared`);
     }
 });

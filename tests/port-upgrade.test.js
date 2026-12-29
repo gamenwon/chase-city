@@ -142,7 +142,7 @@ const aim = (p, t) => {
   return { left: d > 0.03, right: d < -0.03 };
 };
 for (const vehicle of ["starter", "super", "mini", "monster", "armored"]) {
-  test(`port upgrade: CARGO RUN driven in the ${vehicle}: packages picked up in the town and delivered on their own ships or lighthouses`, () => {
+  test(`port upgrade: CARGO RUN driven in the ${vehicle}: packages picked up in the town and delivered on their own ships`, () => {
     const s = make(2, vehicle);
     s.start();
     const quiet = () => {

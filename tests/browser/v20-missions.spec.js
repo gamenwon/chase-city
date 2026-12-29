@@ -64,8 +64,9 @@ test("mission select: the map's modes listed in order; choosing one changes the 
   await expect(cards.nth(4)).toContainText("CHAOS MODE");
   expect(await cards.evaluateAll((l) => l.map((b) => b.dataset.mission))).toEqual(["coinRush", "cargoRun", "survival60", "targetHunt", "chaosMode"]);
   await expect(modeCard(page, "survival60")).toHaveAttribute("aria-current", "true");
-  await expect(modeCard(page, "survival60")).toContainText("시간 제한 없음");
-  const cargoTime = await page.evaluate(async () => (await import("/src/game/missions.js")).MISSIONS.cargoRun.timeLimit);
+  // (9th round: ESCAPE has a 90 s clock - RC1 had none, "시간 제한 없음".)
+  const [cargoTime, escapeTime] = await page.evaluate(async () => { const M = (await import("/src/game/missions.js")).MISSIONS; return [M.cargoRun.timeLimit, M.survival60.timeLimit]; });
+  await expect(modeCard(page, "survival60")).toContainText(`${escapeTime}초`);
   await expect(modeCard(page, "cargoRun")).toContainText(`${cargoTime}초`);
   // (9th round: COIN RUSH 75 s, TARGET 60 s - it had no clock.)
   await expect(modeCard(page, "coinRush")).toContainText("75초");

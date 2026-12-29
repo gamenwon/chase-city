@@ -1,5 +1,6 @@
 import { Simulation } from "../src/game/simulation.js";
 import { createLayout } from "../src/world/layout.js";
+import { makePolice } from "../src/game/police.js";
 // Normal launch, neutral steering for eight seconds, then hold right. No car,
 // police, health, mission, clock or reinforcement overrides. (V2.1: was five
 // seconds; that route ran into a gap mouth between two buildings that is now
@@ -36,6 +37,11 @@ export function cordonSample(sim) {
 }
 export function reproduceCordon(limit = 60) {
   const sim = new Simulation(createLayout(), { random: () => 0.3 });
+  // (The launch as recorded: four police and the shared reinforcement
+  // rule. ESCAPE, the default mission, starts with three and has its own
+  // schedule since the 9th round.)
+  while (sim.police.length < 4) sim.police.push(makePolice(sim.police.length));
+  sim.pressure = null;
   const initial = {
     player: { ...sim.player },
     police: sim.police.map((c) => ({ id: c.id, x: c.x, z: c.z })),

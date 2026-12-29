@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
+import { ESCAPE } from "../src/game/escape.js";
 import { createLayout, resolveBuilding } from "../src/world/layout.js";
 import {
   EXIT_CANDIDATES,
@@ -91,10 +92,13 @@ test("outside shoulders clamp locally instead of teleporting the player back int
   assert.equal(city.x, 106);
   assert.equal(city.z, 60);
 });
-test("10/20/30/40/50 road controls warn two seconds ahead and block the road and leave a validated street detour", () => {
+// (9th round: the ESCAPE gate opens at 45 s and takes the road controls
+// down, so ESCAPE - the default mission - has those before it: 10-40 s.)
+const ESCAPE_BARRICADES = BARRICADE_TIMES.filter((t) => t < ESCAPE.survive);
+test("10/20/30/40 road controls (before the ESCAPE gate) warn two seconds ahead and block the road and leave a validated street detour", () => {
   const s = create();
   s.police = [];
-  for (const time of BARRICADE_TIMES) {
+  for (const time of ESCAPE_BARRICADES) {
     Object.assign(s.player, { x: 0, z: 70, vx: 0, vz: -24, angle: 0 });
     s.elapsed = time - 2 - 0.02;
     s.update(0.02, {});
@@ -122,8 +126,13 @@ test("10/20/30/40/50 road controls warn two seconds ahead and block the road and
   }
   assert.deepEqual(
     s.barricadeEvents.map((e) => e.time),
-    BARRICADE_TIMES,
+    ESCAPE_BARRICADES,
   );
+  // Past the gate: none more.
+  s.elapsed = 49.99;
+  s.update(0.02, {});
+  assert.equal(s.escape.phase, "open");
+  assert.equal(s.barricades.length, 0);
 });
 test("player roadblock collision slows without damage; police take two/three strong barrier impacts", () => {
   const s = create();
@@ -158,18 +167,21 @@ test("player roadblock collision slows without damage; police take two/three str
   assert.equal(c.health, 0);
   assert.equal(c.lastDamageCause, "barricade");
 });
-test("fleet grows to 4/5/6/7/8 on the requested schedule and never exceeds eight", () => {
+test("fleet grows on the requested schedule (ESCAPE, 9th round: 3/4/5/6/7 - RC1 4/5/6/7/8) and never exceeds eight", () => {
   const s = create();
   for (const [time, count] of [
-    [0, 4],
-    [10, 5],
-    [20, 6],
-    [30, 7],
-    [40, 8],
-    [50, 8],
+    [0, 3],
+    [15, 4],
+    [30, 5],
+    [45, 6],
+    [60, 7],
+    [75, 7],
   ]) {
     s.elapsed = time;
     Object.assign(s.player, { x: 0, z: 0 });
+    // (The mission sets its fleet after the reinforcement check: the car
+    // comes one frame later.)
+    s.update(1 / 60, {});
     s.update(1 / 60, {});
     assert.equal(s.police.length, count);
   }
@@ -266,11 +278,11 @@ test("every cardinal exit clears only on outward final-gate crossing and pays ex
     });
     s.update(1 / 60);
     assert.equal(s.result, "success", e.id);
-    assert.equal(s.credits, 500);
+    assert.equal(s.credits, ESCAPE.reward);
     const time = s.elapsed;
     for (let i = 0; i < 60; i++) s.update(1 / 60);
     assert.equal(s.elapsed, time);
-    assert.equal(s.credits, 500);
+    assert.equal(s.credits, ESCAPE.reward);
   }
 });
 
