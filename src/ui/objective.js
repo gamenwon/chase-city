@@ -4,6 +4,7 @@
 // mission has a clock, and a one-line note.
 //   DOWNTOWN  COIN RUSH   BIG COINS / 10, time left; then ESCAPE + gate
 //   PORT      CARGO RUN   cargo delivered / required, time left
+//   (all)     ESCAPE      survived / 45 s, time left; then the open gate
 //   MINE      ESCAPE      time left to escape (big), lockdown / exit note
 //   TARGET    HUNT        the target's durability bar
 // Plain data: interface.js draws it, tests read it.
@@ -86,6 +87,13 @@ export function objectiveView(sim) {
       // goes - "📦 A 배로 운송 중" in that ship's colour.)
       const item = c?.carried?.[0];
       return count("화물 운송", c?.delivered || 0, CARGO.count, { note: (item ? "📦 " : "") + cargoNote(sim), noteColor: item ? item.tint : null });
+    }
+    case "survival60": {
+      // ESCAPE: the survival count up to the gate (and the run's clock);
+      // then the open gate by name.
+      if (sim.escape.phase === "locked")
+        return count("생존", Math.floor(p), def.target, { value: `${Math.floor(p)} / ${def.target}초`, note: `${def.target}초 버티면 탈출 게이트 개방` });
+      return { label: "ESCAPE", value: sim.escape.exit?.name || "탈출 게이트", bar: null, time, note: "게이트를 통과하면 클리어", escape: true, urgent: !!time && time.left < 20 };
     }
     case "mineEscape": {
       const open = sim.escape.phase === "open" || sim.escape.phase === "escaped";

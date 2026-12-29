@@ -89,7 +89,7 @@ test("special buildings: a ship restaurant on land on most maps, a barrel tavern
   assert.ok(barrels >= SEEDS.length * 0.5, `${barrels} barrel taverns`);
 });
 
-test("lighthouses: one or two, each on its own pier and reachable, the cargo spots still six with only the first lighthouse's", () => {
+test("lighthouses: one or two, each on its own pier and reachable; the cargo places plenty, none on a lighthouse platform", () => {
   const counts = new Set();
   for (const [s, L] of PORTS) {
     const n = L.lighthouses.length;
@@ -100,9 +100,11 @@ test("lighthouses: one or two, each on its own pier and reachable, the cargo spo
       const [a, b] = [L.pier, L.piers[0]];
       assert.ok(Math.hypot(a.x - b.x, (a.z0 + a.z1) / 2 - (b.z0 + b.z1) / 2) > 60, `seed ${s}: piers apart`);
     }
-    const spots = cargoSpots(L, mulberry32(s));
-    assert.equal(spots.length, CARGO.count, `seed ${s}: ${spots.length} cargo spots`);
-    assert.equal(spots.filter((q) => q.kind === "lighthouse").length, 1, `seed ${s}: one lighthouse spot`);
+    // (9th round: two packages drawn from these places by route length;
+    // RC1 had six spots with one on the first lighthouse's platform.)
+    const spots = cargoSpots(L);
+    assert.ok(spots.length >= 6 * CARGO.count, `seed ${s}: ${spots.length} cargo places`);
+    assert.equal(spots.filter((q) => q.kind === "lighthouse").length, 0, `seed ${s}: none on a lighthouse platform`);
     assert.deepEqual(playableProblems(L), [], `seed ${s}`);
   }
   assert.deepEqual([...counts].sort(), [1, 2]);

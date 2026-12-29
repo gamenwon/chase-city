@@ -257,7 +257,7 @@ test("hill streets: a toolbox up the slope is reached from lower on the same slo
   assert.equal(attract(s, new ItemGrid(), it, "repair", null, (q) => !q.taken), it[0]);
 });
 
-test("cargo, five classes: magnetic at the class reach, flies onto the car, nothing more while one is on board; the six-package rules unchanged", () => {
+test("cargo, five classes: magnetic at the class reach, flies onto the car, nothing more while one is on board; the package rules unchanged", () => {
   for (const id of PLAYER_LINEUP) {
     const s = make("port", id, 3, "cargoRun");
     const c = s.cargo, R = reachOf(s, "cargo");
@@ -307,7 +307,7 @@ test("cargo stays on board through police hits, crashes and blasts", () => {
   assert.equal(item.state, "carried");
 });
 
-test("delivery: taken as soon as the car is over the zone's frame (corner, edge, centre; ship and lighthouse), once; not from the quay below a deck", () => {
+test("delivery: taken as soon as the car is over the zone's frame (corner, edge, centre; both ships), once; not from the quay below a deck", () => {
   let lights = 0;
   for (const seed of [3, 5, 7]) {
     const s = make("port", "starter", seed, "cargoRun");
@@ -360,7 +360,8 @@ test("delivery: taken as soon as the car is over the zone's frame (corner, edge,
       assert.equal(c.log.filter((e) => e.type === "deliver").length, l0 + 1, "logged once");
     }
   }
-  assert.ok(lights >= 2, "lighthouse zones covered");
+  // (9th round: CARGO RUN delivers to the two ships only, no lighthouse.)
+  assert.equal(lights, 0, "ship zones only");
 });
 
 test("BIG COINS and other mission items are not magnetic", async () => {

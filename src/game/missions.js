@@ -20,14 +20,14 @@
 //   hud(sim)    the mission card line on the HUD
 //
 // Order on the select screen is not here: see catalog.js.
-import { crossedExit } from "./escape.js";
+import { crossedExit, ESCAPE, escapeFleet, pickGate } from "./escape.js";
+export { ESCAPE };
 import { createTarget, TARGET } from "./target.js";
 import { createChaos, updateChaos } from "./chaos.js";
 import { createChaosRun, updateChaosRun, chaosRunView, chaosRunGuide } from "./chaos-run.js";
 import { RUSH, RUSH_TOTAL, setupCoinRush, updateCoinRush, rushGuide, bigTaken } from "./coinrush.js";
 import { TRAINING_PLACEMENTS as TP } from "../world/training.js";
 
-const SURVIVAL_SECONDS = 60;
 // Map missions: COIN RUSH (downtown) and CARGO RUN (port).
 export const COIN_RUSH = Object.freeze({ groups: 8, perGroup: 4, step: 3 });
 // (CARGO RUN's rules and its packages: cargo.js.)
@@ -107,7 +107,10 @@ export const MISSIONS = Object.freeze({
       return `${v.title}${v.need > 1 ? ` ${v.have}/${v.need}` : ""} · 완료 ${v.completed} · ${clock}`;
     },
   }),
-  // The V1.x police chase, unchanged, as one mission among others.
+  // ESCAPE (V1.x police chase; 9th round: a short run, escape.js
+  // ESCAPE). Survive 45 s while the police build up, then the gate opens -
+  // the one a short, contested drive from where the car is - and out
+  // through it before the 90 s clock runs out.
   survival60: Object.freeze({
     id: "survival60",
     type: "chase",
@@ -115,24 +118,34 @@ export const MISSIONS = Object.freeze({
     standard: "escape",
     stageMap: true,
     title: "도시 탈출",
-    objective: "60초간 버틴 뒤 외곽 탈출 도로의 최종 게이트를 통과하세요.",
+    objective: `${ESCAPE.survive}초간 버티면 탈출 게이트가 열립니다. ${ESCAPE.time}초 안에 열린 게이트를 통과하세요.`,
     mapId: "downtown",
     durationClass: "short",
-    timeLimit: null,
-    target: SURVIVAL_SECONDS,
-    reward: Object.freeze({ type: "credits", amount: 500 }),
-    rules: Object.freeze({ police: true }),
-    failOn: Object.freeze(["arrested", "destroyed"]),
-    continueOn: Object.freeze(["arrested", "destroyed"]),
+    timeLimit: ESCAPE.time,
+    target: ESCAPE.survive,
+    reward: Object.freeze({ type: "credits", amount: ESCAPE.reward }),
+    rules: Object.freeze({ police: true, policeCount: ESCAPE.police }),
+    failOn: Object.freeze(["arrested", "destroyed", "timeout"]),
+    continueOn: Object.freeze(["arrested", "destroyed", "timeout"]),
     progressLabel: "생존",
     unit: "초",
-    progress: (sim) => Math.min(sim.elapsed, SURVIVAL_SECONDS),
+    progress: (sim) => Math.min(sim.elapsed, ESCAPE.survive),
     isComplete: (sim) =>
       sim.escape.phase === "open" &&
       crossedExit(sim.previousPlayer, sim.player, sim.escape.exit),
+    // (The police build up on the mission's own schedule: sim.pressure.)
+    setup(sim) {
+      sim.pressure = { level: 0, fleet: escapeFleet(0), boss: false };
+    },
     update(sim) {
       const m = sim.mission;
-      if (sim.elapsed + 1e-7 >= SURVIVAL_SECONDS && sim.escape.phase === "locked") {
+      if (sim.pressure) sim.pressure.fleet = escapeFleet(sim.elapsed);
+      if (sim.elapsed + 1e-7 >= ESCAPE.survive && sim.escape.phase === "locked") {
+        // (The gate: a short, contested run from here.)
+        const g = pickGate(sim);
+        sim.escape.exit = g.exit;
+        sim.escape.run = g.run;
+        sim.lastExitId = g.exit.id;
         sim.openEscape();
         m.status = "escape";
         return;
@@ -144,8 +157,8 @@ export const MISSIONS = Object.freeze({
     },
     hud: (sim) =>
       sim.escape.phase === "locked"
-        ? `생존 ${Math.floor(sim.mission.progress)} / ${SURVIVAL_SECONDS}초`
-        : "탈출 · 최종 게이트로 이동",
+        ? `생존 ${Math.floor(sim.mission.progress)} / ${ESCAPE.survive}초 · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`
+        : `탈출 · ${sim.escape.exit.name} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
   }),
 
   // ---- Map missions (main stage, one per map, with the police and the
@@ -228,13 +241,11 @@ export const MISSIONS = Object.freeze({
     hud: (sim) => `${sim.escape.phase === "open" ? `${sim.escape.exit.name} 열림 · 탈출` : `봉쇄 해제까지 ${Math.max(0, Math.ceil(MINE_ESCAPE.lockdown - sim.elapsed))}초`} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
   }),
 
-  // PORT CITY: CARGO RUN (V2.0). Six packages round the port - one on
-  // the lighthouse platform, five at random places in the town - three for
-  // ship A, three for ship B. Any order, one at a time: drive into one,
-  // drive it up onto its ship and into the marked zone. A hard crash drops
-  // it (pick it up again); the harbour sends it back where it was. All six
-  // delivered: the escape gate opens; out through it before the clock runs
-  // out (cargo.js).
+  // CARGO RUN (V2.0; 9th round: short). Two packages, one for each
+  // destination - PORT CITY ship A and ship B, DOWNTOWN depot A and B -
+  // placed by real driving distance; one at a time, any order. A loaded
+  // package stays on the car until unloaded. The second delivery is the
+  // clear (cargo.js).
   cargoRun: Object.freeze({
     id: "cargoRun",
     type: "carry",
@@ -242,17 +253,17 @@ export const MISSIONS = Object.freeze({
     stageMap: true,
     mapMission: true,
     title: "화물 운송",
-    objective: "항구 곳곳의 화물 6개(등대 1개 포함)를 A 배에 3개, B 배에 3개 실어 나르세요. 한 번에 1개씩, 순서는 자유입니다. 실은 화물은 하역할 때까지 떨어지지 않습니다. 6개를 모두 옮기면 탈출 게이트가 열립니다.",
+    objective: "화물 2개를 A 배와 B 배에 1개씩 실어 나르세요. 한 번에 1개씩, 순서는 자유입니다. 실은 화물은 하역할 때까지 떨어지지 않습니다. 2개를 모두 옮기면 클리어!",
     // (Per map: what the destinations are there.)
     objectives: Object.freeze({
-      downtown: "도시 곳곳의 화물 6개를 DEPOT A와 DEPOT B로 실어 나르세요. 한 번에 1개씩, 순서는 자유입니다. 실은 화물은 하역할 때까지 떨어지지 않습니다. 6개를 모두 옮기면 탈출 게이트가 열립니다.",
+      downtown: "화물 2개를 DEPOT A와 DEPOT B에 1개씩 실어 나르세요. 한 번에 1개씩, 순서는 자유입니다. 실은 화물은 하역할 때까지 떨어지지 않습니다. 2개를 모두 옮기면 클리어!",
     }),
     mapId: "port",
-    durationClass: "challenge",
+    durationClass: "short",
     timeLimit: CARGO.time,
     target: CARGO.count,
-    reward: Object.freeze({ type: "credits", amount: 800 }),
-    rules: Object.freeze({ police: true, boss: true }),
+    reward: Object.freeze({ type: "credits", amount: CARGO.reward }),
+    rules: Object.freeze({ police: true, boss: true, policeCount: CARGO.police }),
     failOn: Object.freeze(["arrested", "destroyed", "timeout"]),
     continueOn: Object.freeze(["arrested", "destroyed", "timeout"]),
     progressLabel: "운송",
@@ -264,8 +275,8 @@ export const MISSIONS = Object.freeze({
     update(sim) {
       cargoMissionUpdate(sim, completeMission);
     },
-    // The arrow: to the carried package's ship zone, to the gate once all
-    // six are across, otherwise to the nearest package (a waiting one).
+    // The arrow: to the carried package's zone, otherwise to the nearest
+    // package (a waiting one).
     guide: (sim) => cargoGuide(sim),
     hud: (sim) => `운송 ${sim.cargo?.delivered || 0} / ${CARGO.count} · ${cargoNote(sim) || ""} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
   }),

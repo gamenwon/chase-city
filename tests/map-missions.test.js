@@ -1,7 +1,7 @@
 // Map missions (main stage): COIN RUSH on DOWNTOWN (every gold coin
-// before the clock runs out) and CARGO RUN on PORT CITY (six packages to
-// ships A and B, then out through the gate), both with the police and
-// the DESTROYER boss.
+// before the clock runs out) and CARGO RUN on PORT CITY (9th round: two
+// packages, one to ship A and one to ship B; the second delivery is the
+// clear), both with the police and the DESTROYER boss.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
@@ -25,12 +25,10 @@ const aim = (p, t) => {
 
 // (COIN RUSH: its own file, coinrush.test.js.)
 
-// V2.0 CARGO RUN: six packages round the port (one on the lighthouse
-// platform, five in the town), each bound for ship A, ship B, lighthouse
-// A or (with a second lighthouse) lighthouse B - every one used, at most
-// three to a ship and two to a lighthouse, drawn per run; any order, one
-// at a time; a loaded package stays on the car until it is
-// unloaded (no drops); all six delivered opens the escape gate.
+// V2.0 CARGO RUN (9th round): two packages in the town, placed by real
+// driving distance, one for ship A and one for ship B; any order, one at
+// a time; a loaded package stays on the car until it is unloaded (no
+// drops); the second delivery is the clear (no escape stage).
 const put = (s, x, z, y = 0) => Object.assign(s.player, { x, z, y, vx: 0, vz: 0, speed: 0, level: 0 });
 const quiet = (s) => {
   s.police = [];
@@ -39,43 +37,39 @@ const quiet = (s) => {
   s.destroyerDueAt = Infinity;
 };
 
-test("CARGO RUN (port): six packages - one on the lighthouse platform, five at different kinds of places in the town - every one on ground all five vehicle classes reach by the roads", () => {
+test("CARGO RUN (port): two packages in the town - one for ship A, one for ship B - on ground all five vehicle classes reach by the roads, never on a lighthouse platform; 90 s", () => {
   const kinds = new Set();
   for (const seed of [1, 2, 3, 4, 5]) {
     const s = make("cargoRun", seed);
     assert.equal(s.mapId, "port");
     assert.ok(destroyerEnabled(s) && s.police.length > 0, "police and the boss truck");
-    const L = s.layout, P = L.pier.plat;
+    const L = s.layout;
     const pk = s.pickups.filter((q) => q.cargo);
     assert.equal(pk.length, CARGO.count);
-    const onPlat = pk.filter((q) => q.x > P.x0 && q.x < P.x1 && q.z > P.z0 && q.z < P.z1);
-    assert.equal(onPlat.length, 1, `seed ${seed}: one at the lighthouse`);
-    const town = pk.filter((q) => !onPlat.includes(q));
-    for (const q of town) {
+    assert.equal(CARGO.count, 2);
+    for (const P of [L.pier, ...(L.piers || [])].filter(Boolean))
+      for (const q of pk) assert.ok(!(q.x > P.plat.x0 - 2 && q.x < P.plat.x1 + 2 && q.z > P.plat.z0 - 2 && q.z < P.plat.z1 + 2), `seed ${seed}: not on a lighthouse platform`);
+    for (const q of pk) {
       assert.ok(Math.abs(q.z) < PORT.quay, `seed ${seed}: ${q.place} on the mainland`);
       kinds.add(q.place);
     }
-    assert.ok(new Set(town.map((q) => q.place)).size >= 4, `seed ${seed}: different places`);
     // Reached by every class (largest radius with room: no mini passage).
     for (const r of [0.69, 1.15, 1.2]) {
       const g = reachGrid(L, r);
       for (const q of pk) assert.ok(g.reaches(q.x, q.z, 0.5), `seed ${seed}: radius ${r} reaches ${q.place}`);
     }
-    // Every destination used (both ships, each lighthouse), none overused,
-    // and the platform's own package never for its own lighthouse.
+    // The two ships, one package each.
     const keys = Object.keys(s.cargo.zones);
-    assert.equal(keys.length, 2 + 1 + (L.piers?.length ? 1 : 0), `seed ${seed}: ${keys}`);
-    for (const k of keys) {
-      const n = pk.filter((q) => q.ship === k).length, d = s.cargo.dests[k];
-      assert.ok(n >= 1 && n <= (d.kind === "ship" ? 3 : 2), `seed ${seed}: ${n} for ${d.label}`);
-    }
-    assert.notEqual(onPlat[0].ship, "LA", `seed ${seed}: the lighthouse package goes elsewhere`);
-    assert.equal(CARGO.time, 300);
+    assert.deepEqual(keys, [L.ships[0].id, L.ships[1].id], `seed ${seed}: ${keys}`);
+    assert.deepEqual(pk.map((q) => q.ship).sort(), [...keys].sort(), `seed ${seed}: one to each ship`);
+    assert.ok(keys.every((k) => s.cargo.dests[k].kind === "ship"));
   }
-  assert.ok(kinds.size >= 6, `places used: ${[...kinds]}`);
+  assert.equal(CARGO.time, 90);
+  assert.equal(MISSIONS.cargoRun.timeLimit, 90);
+  assert.ok(kinds.size >= 3, `places used: ${[...kinds]}`);
 });
 
-test("CARGO RUN: pick up by contact, one at a time, any order; unloaded only in its own ship's zone; the harbour does not take it off the car; six delivered opens the gate, through it = success", () => {
+test("CARGO RUN: pick up by contact, one at a time, any order; unloaded only in its own ship's zone; the harbour does not take it off the car; the second delivery is the clear (no gate)", () => {
   const s = make("cargoRun", 3);
   quiet(s);
   const pk = s.pickups.filter((q) => q.cargo), Z = s.cargo.zones;
@@ -101,34 +95,26 @@ test("CARGO RUN: pick up by contact, one at a time, any order; unloaded only in 
   s.update(1 / 60, {});
   assert.equal(s.cargo.carried[0], item);
   assert.equal(item.state, "carried");
-  // Unloaded at its own ship, then the other five in reverse order.
+  // Unloaded at its own ship: one of two, the run goes on.
   put(s, Z[item.ship].x, Z[item.ship].z, Z[item.ship].y);
   s.update(1 / 60, {});
   assert.equal(item.state, "delivered");
   assert.equal(s.cargo.delivered, 1);
-  for (const q of [...pk].reverse()) {
-    if (q === item) continue;
-    put(s, q.x, q.z, q.y);
-    s.update(1 / 60, {});
-    assert.equal(s.cargo.carried[0], q);
-    const z = Z[q.ship];
-    put(s, z.x, z.z, z.y);
-    s.update(1 / 60, {});
-    assert.equal(q.state, "delivered");
-  }
-  assert.equal(s.cargo.delivered, 6);
-  assert.equal(s.pickups.filter((q) => q.delivered && !q.locked && !q.cargo).length, 6, "a crate stands in its zone for each package delivered");
-  assert.equal(s.escape.phase, "open", "the gate opens");
-  assert.equal(s.mission.status, "escape");
-  assert.equal(s.result, null, "not done until out");
-  assert.equal(MISSIONS.cargoRun.guide(s).name, s.escape.exit.name);
-  // Out through the gate.
-  const e = s.escape.exit, g = e.gate;
-  put(s, e.dx * (g - 2) + (e.dx ? 0 : e.x), e.dz * (g - 2) + (e.dz ? 0 : e.z));
-  s.previousPlayer = { x: s.player.x, z: s.player.z };
-  Object.assign(s.player, { angle: Math.atan2(-e.dx, -e.dz), vx: e.dx * 20, vz: e.dz * 20, speed: 20 });
-  for (let f = 0; f < 30 && !s.result; f++) s.update(1 / 60, {});
-  assert.equal(s.result, "success");
+  assert.equal(s.result, null);
+  // The other one: loaded, then unloaded at its own ship - the clear.
+  const q = pk.find((x) => x !== item);
+  put(s, q.x, q.z, q.y);
+  s.update(1 / 60, {});
+  assert.equal(s.cargo.carried[0], q);
+  const z = Z[q.ship];
+  put(s, z.x, z.z, z.y);
+  s.update(1 / 60, {});
+  assert.equal(q.state, "delivered");
+  assert.equal(s.cargo.delivered, 2);
+  assert.equal(s.pickups.filter((x) => x.delivered && !x.locked && !x.cargo).length, 2, "a crate stands in its zone for each package delivered");
+  assert.equal(s.escape.phase, "locked", "no escape stage");
+  assert.equal(s.result, "success", "the second delivery clears the run");
+  assert.equal(s.credits, MISSIONS.cargoRun.reward.amount);
 });
 
 test("CARGO RUN: a loaded package never drops - hard crashes, police rams, explosions, a splash in the harbour - it stays on the car until unloaded, counted once; one a wreck lands on is moved clear", () => {
@@ -209,7 +195,7 @@ test("CARGO RUN: a loaded package never drops - hard crashes, police rams, explo
   assert.ok(s.cargo.relocations >= 1);
 });
 
-test("CARGO RUN: driven for real (no police) by the road graph, all six delivered and out through the gate within the clock", () => {
+test("CARGO RUN: driven for real (no police) by the road graph, both delivered within the clock", () => {
   const s = make("cargoRun", 2, { vehicle: "starter", city: false, barricades: false, reinforcements: false });
   quiet(s);
   let route = [], replan = 0, key = null, f = 0, away = false;
@@ -217,8 +203,7 @@ test("CARGO RUN: driven for real (no police) by the road graph, all six delivere
     quiet(s);
     const p = s.player, c = s.cargo;
     let g;
-    if (c.delivered >= 6) g = { x: s.escape.exit.anchor.x, z: s.escape.exit.anchor.z, out: { x: s.escape.exit.anchor.x + s.escape.exit.dx * 70, z: s.escape.exit.anchor.z + s.escape.exit.dz * 70 } };
-    else if (c.carried.length) g = c.zones[c.carried[0].ship];
+    if (c.carried.length) g = c.zones[c.carried[0].ship];
     else g = s.pickups.filter((q) => q.cargo && !q.taken && q.state !== "delivered").sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
     const k = `${g.x.toFixed(0)},${g.z.toFixed(0)}`;
     if (k !== key || s.elapsed > replan) {
@@ -250,5 +235,7 @@ test("CARGO RUN: driven for real (no police) by the road graph, all six delivere
   }
   console.log(`# cargo run (starter, seed 2, no police): ${s.result} at ${s.elapsed.toFixed(1)} s, ${s.cargo.drops} drops, delivered ${s.cargo.delivered}, ${s.cargo.log.map((e) => e.type[0] + Math.round(e.t)).join(" ")}, at ${s.player.x.toFixed(0)},${s.player.z.toFixed(0)}`);
   assert.equal(s.result, "success", `delivered ${s.cargo.delivered} at ${s.player.x.toFixed(0)},${s.player.z.toFixed(0)}`);
+  // (9th round: the run is about a minute; a clean drive well inside.)
   assert.ok(s.elapsed < CARGO.time * 0.8, `${s.elapsed.toFixed(0)} s of ${CARGO.time}`);
+  assert.ok(s.elapsed > 20, `${s.elapsed.toFixed(0)} s: not a trivial hop`);
 });
