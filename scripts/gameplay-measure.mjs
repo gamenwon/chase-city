@@ -1,0 +1,588 @@
+// CHASE CITY gameplay measurement harness (9th round): the real Simulation
+// and the real LocationsRuntime (renderer stubbed) driven headless by a bot,
+// one JSON line per run. It measures ANY tree passed as ROOT, so the same
+// script compares RC1 with a redesigned branch. Nothing in the game is
+// edited; the bots press only left / right (and the item buttons, through
+// sim.useItem, the same call the HUD makes).
+//
+// Commands (run from any directory; ROOT is the tree to measure):
+//
+//   One cell (JSON lines on stdout):
+//     node scripts/gameplay-measure.mjs run --root /home/user/gp-measure \
+//       --mode target --map downtown --car starter --seeds 1,2,3 [--bot smart|basic] [--cap 900] [--opts '{"k":1}']
+//
+//   The whole matrix (5 modes x 2 maps x 5 cars x N seeds x bots) with J
+//   parallel jobs, then the restart check and the report:
+//     node scripts/gameplay-measure.mjs matrix --root /home/user/gp-measure --tag rc1 \
+//       [--jobs 2] [--seeds 6] [--bots smart,basic] [--modes target,coin,cargo,escape,chaos] \
+//       [--maps downtown,port] [--cars starter,super,mini,monster,armored] [--cap 900] [--out out/gameplay]
+//     -> out/gameplay/<tag>/<bot>-<mode>-<map>-<car>.jsonl, restart.json,
+//        report.json, report.md (scripts/gameplay-report.mjs)
+//     (A cell whose .jsonl already has all its seeds is skipped: rerunning
+//     the same command resumes an interrupted matrix. --seed0 N: first seed
+//     (default 1); --restart 0: no restart check. Long runs: start it with
+//     `setsid nohup ... &` so a shell timeout does not stop it.)
+//     RC1 baseline (600 runs, 2 jobs on a shared 4-core box): about 2 h 15 m
+//     of wall time, most of it CHAOS (no clock on RC1, cap 900 s); a tree
+//     whose modes all end by 90 s needs well under an hour.
+//
+//   Restart check only (sim.reset between runs leaves no state behind):
+//     node scripts/gameplay-measure.mjs restart --root ROOT [--seed 7] > restart.json
+//
+//   Compare two matrices (e.g. RC1 vs the redesign):
+//     node scripts/gameplay-report.mjs out/gameplay/rc1 [out/gameplay/new]
+//
+// Modes: target | coin | cargo | escape | chaos (aliases resolved through
+// ROOT's own src/game/modes.js), or a mission id (targetHunt, ...).
+// --opts: extra Simulation constructor options as JSON (e.g. a CHAOS length
+// switch a later tree adds), passed through unchanged.
+// --cap: the longest a run may last (s) when the mission has no clock or a
+// longer one; such runs end as "cut". Every mission with its own time limit
+// ends by its own rules (timeout) before the cap if the cap is longer.
+//
+// Bots (both legal-input only, both read the mission definition at run time
+// - guide(), timeLimit, progress, escape phase, pickups - never RC1 counts):
+//   smart  drives the guide target along the road graph, leads a moving
+//          guide target (a fleeing target car, a coin carrier) to ram it,
+//          takes a BIG COIN within 40 m first, goes through an open escape
+//          gate, wanders away from the police when there is no goal, and
+//          uses items: REPAIR under 45 % HP, SHIELD / the car's own item
+//          when the police close in or the boss is near, GIANT / BULLDOZER
+//          also when the guide target is close ahead; one item per 4 s.
+//   basic  the RC1 test driver's plain logic (scripts/missionbot.js as of
+//          RC1, frozen here so it is the same in every tree): straight
+//          route to the goal, random wander, no items, no leading.
+// Bot results are not human fun: they show time, pressure and economy
+// trends, not whether a person enjoys the run.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ALL_MODES = ["target", "coin", "cargo", "escape", "chaos"];
+const ALL_MAPS = ["downtown", "port"];
+const ALL_CARS = ["starter", "super", "mini", "monster", "armored"];
+
+function parseArgs(argv) {
+  const o = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--")) {
+      const k = a.slice(2);
+      const v = argv[i + 1] != null && !argv[i + 1].startsWith("--") ? argv[++i] : "1";
+      o[k] = v;
+    } else o._.push(a);
+  }
+  return o;
+}
+
+// ---- headless environment (canvas / document stubs for the renderer-free
+// modules that still touch a canvas when built) ----
+function installStubs() {
+  const fake = new Proxy(function () {}, {
+    get: (t, k) =>
+      k === Symbol.toPrimitive ? () => 0
+        : k === "width" || k === "height" ? 64
+          : k === "measureText" ? () => ({ width: 10 })
+            : k === "getImageData" ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) })
+              : k === "then" ? undefined : fake,
+    apply: () => fake,
+    set: () => true,
+  });
+  globalThis.document ||= { createElement: () => ({ width: 64, height: 64, getContext: () => fake, style: {} }) };
+  globalThis.window ||= { devicePixelRatio: 1, innerWidth: 800, innerHeight: 600, addEventListener() {} };
+}
+
+async function loadTree(root) {
+  installStubs();
+  const R = path.resolve(root) + "/";
+  const imp = (p) => import(R + p);
+  const THREE = await imp("node_modules/three/build/three.module.js");
+  const { Simulation } = await imp("src/game/simulation.js");
+  const { mapGenerator } = await imp("src/world/maps.js");
+  const { LocationsRuntime } = await imp("src/preview/locations/runtime.js");
+  const { setLocations } = await imp("src/preview/locations/layout-consts.js");
+  const { angleDelta } = await imp("src/game/config.js");
+  const modes = await imp("src/game/modes.js");
+  const missions = await imp("src/game/missions.js");
+  return { R, THREE, Simulation, mapGenerator, LocationsRuntime, setLocations, angleDelta, modes, missions };
+}
+
+function missionIdOf(T, mode) {
+  if (T.missions.MISSIONS[mode]) return mode;
+  if (mode === "chaos") return T.modes.CHAOS_MISSION || "chaosMode";
+  const id = T.modes.missionOfMode?.(mode);
+  if (!id) throw new Error(`unknown mode ${mode}`);
+  return id;
+}
+const modeAlias = (T, missionId) => (missionId === (T.modes.CHAOS_MISSION || "chaosMode") ? "chaos" : T.modes.modeOfMission?.(missionId) || missionId);
+
+// Seeded LCG (same as scripts/autoplay.js random(), copied so the bot does
+// not depend on the tree).
+function rng(seed) {
+  let n = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+  return () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0), n / 4294967296);
+}
+
+// ---------------------------------------------------------------- bots ----
+function gateGoal(sim) {
+  const e = sim.escape.exit, p = sim.player;
+  const rx = p.x - e.anchor.x, rz = p.z - e.anchor.z;
+  const along = rx * e.dx + rz * e.dz, side = Math.abs(rx * e.dz - rz * e.dx);
+  const out = along > -12 && side < 12;
+  return out ? { x: e.anchor.x + e.dx * (along + 40), z: e.anchor.z + e.dz * (along + 40), gate: true, moving: true } : { x: e.anchor.x, z: e.anchor.z, gate: true };
+}
+// RC1 missionGoal, frozen (basic bot), with `lead` for the smart bot.
+function goalOf(sim, smart, mem) {
+  const p = sim.player;
+  {
+    let coin = null, cd = 40;
+    for (const c of sim.coins || []) {
+      if (c.taken || !c.big) continue;
+      const d = Math.hypot(c.x - p.x, c.z - p.z);
+      if (d < cd) (cd = d), (coin = { x: c.x, z: c.z, moving: d < 22 });
+    }
+    if (coin) return coin;
+  }
+  let g = null;
+  try { g = sim.mission?.definition?.guide?.(sim); } catch { g = null; }
+  if (g && Number.isFinite(g.x)) {
+    if (sim.escape?.phase === "open" && sim.escape.exit && g.name === sim.escape.exit.name) return gateGoal(sim);
+    if (smart) {
+      // A guide point that moves (a fleeing car, a coin carrier): aim ahead
+      // of it, by its own velocity, about the time to get there.
+      const last = mem.guide;
+      mem.guide = { x: g.x, z: g.z, t: sim.elapsed };
+      if (last && sim.elapsed > last.t && Math.hypot(g.x - last.x, g.z - last.z) < 8) {
+        const dt = sim.elapsed - last.t;
+        const vx = (g.x - last.x) / dt, vz = (g.z - last.z) / dt;
+        mem.gv = { x: (mem.gv?.x ?? vx) * 0.8 + vx * 0.2, z: (mem.gv?.z ?? vz) * 0.8 + vz * 0.2 };
+        const sp = Math.hypot(mem.gv.x, mem.gv.z);
+        if (sp > 3) {
+          const d = Math.hypot(g.x - p.x, g.z - p.z), mySp = Math.max(10, Math.hypot(p.vx || 0, p.vz || 0));
+          const lead = Math.min(1.2, d / mySp);
+          return { x: g.x + mem.gv.x * lead, z: g.z + mem.gv.z * lead, moving: d < 30, chase: true };
+        }
+      } else mem.gv = null;
+    }
+    return { x: g.x, z: g.z };
+  }
+  if (sim.escape?.phase === "open") return gateGoal(sim);
+  let best = null, bd = Infinity;
+  for (const q of sim.pickups || []) {
+    if (q.taken || q.locked || q.delivered || q.drop) continue;
+    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    if (d < bd) (bd = d), (best = { x: q.x, z: q.z });
+  }
+  if (best) return best;
+  const t = sim.target;
+  if (t && t.state === "fleeing") return { x: t.x, z: t.z, moving: true };
+  for (const c of sim.carriers || []) if (c.state !== "wrecked") return { x: c.x, z: c.z, moving: true };
+  return null;
+}
+
+function policeAround(sim) {
+  const p = sim.player;
+  let n15 = 0, n20 = 0, n40 = 0, cx = 0, cz = 0, k = 0;
+  for (const c of sim.police || []) {
+    if (c.state !== "active") continue;
+    const d = Math.hypot(c.x - p.x, c.z - p.z);
+    if (d < 15) n15++;
+    if (d < 20) n20++;
+    if (d < 40) n40++, (cx += c.x), (cz += c.z), k++;
+  }
+  return { n15, n20, n40, cx: k ? cx / k : null, cz: k ? cz / k : null };
+}
+
+function makeBot(kind, seed, T) {
+  const rand = rng(seed * 7 + 1);
+  const smart = kind === "smart";
+  const mem = { lastUse: -9 };
+  let route = [], replanAt = 0, wander = null, lastMoveAt = 0, lastPos = null, unstickUntil = -1, unstickDir = 1, sinceT = 0;
+  const tried = {};
+  const useItems = (sim) => {
+    if (!sim.items || sim.result) return;
+    const p = sim.player, near = policeAround(sim);
+    const d = sim.destroyer && sim.destroyer.state !== "wrecked" ? Math.hypot(sim.destroyer.x - p.x, sim.destroyer.z - p.z) : Infinity;
+    const arrest = sim.arrest || 0;
+    const hp = sim.health ?? 100;
+    let g = null;
+    try { g = sim.mission?.definition?.guide?.(sim); } catch { g = null; }
+    const gd = g && Number.isFinite(g.x) ? Math.hypot(g.x - p.x, g.z - p.z) : Infinity;
+    const pressed = arrest > 0.3 || near.n15 >= 2;
+    for (const id of Object.keys(sim.items)) {
+      const slot = sim.items[id];
+      if (!slot || slot.count <= 0) continue;
+      if (sim.elapsed - (tried[id] ?? -9) < 1.5) continue;
+      let want = false;
+      if (id === "repair") want = hp < 45;
+      else if (id === "shield") want = pressed || d < 18 || (hp < 30 && near.n20 >= 1);
+      else if (id === "clear") want = pressed;
+      else if (id === "bomb") want = near.n20 >= 2 || arrest > 0.3 || d < 15;
+      else if (id === "decoy") want = near.n40 >= 3 || arrest > 0.3;
+      else if (id === "giant" || id === "bulldozer") want = pressed || d < 20 || (mem.gv && gd < 25);
+      else want = pressed;
+      // (One item at a time, as a player would: 4 s after the last one,
+      // REPAIR excepted.)
+      if (want && id !== "repair" && sim.elapsed - mem.lastUse < 4) want = false;
+      if (want) {
+        tried[id] = sim.elapsed;
+        if (sim.useItem(id)?.ok && id !== "repair") mem.lastUse = sim.elapsed;
+      }
+    }
+  };
+  return (sim) => {
+    const p = sim.player;
+    if (sim.elapsed < sinceT) (lastMoveAt = 0), (unstickUntil = -1), (lastPos = null);
+    sinceT = sim.elapsed;
+    if (smart) useItems(sim);
+    if (!lastPos || Math.hypot(p.x - lastPos.x, p.z - lastPos.z) > 3) (lastPos = { x: p.x, z: p.z }), (lastMoveAt = sim.elapsed);
+    if (sim.elapsed - lastMoveAt > 2.2 && sim.elapsed > unstickUntil + 1.5) {
+      unstickUntil = sim.elapsed + 1.1;
+      unstickDir = rand() < 0.5 ? 1 : -1;
+      route = [];
+      lastMoveAt = sim.elapsed;
+    }
+    if (sim.elapsed < unstickUntil) return { left: unstickDir > 0, right: unstickDir < 0 };
+    let goal = goalOf(sim, smart, mem);
+    if (!goal) {
+      if (!wander || Math.hypot(wander.x - p.x, wander.z - p.z) < 12 || sim.elapsed - lastMoveAt > 4) {
+        const nodes = sim.navigation?.nodes || [];
+        const near = smart ? policeAround(sim) : null;
+        let best = null, bs = -Infinity;
+        for (let k = 0; k < (smart ? 12 : 30); k++) {
+          const n = nodes[Math.floor(rand() * nodes.length)];
+          if (!n || n.level || Math.hypot(n.x - p.x, n.z - p.z) <= 50) continue;
+          if (!smart) { best = n; break; }
+          // (Smart: away from the police around, toward the open city.)
+          const s = near.cx == null ? rand() : Math.hypot(n.x - near.cx, n.z - near.cz) - Math.hypot(n.x - p.x, n.z - p.z) * 0.3 + rand() * 10;
+          if (s > bs) (bs = s), (best = n);
+        }
+        if (best) wander = { x: best.x, z: best.z };
+      }
+      goal = wander;
+    }
+    if (!goal) return {};
+    const close = Math.hypot(goal.x - p.x, goal.z - p.z);
+    if (close < 22 || goal.moving) route = [goal];
+    else if (sim.elapsed >= replanAt || !route.length) {
+      route = [...(sim.navigation.findPath({ x: p.x, z: p.z, level: p.level }, goal) || []), goal];
+      replanAt = sim.elapsed + 0.8;
+    }
+    while (route.length > 1 && Math.hypot(route[0].x - p.x, route[0].z - p.z) < 6) route.shift();
+    const tg = route[0] || goal;
+    const d = T.angleDelta(Math.atan2(-(tg.x - p.x), -(tg.z - p.z)), p.angle);
+    return { left: d > 0.05, right: d < -0.05 };
+  };
+}
+
+// ------------------------------------------------------------- one run ----
+function makeSim(T, missionId, map, car, seed, extra = {}) {
+  const s = new T.Simulation(T.mapGenerator(seed, map), { mission: missionId, city: true, cityProfile: "mobile", cityGenerator: T.mapGenerator, random: rng(seed), seed, stageMap: map, vehicle: car, ...extra });
+  return s;
+}
+// A run as the game starts one (main.js newRun): the Simulation already
+// exists with a locations runtime attached (which sets liveDestruction, read
+// by CHAOS MODE's mission draw), then reset() to the mission, then a new
+// runtime for the new city.
+function prepareRun(T, missionId, map, car, seed, extra = {}) {
+  const s = makeSim(T, missionId, map, car, seed, extra);
+  attachRuntime(T, s);
+  s.random = rng(seed);
+  s.reset(missionId, car, { seed });
+  return s;
+}
+function attachRuntime(T, s) {
+  if (s.layout.locations) T.setLocations(s.layout.locations);
+  const geo = new T.THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+  geo.setAttribute("color", new T.THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3).fill(0.5), 3));
+  const world = { entries: s.layout.buildings.map((b, i) => ({ batchId: i, visualBounds: { max: { y: b.h } }, geometry: geo })), batch: { setVisibleAt() {} }, buildingMaterial: new T.THREE.MeshBasicMaterial() };
+  return new T.LocationsRuntime(new T.THREE.Scene(), s, { world }, s.layout);
+}
+const r1 = (v) => Math.round(v * 10) / 10;
+const r2 = (v) => Math.round(v * 100) / 100;
+const END = { success: "clear", timeout: "timeout", destroyed: "wrecked", arrested: "busted" };
+const PROP_KINDS = new Set(["trash", "sign", "lamp", "tree"]);
+
+// Play one run on `s` (already reset, not started) to its end or the cap.
+function playRun(T, s, { mode, map, car, seed, bot: botKind, cap }) {
+  s.start();
+  const rt = attachRuntime(T, s);
+  const bot = makeBot(botKind, seed, T);
+  const def = s.mission.definition;
+  const dt = 1 / 60;
+  const itemIds = Object.keys(s.items || {});
+  const items = Object.fromEntries(itemIds.map((id) => [id, { start: s.items[id].count, picked: 0, used: 0 }]));
+  const lastCount = Object.fromEntries(itemIds.map((id) => [id, s.items[id].count]));
+  const lastUsed = Object.fromEntries(itemIds.map((id) => [id, s.items[id].used || 0]));
+  const first = { hit: null, destroy: null, coin: null };
+  let lastColl = s.collisions || 0, lastKeys = s.coinKeys?.size || 0, lastTally = s.tally?.total || 0, lastCoins = s.runCoins || 0;
+  let lastEvent = 0, chainLinks = 0, explosionsEv = 0;
+  let bossSpawn = null, bossSpawns = 0, prevBoss = null;
+  const timeline = [];
+  let bin = { f: 0, act: 0, n60: 0, n30: 0, maxN60: 0, maxAct: 0, boss: 0 }, binEnd = 10;
+  let moved = 0, px = s.player.x, pz = s.player.z, hpLost = 0, lastHp = s.health;
+  let aliveAt90 = null;
+  let frames = 0;
+  // Running totals at the end of each 10 s bin (any cutoff - 60 / 90 / 120 s
+  // - can be read back from them): coins earned so far (run coins; the
+  // mission reward only comes with a clear), hits, objects destroyed, chain
+  // links, police destroyed, items picked / used.
+  const cum = () => {
+    let pk = 0, us = 0;
+    for (const id of itemIds) (pk += items[id].picked), (us += items[id].used);
+    let pol = 0, props = 0;
+    for (const k of s.coinKeys || []) if (k.startsWith("police:")) pol++;
+    for (const [k, v] of Object.entries(s.tally?.counts || {})) if (PROP_KINDS.has(k)) props += v;
+    return { coins: s.runCoins || 0, hits: s.collisions || 0, destroyed: (s.coinKeys?.size || 0) + props, chains: chainLinks, police: pol, picked: pk, used: us };
+  };
+  const wall0 = performance.now();
+  while (!s.result && s.elapsed < cap - 1e-9) {
+    const input = bot(s) || {};
+    s.update(dt, input);
+    rt.step(s, dt);
+    frames++;
+    const p = s.player, t = s.elapsed;
+    const st = Math.hypot(p.x - px, p.z - pz);
+    if (st < 12) moved += st;
+    px = p.x; pz = p.z;
+    if (s.health < lastHp) hpLost += lastHp - s.health;
+    lastHp = s.health;
+    // Items: a slot count going up is a pickup / reward; `used` counts uses.
+    for (const id of itemIds) {
+      const sl = s.items[id];
+      const used = sl.used || 0;
+      const du = used - lastUsed[id];
+      if (du > 0) items[id].used += du;
+      // (count rises net of what a use took away this frame)
+      const rise = sl.count - lastCount[id] + du * (s.itemsUnlimited ? 0 : 1);
+      if (rise > 0) items[id].picked += rise;
+      lastCount[id] = sl.count;
+      lastUsed[id] = used;
+    }
+    // Core fun: the first hit, destruction and coin.
+    if (first.hit == null && (s.collisions || 0) > lastColl) first.hit = r2(t);
+    lastColl = s.collisions || 0;
+    const keys = s.coinKeys?.size || 0, tally = s.tally?.total || 0;
+    if (first.destroy == null && (keys > lastKeys || tally > lastTally)) first.destroy = r2(t);
+    lastKeys = keys; lastTally = tally;
+    if (first.coin == null && (s.runCoins || 0) > lastCoins) first.coin = r2(t);
+    lastCoins = s.runCoins || 0;
+    // Explosion events (chain links: chainDepth > 0), read by id.
+    for (const e of s.events || []) {
+      if (e.id <= lastEvent) continue;
+      lastEvent = e.id;
+      if (e.type === "explosion" && !e.dust) {
+        explosionsEv++;
+        if ((e.chainDepth || 0) > 0) chainLinks++;
+      }
+    }
+    // Boss.
+    const boss = s.destroyer && s.destroyer.state !== "wrecked" ? s.destroyer : null;
+    if (boss && boss !== prevBoss) (bossSpawns++, bossSpawn ??= r1(t));
+    prevBoss = boss;
+    // Police pressure, 10 s bins.
+    let a = 0, n60 = 0, n30 = 0;
+    for (const c of s.police || []) {
+      if (c.state !== "active") continue;
+      a++;
+      const d = Math.hypot(c.x - p.x, c.z - p.z);
+      if (d < 60) n60++;
+      if (d < 30) n30++;
+    }
+    bin.f++; bin.act += a; bin.n60 += n60; bin.n30 += n30; bin.maxN60 = Math.max(bin.maxN60, n60); bin.maxAct = Math.max(bin.maxAct, a); if (boss) bin.boss++;
+    if (t + 1e-7 >= binEnd) {
+      timeline.push({ t: Math.round(binEnd), act: r2(bin.act / bin.f), n60: r2(bin.n60 / bin.f), n30: r2(bin.n30 / bin.f), maxN60: bin.maxN60, maxAct: bin.maxAct, boss: r2(bin.boss / bin.f), fleet: s.pressure?.fleet ?? null, hp: Math.round(s.health), cum: cum() });
+      bin = { f: 0, act: 0, n60: 0, n30: 0, maxN60: 0, maxAct: 0, boss: 0 };
+      binEnd += 10;
+    }
+    if (aliveAt90 == null && t + 1e-7 >= 90) aliveAt90 = !s.result || s.result === "success";
+  }
+  if (bin.f > 30) timeline.push({ t: r1(s.elapsed), partial: true, act: r2(bin.act / bin.f), n60: r2(bin.n60 / bin.f), n30: r2(bin.n30 / bin.f), maxN60: bin.maxN60, maxAct: bin.maxAct, boss: r2(bin.boss / bin.f), fleet: s.pressure?.fleet ?? null, hp: Math.round(s.health), cum: cum() });
+  const T_ = s.elapsed, min = T_ / 60;
+  const keysBy = {};
+  for (const k of s.coinKeys || []) { const pre = k.split(":")[0]; keysBy[pre] = (keysBy[pre] || 0) + 1; }
+  const tallyCounts = { ...(s.tally?.counts || {}) };
+  const props = Object.entries(tallyCounts).filter(([k]) => PROP_KINDS.has(k)).reduce((x, [, v]) => x + v, 0);
+  const destroyed = (s.coinKeys?.size || 0) + props;
+  const cs = s.coinStats || {};
+  const success = s.result === "success";
+  const reward = success ? s.credits || 0 : 0;
+  const run = s.runCoins || 0;
+  const picked = cs.pickedValue || 0, destr = cs.destruction || 0, surv = cs.survival || 0;
+  const result = s.result || "cut";
+  const timeLimit = def.timeLimit == null ? null : def.timeLimit + (s.mission.extraTime || 0);
+  if (aliveAt90 == null) aliveAt90 = T_ >= 90 - 1e-6 ? true : success;
+  const firstAny = [first.hit, first.destroy, first.coin].filter((v) => v != null);
+  return {
+    mode, mission: s.missionId, map, mapPlayed: s.mapId, car, seed, bot: botKind, cap, timeLimit,
+    result, end: END[result] || (result === "cut" ? "cut" : "other"),
+    t: r2(T_), completedAt: s.mission.completedAt != null ? r2(s.mission.completedAt) : null,
+    progress: s.mission.progress, target: def.target, status: s.mission.status,
+    coins: { total: run + reward, run, reward, picked, destruction: destr, chain: cs.chain || 0, city: cs.city || 0, survival: surv, other: run - picked - destr - surv, byKind: cs.byKind || {} },
+    coinStats: cs,
+    collisions: s.collisions || 0, wallCollisions: s.stats?.wallCollisions || 0, pairCollisions: s.stats?.pairCollisions || 0,
+    destroyed, destroyedKeys: keysBy, tally: tallyCounts, propsBroken: props,
+    collapsed: rt.buildingCollapse?.stats?.collapsed ?? 0, cracked: rt.buildingCollapse?.stats?.cracked ?? 0,
+    explosions: s.stats?.explosions || 0, chainExplosions: s.stats?.chainExplosions || 0, explosionEvents: explosionsEv, chainLinks,
+    policeDestroyed: keysBy.police || 0,
+    items, itemRefused: s.itemStats?.refused || 0,
+    first: { ...first, any: firstAny.length ? Math.min(...firstAny) : null },
+    bossSpawn, bossSpawns, bossKills: s.destroyerStats?.kills || 0,
+    aliveAt90,
+    chaos: s.chaos ? { score: Math.round(s.chaos.score || 0), counts: s.chaos.counts, comboBest: s.chaos.combo?.best ?? null, missionsDone: s.chaosRun?.completed ?? null, missionsFailed: s.chaosRun?.failed ?? null, stage: s.chaosRun?.stage?.index ?? null } : null,
+    hpEnd: Math.round(s.health), hpLost: Math.round(hpLost), moved: Math.round(moved),
+    perMin: min > 0 ? { coins: r1((run + reward) / min), collisions: r2(s.collisions / min), destroyed: r2(destroyed / min), chains: r2(chainLinks / min), police: r2((keysBy.police || 0) / min) } : null,
+    timeline,
+    wallS: r1((performance.now() - wall0) / 1000), frames,
+  };
+}
+
+async function cmdRun(o) {
+  const T = await loadTree(o.root);
+  const missionId = missionIdOf(T, o.mode);
+  const mode = modeAlias(T, missionId);
+  const extra = o.opts ? JSON.parse(o.opts) : {};
+  const cap = +(o.cap || 900);
+  for (const seed of String(o.seeds || "1").split(",").map(Number)) {
+    const s = prepareRun(T, missionId, o.map, o.car, seed, extra);
+    const res = playRun(T, s, { mode, map: o.map, car: o.car, seed, bot: o.bot || "smart", cap });
+    if (o.opts) res.opts = extra;
+    process.stdout.write(JSON.stringify(res) + "\n");
+  }
+}
+
+// ------------------------------------------------------- restart check ----
+// The state a fresh run starts from, as a flat signature (sizes and
+// primitives of every top-level field, one level into plain objects);
+// compared between a fresh Simulation and one that has just played another
+// mode and been reset.
+function signature(s) {
+  const out = {};
+  const skip = new Set(["runNumber", "cameraRig", "onCityEvent", "onStockUse", "random", "layout", "staticSolids", "navigation", "city", "timeOfDay"]);
+  const desc = (v) => {
+    if (v == null) return String(v);
+    if (Array.isArray(v)) return `array(${v.length})`;
+    if (v instanceof Set || v instanceof Map) return `${v.constructor.name}(${v.size})`;
+    if (typeof v === "function") return "fn";
+    if (typeof v === "number") return Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : String(v);
+    if (typeof v === "object") return `obj(${Object.keys(v).length})`;
+    return String(v);
+  };
+  const plain = (v) => v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype;
+  const walk = (v, pre, depth) => {
+    out[pre] = desc(v);
+    if (depth < 3 && plain(v)) for (const k2 of Object.keys(v)) walk(v[k2], `${pre}.${k2}`, depth + 1);
+  };
+  for (const k of Object.keys(s)) if (!skip.has(k)) walk(s[k], k, 1);
+  return out;
+}
+// Fields that differ after a reset by design or that nothing in play reads
+// at the start of a run (checked in RC1's code): the last escape exit and
+// the gate it leads to (a different one is chosen on purpose), physics /
+// routing caches rebuilt on demand (solidGrid*, wallsOnly*, magnetScratch;
+// pushedWrecks, emptied at the end of every collision pass),
+// last-frame values (lastDt, cameraKick, chainRootAt), the last hit's time
+// (written, never read), the magnet pull counter (statistics).
+// NOT benign, so reported: structureHit / structureFall (render/impact-fx.js
+// takes their `at` as "already shown" when it meets the new run, so a
+// building hit / collapse cue of the next run is skipped until its clock
+// passes the old time).
+const BENIGN = /^(lastExitId|escape\.exit\..*|lastDt|cameraKick|chainRootAt|lastHitAt|magnetScratch|magnetStats(\..*)?|solidGrid.*|wallsOnly.*|pushedWrecks)$/;
+async function cmdRestart(o) {
+  const T = await loadTree(o.root);
+  const seed = +(o.seed || 7), map = o.map || "downtown", car = o.car || "starter";
+  const cap = +(o.cap || 45);
+  const ids = ALL_MODES.map((m) => missionIdOf(T, m));
+  const pairs = [];
+  for (const a of ids) for (const b of ids) if (a !== b) pairs.push([a, b]);
+  const checks = [];
+  for (const [a, b] of pairs) {
+    const s = prepareRun(T, a, map, car, seed);
+    playRun(T, s, { mode: a, map, car, seed, bot: "smart", cap });
+    s.random = rng(seed);
+    s.reset(b, car, { seed });
+    const reused = signature(s);
+    const fresh = signature(prepareRun(T, b, map, car, seed));
+    const diff = [], benign = [];
+    for (const k of new Set([...Object.keys(reused), ...Object.keys(fresh)])) if (reused[k] !== fresh[k]) (BENIGN.test(k) ? benign : diff).push({ key: k, reused: reused[k], fresh: fresh[k] });
+    // Then the reset run itself plays and ends normally.
+    const run = playRun(T, s, { mode: b, map, car, seed, bot: "smart", cap: 30 });
+    checks.push({ from: a, to: b, diffs: diff, benign: benign.map((d) => d.key), ok: diff.length === 0, replay: { result: run.result, t: run.t, coins: run.coins.total } });
+  }
+  process.stdout.write(JSON.stringify({ root: path.resolve(o.root), map, car, seed, capA: cap, pairs: checks.length, failed: checks.filter((c) => !c.ok).length, checks }, null, 1) + "\n");
+}
+
+// --------------------------------------------------------------- matrix ----
+async function cmdMatrix(o) {
+  const tag = o.tag || "run";
+  const outDir = path.resolve(o.out || "out/gameplay", tag);
+  fs.mkdirSync(outDir, { recursive: true });
+  const modes = (o.modes || ALL_MODES.join(",")).split(",");
+  const maps = (o.maps || ALL_MAPS.join(",")).split(",");
+  const cars = (o.cars || ALL_CARS.join(",")).split(",");
+  const bots = (o.bots || "smart,basic").split(",");
+  const nSeeds = +(o.seeds || 6), seed0 = +(o.seed0 || 1);
+  const seeds = Array.from({ length: nSeeds }, (_, i) => seed0 + i);
+  const jobs = Math.max(1, +(o.jobs || 2));
+  const cap = o.cap || "900";
+  const self = fileURLToPath(import.meta.url);
+  const queue = [];
+  // (Long cells first: CHAOS, then the rest.)
+  const order = [...modes].sort((a, b) => (b === "chaos") - (a === "chaos"));
+  for (const bot of bots) for (const mode of order) for (const map of maps) for (const car of cars) {
+    const file = path.join(outDir, `${bot}-${mode}-${map}-${car}.jsonl`);
+    let have = 0;
+    if (fs.existsSync(file)) have = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).length;
+    if (have >= seeds.length) continue;
+    queue.push({ bot, mode, map, car, file, seeds: seeds.slice(have) });
+  }
+  const t0 = Date.now();
+  console.error(`[matrix] ${queue.length} cells to run, ${jobs} jobs -> ${outDir}`);
+  let done = 0;
+  const total = queue.length;
+  const runOne = (c) => new Promise((res) => {
+    const args = [self, "run", "--root", o.root, "--mode", c.mode, "--map", c.map, "--car", c.car, "--seeds", c.seeds.join(","), "--bot", c.bot, "--cap", cap];
+    if (o.opts) args.push("--opts", o.opts);
+    const out = fs.openSync(c.file, "a"), err = fs.openSync(path.join(outDir, "err.log"), "a");
+    const p = spawn(process.execPath, args, { stdio: ["ignore", out, err] });
+    p.on("close", (code) => {
+      fs.closeSync(out); fs.closeSync(err);
+      done++;
+      console.error(`[matrix] ${done}/${total} ${c.bot} ${c.mode} ${c.map} ${c.car} exit ${code} (${Math.round((Date.now() - t0) / 1000)} s)`);
+      res();
+    });
+  });
+  const workers = Array.from({ length: jobs }, async () => { while (queue.length) await runOne(queue.shift()); });
+  await Promise.all(workers);
+  if (o.restart !== "0") {
+    const rf = path.join(outDir, "restart.json");
+    if (!fs.existsSync(rf)) {
+      console.error("[matrix] restart check");
+      await new Promise((res) => {
+        const out = fs.openSync(rf, "w");
+        const p = spawn(process.execPath, [self, "restart", "--root", o.root], { stdio: ["ignore", out, "inherit"] });
+        p.on("close", () => (fs.closeSync(out), res()));
+      });
+    }
+  }
+  fs.writeFileSync(path.join(outDir, "meta.json"), JSON.stringify({ root: path.resolve(o.root), tag, modes, maps, cars, bots, seeds, cap: +cap, opts: o.opts || null, jobs, wallS: Math.round((Date.now() - t0) / 1000), host: os.cpus().length + " cpus", at: new Date().toISOString() }, null, 1));
+  await new Promise((res) => {
+    const p = spawn(process.execPath, [path.join(HERE, "gameplay-report.mjs"), outDir], { stdio: "inherit" });
+    p.on("close", res);
+  });
+}
+
+const o = parseArgs(process.argv.slice(2));
+const cmd = o._[0];
+if (!o.root && cmd !== "help") o.root = path.resolve(HERE, "..");
+if (cmd === "run") await cmdRun(o);
+else if (cmd === "matrix") await cmdMatrix(o);
+else if (cmd === "restart") await cmdRestart(o);
+else {
+  const src = fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
+  console.error(src.slice(0, src.findIndex((l) => !l.startsWith("//"))).join("\n"));
+  process.exit(cmd ? 1 : 0);
+}
