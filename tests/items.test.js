@@ -255,8 +255,8 @@ test("HUD mission card: coins / cargo / escape time / target bar per map, with t
   const p = make("cargoRun", "port");
   p.start();
   v = objectiveView(p);
-  assert.equal(v.value, "0 / 6");
-  assert.equal(v.time.total, 300); // (V2.0: six packages, 5 min)
+  assert.equal(v.value, "0 / 2");
+  assert.equal(v.time.total, 90); // (9th round: two packages, 90 s; RC1 six, 5 min)
   const m = make("mineEscape", "mine");
   m.start();
   v = objectiveView(m);

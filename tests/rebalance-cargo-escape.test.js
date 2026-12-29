@@ -58,6 +58,9 @@ test("ESCAPE police build up through the survival and again at the gate: 3 -> 4 
     assert.equal(s.police.length, ESCAPE.police, `${map}: police at the start`);
     assert.equal(s.pressure.fleet, 3);
     assert.equal(destroyerEnabled(s), false, "no boss truck in ESCAPE (as in RC1)");
+    s.destroyerOption = true;
+    assert.equal(destroyerEnabled(s), true, "unless the game's boss setting is on (as in RC1)");
+    s.destroyerOption = false;
     s.elapsed = 31;
     s.update(1 / 60, {});
     assert.equal(s.pressure.fleet, 5);

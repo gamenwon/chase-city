@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RoadNavigation, clearSegment } from "../src/game/navigation.js";
 import { Simulation } from "../src/game/simulation.js";
+import { ESCAPE } from "../src/game/escape.js";
 import { createLayout, resolveBuilding } from "../src/world/layout.js";
 import { makePolice } from "../src/game/police.js";
 import { CONFIG } from "../src/game/config.js";
@@ -76,10 +77,14 @@ test("smoothed steering has no instant reversal and wall contact slides without 
   for (const b of s.solids)
     assert.equal(resolveBuilding({ ...s.player }, b, 1.14), false);
 });
-test("initial fleet four, reinforcements use clear roads away from all vehicles, cap eight", () => {
+test("initial fleet (ESCAPE: three), reinforcements use clear roads away from all vehicles, cap eight", () => {
   const s = new Simulation(createLayout());
   s.start();
-  assert.equal(s.police.length, 4);
+  // (9th round: ESCAPE, the default mission, starts with three - RC1 four -
+  // and adds cars on its own schedule up to seven; the shared rule under
+  // it - one more every 10 s up to the cap of eight - is what is tested.)
+  assert.equal(s.police.length, ESCAPE.police);
+  s.pressure = null;
   // Force only encounter time/position in a deterministic recruitment fixture.
   for (let i = 0; i < 8; i++) {
     s.elapsed = 25 + i * 7;

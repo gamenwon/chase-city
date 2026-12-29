@@ -4,7 +4,7 @@ import { Simulation } from "../src/game/simulation.js";
 import { createLayout } from "../src/world/layout.js";
 import { CONFIG } from "../src/game/config.js";
 import { PROPS, addTraffic, laneCenter } from "../src/game/city.js";
-import { MISSIONS, getMission, timeLeft } from "../src/game/missions.js";
+import { MISSIONS, getMission, timeLeft, ESCAPE } from "../src/game/missions.js";
 import { missionOrder, nextMission, DEFAULT_MISSION_ORDER } from "../src/game/catalog.js";
 import { createTally, recordCityEvent, tallyRows } from "../src/game/tally.js";
 import { VEHICLES, getVehicle } from "../src/game/vehicles.js";
@@ -43,13 +43,13 @@ test("every mission carries its own goal, limit, conditions, reward and map", ()
   assert.ok(Object.keys(MISSIONS).length >= 2);
 });
 
-test("the police chase mission plays exactly as before (same reward, same rules)", () => {
+test("the police chase mission (ESCAPE; 9th round: 45 s, a 90 s clock, three police to start)", () => {
   const s = new Simulation(layout, { mission: "survival60" });
   assert.equal(s.mission.definition.id, "survival60");
-  assert.equal(s.police.length, CONFIG.policeCount);
+  assert.equal(s.police.length, ESCAPE.police);
   assert.equal(s.policeEnabled, true);
   assert.equal(s.player.speed, CONFIG.playerSpeed);
-  assert.equal(s.mission.definition.hud(s), "생존 0 / 60초");
+  assert.equal(s.mission.definition.hud(s), "생존 0 / 45초 · 남은 90초");
   // Default with no mission given is still the chase.
   assert.equal(new Simulation(layout).missionId, "survival60");
 });
@@ -118,7 +118,7 @@ test("reset keeps the chosen mission; another mission can be chosen on reset", (
   s.reset("survival60");
   assert.equal(s.missionId, "survival60");
   assert.equal(s.pickups.length, 0);
-  assert.equal(s.police.length, CONFIG.policeCount);
+  assert.equal(s.police.length, ESCAPE.police);
 });
 
 // ----------------------------------------------------------- destruction --

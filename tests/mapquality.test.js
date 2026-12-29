@@ -134,7 +134,9 @@ test("police barricades reach the buildings either side: no way round over the p
     s.start();
     const rng = random(seed * 5);
     let steer = 0, until = 0;
-    for (let f = 0; f < 60 * 52 && !s.result; f++) {
+    // (Up to 44 s: the ESCAPE gate opens at 45 s since the 9th round - 60
+    // s before - and takes the barricades down.)
+    for (let f = 0; f < 60 * 44 && !s.result; f++) {
       if (s.elapsed > until) {
         const r = rng();
         steer = r < 0.55 ? 0 : r < 0.78 ? 1 : -1;

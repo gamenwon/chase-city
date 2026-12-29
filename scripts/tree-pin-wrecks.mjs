@@ -4,12 +4,18 @@
 import { Simulation } from "../src/game/simulation.js";
 import { createLayout } from "../src/world/layout.js";
 import { random } from "./autoplay.js";
+import { makePolice } from "../src/game/police.js";
 import { escapeAttempts } from "./audit-arrests.js";
 const layout = createLayout();
 export function wreckScene({ treeIndex = 3, heading = 0, seed = 1, sides = [-1, 1], f = 0.4, gap = 0.15, rear = false, fixedTree = false } = {}) {
   const s = new Simulation(layout, { width: 390, height: 664, random: random(seed), city: true,
     cityBudget: { profile: "test", level: 1, peds: 0, traffic: 0, parked: 0, range: 70 } });
   s.start();
+  // (The scene as recorded: four police and the shared reinforcement rule.
+  // ESCAPE, the default mission, starts with three and has its own
+  // schedule since the 9th round.)
+  while (s.police.length < 4) s.police.push(makePolice(s.police.length));
+  s.pressure = null;
   const tree = s.city.props.filter((q) => q.kind === "bigTree")[treeIndex];
   // (Big trees can be knocked down now; fixedTree keeps this one standing,
   // a stand-in for any obstacle the car cannot break.)

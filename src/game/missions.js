@@ -133,9 +133,11 @@ export const MISSIONS = Object.freeze({
     isComplete: (sim) =>
       sim.escape.phase === "open" &&
       crossedExit(sim.previousPlayer, sim.player, sim.escape.exit),
-    // (The police build up on the mission's own schedule: sim.pressure.)
+    // (The police build up on the mission's own schedule: sim.pressure.
+    // boss: true leaves the boss truck to the game's own setting, as
+    // before - none unless it is switched on.)
     setup(sim) {
-      sim.pressure = { level: 0, fleet: escapeFleet(0), boss: false };
+      sim.pressure = { level: 0, fleet: escapeFleet(0), boss: true };
     },
     update(sim) {
       const m = sim.mission;

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
+import { ESCAPE } from "../src/game/escape.js";
 import { CONFIG } from "../src/game/config.js";
 import {
   makePolice,
@@ -243,10 +244,10 @@ test("destroyed, arrested, and reset lifecycle is retained", () => {
   s.update(0.05, none);
   assert.equal(s.result, "arrested");
 });
-test("60 seconds opens escape without success; crossing the gate pays once and freezes", () => {
+test("45 seconds (9th round; RC1 60) opens escape without success; crossing the gate pays once and freezes", () => {
   const s = create();
   s.police = [];
-  s.elapsed = 59.99;
+  s.elapsed = ESCAPE.survive - 0.01;
   s.update(0.05, none);
   assert.equal(s.result, null);
   assert.equal(s.escape.phase, "open");
@@ -264,11 +265,11 @@ test("60 seconds opens escape without success; crossing the gate pays once and f
   });
   s.update(1 / 60, none);
   assert.equal(s.result, "success");
-  assert.equal(s.credits, 500);
+  assert.equal(s.credits, ESCAPE.reward);
   assert.equal(s.escape.phase, "escaped");
   const elapsed = s.elapsed;
   tick(s, 1);
-  assert.equal(s.credits, 500);
+  assert.equal(s.credits, ESCAPE.reward);
   assert.equal(s.elapsed, elapsed);
   s.reset();
   assert.equal(s.credits, 0);

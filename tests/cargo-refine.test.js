@@ -318,11 +318,14 @@ test("CARGO RUN destinations (24 seeds, PORT and DOWNTOWN): one package to each 
       // Package 1 (the first listed) is the nearer from the start, by road and in a straight line.
       const st = a.layout.start, [p1, p2] = pa;
       assert.ok(Math.hypot(p1.x - st.x, p1.z - st.z) < Math.hypot(p2.x - st.x, p2.z - st.z), `${map} ${seed}: package 1 nearer`);
-      const L = a.cargo.legs, total = L.reduce((x, y) => x + y, 0);
+      const L = a.cargo.legs;
+      // (A leg to or from a ship's deck weighs CARGO.deckExtra more.)
+      const deck = (k) => (a.cargo.dests[k].kind === "ship" ? CARGO.deckExtra : 0), [k1, k2] = a.cargo.plan;
+      const W = [L[0], L[1] + deck(k1), L[2] + deck(k1), L[3] + deck(k2)], total = W.reduce((x, y) => x + y, 0);
       // The legs are real route lengths.
       assert.ok(Math.abs(L[0] - routeLength(a.navigation, a.player, p1)) < 1, `${map} ${seed}: leg 1`);
       assert.ok(Math.abs(L[1] - routeLength(a.navigation, p1, a.cargo.zones[p1.ship])) < 1, `${map} ${seed}: leg 2`);
-      if (within(B.first, L[0]) && within(B.carry, L[1]) && within(B.between, L[2]) && within(B.carry, L[3]) && within(B.total, total)) inBand++;
+      if (within(B.first, W[0]) && within(B.carry, W[1]) && within(B.between, W[2]) && within(B.carry, W[3]) && within(B.total, total)) inBand++;
       // (When no pair of places fits every band, the nearest plan: never far out.)
       assert.ok(a.cargo.legsOff <= 40, `${map} ${seed}: legs ${L} ${a.cargo.legsOff.toFixed(0)} m outside the bands`);
       // Clear of the zones, apart.

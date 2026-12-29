@@ -13,7 +13,7 @@ import { clearSegment } from "./navigation.js";
 export const ESCAPE = Object.freeze({
   time: 90, // (RC1: no clock; 60 s survival, then the gate)
   survive: 45,
-  reward: 150, // paid on every clear (RC1: 500)
+  reward: 150, // paid on every clear (RC1: 500); about 185 coins a minute, measured
   police: 3, // at the start (RC1: 4, then one more every 10 s up to 8 at 40 s)
   fleet: Object.freeze([[0, 3], [15, 4], [30, 5], [45, 6], [60, 7]]),
   gate: Object.freeze({ min: 260, max: 460, ideal: 360 }),

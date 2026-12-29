@@ -29,8 +29,9 @@ export const CARGO = Object.freeze({
   count: 2, // (V2.0 up to RC1: 6, then the escape gate)
   capacity: 1,
   time: 90, // (RC1: 300 s)
-  // The clear's reward, paid on every clear (RC1: 800 for the 300 s run).
-  reward: 150,
+  // The clear's reward, paid on every clear (RC1: 800 for the 300 s run;
+  // 130: about 180 coins a minute with the run's own coins, measured).
+  reward: 130,
   // The police: a mission's own pressure (sim.pressure; RC1: 4 at the
   // start, one more every 10 s up to 8 at 40 s), [from s, cars]. The boss
   // truck as before (destroyer.js: 30-60 s in).
@@ -54,6 +55,9 @@ export const CARGO = Object.freeze({
     between: Object.freeze([90, 260]),
     total: Object.freeze([760, 960]),
   }),
+  // A ship's zone is up a gangway: a leg to or from one counts this many
+  // metres more against its band (the slow climb and turn on the deck).
+  deckExtra: 30,
 });
 
 // Where packages may wait, by kind of place: anchor points on the layout.
@@ -171,9 +175,10 @@ const outside = ([lo, hi], v) => (v < lo ? lo - v : v > hi ? v - hi : 0);
 // straight line (the HUD arrow points at the nearest waiting package), so
 // the run plays start -> 1 -> its zone -> 2 -> its zone. Returns
 // { spots: [s1, s2], dests: [d1, d2], legs: [4 lengths], off } (off: metres
-// outside the bands, 0 for a plan inside them all).
+// outside the bands, 0 for a plan inside them all; a leg to or from a
+// ship's deck weighed CARGO.deckExtra m longer).
 export function planCargo(nav, from, spots, dests, rng = Math.random, prune = true) {
-  const B = CARGO.legs;
+  const B = CARGO.legs, deck = (d) => (d.kind === "ship" ? CARGO.deckExtra : 0);
   const first = rng() < 0.5 ? 0 : 1, order = [dests[first], dests[1 - first]];
   // (A route is never shorter than the straight line: with `prune`, one
   // that cannot be inside its band is not searched for.)
@@ -187,8 +192,9 @@ export function planCargo(nav, from, spots, dests, rng = Math.random, prune = tr
       if (!(a.straight < b.straight && !(b.start <= a.start))) continue;
       // (Zone 1 -> package 2: the same roads as package 2 -> zone 1.)
       const legs = [a.start, a.to[0], b.to[0], b.to[1]];
-      const total = legs[0] + legs[1] + legs[2] + legs[3];
-      const off = outside(B.first, legs[0]) + outside(B.carry, legs[1]) + outside(B.between, legs[2]) + outside(B.carry, legs[3]) + outside(B.total, total);
+      const e = [0, deck(order[0]), deck(order[0]), deck(order[1])], w = legs.map((v, i) => v + e[i]);
+      const total = w[0] + w[1] + w[2] + w[3];
+      const off = outside(B.first, w[0]) + outside(B.carry, w[1]) + outside(B.between, w[2]) + outside(B.carry, w[3]) + outside(B.total, total);
       const p = { spots: [a.s, b.s], dests: order, legs: legs.map(Math.round), off };
       all.push(p);
       if (off === 0) ok.push(p);
