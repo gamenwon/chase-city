@@ -2,14 +2,14 @@
 // every map): a short label, the main value, an optional progress bar
 // (or the TARGET's durability), the time left with its own bar when the
 // mission has a clock, and a one-line note.
-//   DOWNTOWN  COIN RUSH   BIG COINS / 10, time left; then ESCAPE + gate
+//   COIN RUSH             BIG COINS / 5, time left
 //   PORT      CARGO RUN   cargo delivered / required, time left
 //   MINE      ESCAPE      time left to escape (big), lockdown / exit note
-//   TARGET    HUNT        the target's durability bar
+//   TARGET    HUNT        the target's durability bar, time left
 // Plain data: interface.js draws it, tests read it.
 import { CARGO, MINE_ESCAPE, timeLeft, cargoNote } from "../game/missions.js";
 import { formatTime } from "./format.js";
-import { RUSH, RUSH_TOTAL, bigTaken } from "../game/coinrush.js";
+import { RUSH, bigTaken } from "../game/coinrush.js";
 import { chaosRunView } from "../game/chaos-run.js";
 
 const clock = (sim, def) => {
@@ -74,11 +74,9 @@ export function objectiveView(sim) {
       };
     }
     case "coinRush": {
-      // BIG COINS out of the ten needed; once the gate is open the escape
-      // is the goal (the coins still shown, up to all fifteen).
-      const n = bigTaken(sim);
-      if (sim.escape.phase === "locked") return count("BIG COIN", n, RUSH.need);
-      return { label: "ESCAPE", value: sim.escape.exit?.name || "탈출 게이트", bar: null, time, note: `BIG COIN ${n}/${RUSH_TOTAL}`, escape: true, urgent: !!time && time.left < 20 };
+      // BIG COINS out of the five needed (9th round: the fifth wins; no
+      // escape stage).
+      return count("BIG COIN", Math.min(RUSH.need, bigTaken(sim)), RUSH.need);
     }
     case "cargoRun": {
       const c = sim.cargo;

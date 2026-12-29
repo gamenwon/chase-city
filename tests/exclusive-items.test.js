@@ -15,6 +15,7 @@ import { surfaceOf } from "../src/game/wrecks.js";
 import { resolveBuilding } from "../src/world/layout.js";
 import { attributionTag } from "../src/game/attribution.js";
 import { DEV_CONFIG } from "../src/game/dev-config.js";
+import { makePolice } from "../src/game/police.js";
 
 // (These tests check the normal one-a-game inventory: the development /
 // QA unlimited-items switch is off here; see the unlimited tests below.)
@@ -105,6 +106,9 @@ test("BOMB: dropped behind the car on its surface, goes off once armed when a ca
   const s = make("super", "downtown", 5);
   s.start();
   step(s, 2);
+  // (Three police cars wanted here; COIN RUSH starts with two since the
+  // 9th round.)
+  while (s.police.length < 3) s.police.push(makePolice(s.police.length));
   quiet(s);
   const p = s.player, f = fwd(p);
   still(s);

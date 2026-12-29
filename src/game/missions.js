@@ -21,10 +21,10 @@
 //
 // Order on the select screen is not here: see catalog.js.
 import { crossedExit } from "./escape.js";
-import { createTarget, TARGET } from "./target.js";
+import { createTarget, TARGET, HUNT, huntCruise } from "./target.js";
 import { createChaos, updateChaos } from "./chaos.js";
 import { createChaosRun, updateChaosRun, chaosRunView, chaosRunGuide } from "./chaos-run.js";
-import { RUSH, RUSH_TOTAL, setupCoinRush, updateCoinRush, rushGuide, bigTaken } from "./coinrush.js";
+import { RUSH, setupCoinRush, updateCoinRush, rushGuide, bigTaken } from "./coinrush.js";
 import { TRAINING_PLACEMENTS as TP } from "../world/training.js";
 
 const SURVIVAL_SECONDS = 60;
@@ -151,10 +151,10 @@ export const MISSIONS = Object.freeze({
   // ---- Map missions (main stage, one per map, with the police and the
   // DESTROYER boss as in a chase): listed under each map's CITY CHAOS.
 
-  // DOWNTOWN: COIN RUSH (coinrush.js). Three coin carriers (gold, blue,
-  // green), five BIG COINS each: ram one to knock a coin out (the fifth
-  // hit blows it up). Ten BIG COINS open the escape gate; through it before
-  // the clock runs out. The map's ordinary coins are only score.
+  // COIN RUSH (coinrush.js), on both maps. 9th round: two coin carriers
+  // (gold, blue), five BIG COINS each: ram one to knock a coin out (the
+  // fifth hit blows it up). Five BIG COINS win at once (no escape gate),
+  // within 75 s. The map's ordinary coins are only score.
   coinRush: Object.freeze({
     id: "coinRush",
     type: "collect",
@@ -162,33 +162,28 @@ export const MISSIONS = Object.freeze({
     stageMap: true,
     mapMission: true,
     title: "코인 러시",
-    objective: "코인 차량 3대를 들이받아 BIG COIN을 빼앗으세요. 10개를 모으면 탈출 게이트가 열립니다. 게이트를 통과하면 성공!",
+    objective: `코인 차량 ${RUSH.carriers}대를 들이받아 BIG COIN을 빼앗으세요. ${RUSH.timeLimit}초 안에 ${RUSH.need}개를 모으면 성공!`,
     mapId: "downtown",
     durationClass: "challenge",
     timeLimit: RUSH.timeLimit,
     target: RUSH.need,
-    reward: Object.freeze({ type: "credits", amount: 700 }),
-    rules: Object.freeze({ police: true, boss: true }),
+    // (9th round: 700 -> 40 with the run 180 -> 75 s: about 150-200 coins a
+    // minute with the BIG COINS, measured; every clear pays it.)
+    reward: Object.freeze({ type: "credits", amount: 40 }),
+    rules: Object.freeze({ police: true, boss: true, policeCount: RUSH.police }),
     failOn: Object.freeze(["arrested", "destroyed", "timeout"]),
     continueOn: Object.freeze(["arrested", "destroyed", "timeout"]),
     progressLabel: "BIG COIN",
     unit: "개",
-    progress: (sim) => bigTaken(sim),
+    progress: (sim) => Math.min(RUSH.need, bigTaken(sim)),
     setup(sim) {
       setupCoinRush(sim);
     },
     update(sim) {
-      updateCoinRush(sim);
-      if (sim.escape.phase === "open" && crossedExit(sim.previousPlayer, sim.player, sim.escape.exit)) {
-        sim.escape.phase = "escaped";
-        completeMission(sim);
-      }
+      if (updateCoinRush(sim)) completeMission(sim);
     },
     guide: (sim) => rushGuide(sim),
-    hud: (sim) =>
-      sim.escape.phase === "locked"
-        ? `BIG COIN ${bigTaken(sim)} / ${RUSH.need} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`
-        : `탈출 · ${sim.escape.exit.name} (BIG COIN ${bigTaken(sim)}/${RUSH_TOTAL})`,
+    hud: (sim) => `BIG COIN ${Math.min(RUSH.need, bigTaken(sim))} / ${RUSH.need} · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초`,
   }),
 
   // DESERT MINE: MINE ESCAPE. From the pit floor up to the rim and out
@@ -314,31 +309,37 @@ export const MISSIONS = Object.freeze({
   }),
 
   // TARGET HUNT: the player is the hunter. One fleeing target car, no
-  // police, no clock (first version: chase quality first). Ram it until
-  // it is destroyed.
+  // police. 9th round: a short hunt on a 60 s clock (target.js HUNT): it
+  // starts close, and 3-4 good rams with the basic car wreck it.
   targetHunt: Object.freeze({
     id: "targetHunt",
     type: "hunt",
     standard: "target",
     stageMap: true,
     title: "타깃 헌트",
-    objective: "도망치는 타깃 차량을 추격해 들이받아 파괴하세요. 세게 부딪힐수록 큰 피해를 줍니다.",
+    objective: `도망치는 타깃 차량을 ${HUNT.timeLimit}초 안에 들이받아 파괴하세요. 세게 부딪힐수록 큰 피해를 줍니다.`,
     mapId: "downtown",
     durationClass: "short",
-    timeLimit: null,
+    timeLimit: HUNT.timeLimit,
     target: 100,
-    // (8th round: 600 -> 120. Every clear still pays it, however fast and
-    // however often; measured with the bot, 600 made TARGET ~5x the other
-    // standard modes a minute and a fast car's replays ~2,200 coins/min.)
-    reward: Object.freeze({ type: "credits", amount: 120 }),
+    // (8th round: 600 -> 120. 9th round: 120 -> 50 with the hunt ~4x
+    // shorter: about 150-200 coins a minute, measured. Every clear still
+    // pays it, however fast and however often.)
+    reward: Object.freeze({ type: "credits", amount: 50 }),
     rules: Object.freeze({ police: false }),
-    failOn: Object.freeze(["destroyed"]),
-    continueOn: Object.freeze(["destroyed"]),
+    failOn: Object.freeze(["destroyed", "timeout"]),
+    continueOn: Object.freeze(["destroyed", "timeout"]),
     progressLabel: "타깃 손상",
     unit: "%",
     progress: (sim) => (sim.target ? Math.round(TARGET.health - sim.target.health) : 0),
     setup(sim) {
-      sim.target = createTarget(sim);
+      const t = createTarget(sim, { min: HUNT.spawnMin, max: HUNT.spawnMax }) || createTarget(sim);
+      if (t) {
+        t.hunt = true;
+        t.cruise = huntCruise(sim);
+        t.speed = t.cruise;
+      }
+      sim.target = t;
     },
     update(sim) {
       const t = sim.target;
@@ -349,7 +350,8 @@ export const MISSIONS = Object.freeze({
       if (!t) return "";
       if (t.state === "wrecked") return "타깃 파괴!";
       const d = Math.round(Math.hypot(t.x - sim.player.x, t.z - sim.player.z));
-      return `타깃 내구도 ${Math.ceil(t.health)}% · ${d} m`;
+      const left = sim.mission?.definition?.timeLimit ? ` · 남은 ${Math.max(0, Math.ceil(timeLeft(sim)))}초` : "";
+      return `타깃 내구도 ${Math.ceil(t.health)}% · ${d} m${left}`;
     },
   }),
 

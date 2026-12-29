@@ -48,6 +48,55 @@ export const TARGET = Object.freeze({
   winDelay: 1.6, // s from the takedown to the result screen
 });
 
+// TARGET mode (9th round redesign): a short hunt, 60 s on the clock. The
+// target starts close (on a road 40-55 m away, ahead first), cruises a
+// little slower than before (a little faster for a faster car) and every
+// valid ram takes a big, nearly fixed bite out of it: about 4 rams with the
+// basic coupe, 3 with the hard-hitting heavy cars. After each ram it breaks
+// away and the next one counts once the cars have come apart. (The CHAOS
+// targets and the training lesson keep TARGET's own rules; only a target
+// with `hunt` set uses these. COIN RUSH's vans share the breakaway from a
+// car pressed against them: `breakFree`.)
+export const HUNT = Object.freeze({
+  timeLimit: 60,
+  spawnMin: 40,
+  spawnMax: 55,
+  // Cruise: base + (the car's top speed - 24) * share: the coupe (24 m/s)
+  // has 8 m/s on it, the 22.5 m/s cars 7.5, the super car (32.5) 10.5.
+  cruise: 16,
+  cruiseShare: 0.7,
+  // After a valid ram it breaks away: up to breakSpeed m/s for hitBreak s
+  // (over the coupe's top speed, under the super car's), then eases back.
+  // Pressed against by the player's car for glue s (the car drives itself
+  // forward: it cannot drop back for a run-up), it floors it to breakaway
+  // m/s over that car's top speed for breakTime s. Either way: the gap for
+  // the next ram.
+  boost: 1.35,
+  breakSpeed: 28,
+  hitBreak: 3,
+  glue: 0.5,
+  breakaway: 3,
+  breakTime: 1.2,
+  rearm: 7, // m apart (centres), or rearmTime s, before the next ram counts
+  rearmTime: 3,
+  validHit: 3.5, // m/s closing speed a ram needs to count
+  cooldown: 0.8, // s between two counted rams
+  base: 26, // damage of a valid ram at the threshold (coupe)
+  perMs: 1.2, // + per m/s of closing speed above it
+  max: 34, // (coupe) the hardest ram
+  // Car factor: impact ^ carExp (coupe 1, mini 0.90, super 0.98, armored
+  // 1.18, monster 1.26): heavy cars still hit harder, but not 1.8x.
+  carExp: 0.2,
+});
+export function huntCruise(sim) {
+  const top = sim.vehicle?.stats?.topSpeed ?? CONFIG.playerSpeed;
+  return HUNT.cruise + (top - CONFIG.playerSpeed) * HUNT.cruiseShare;
+}
+export function huntDamage(sim, closing) {
+  const impact = sim.vehicle?.stats?.impact || 1;
+  return clamp(HUNT.base + (closing - HUNT.validHit) * HUNT.perMs, HUNT.base, HUNT.max) * Math.pow(impact, HUNT.carExp);
+}
+
 // CHAOS mission truck (V2.0 3rd round): a container trailer on the
 // tractor's fifth wheel. It follows the hitch like a real semi-trailer
 // (its axle is dragged toward the kingpin, so it cuts a little inside the
@@ -329,9 +378,12 @@ function chooseNext(sim, t, cur, prev) {
     // (A COIN RUSH carrier only runs from a player who is after it, within
     // TARGET.carrierFlee m; further off it roams the city, so the three
     // vans stay spread out instead of all piling up at the far edge.)
-    const flee = t.carrier && dp > TARGET.carrierFlee ? 0 : 0.9;
+    // (t.approach: COIN RUSH's vans further off than that drive back
+    // towards the player instead, so a lost van comes round again.)
+    const far = t.carrier && dp > (t.fleeRange ?? TARGET.carrierFlee);
+    const flee = far ? (t.approach ? -t.approach : 0) : 0.9;
     let s = Math.hypot(n.x - p.x, n.z - p.z) * flee;
-    s -= Math.max(0, (dx * toPlayer.x + dz * toPlayer.z) / ((Math.hypot(dx, dz) || 1) * dp)) * 28;
+    if (!(far && t.approach)) s -= Math.max(0, (dx * toPlayer.x + dz * toPlayer.z) / ((Math.hypot(dx, dz) || 1) * dp)) * 28;
     // Recently visited junctions are avoided (no loops).
     const seen = t.visited.filter((k) => k === key(n)).length;
     s -= seen * 30;
@@ -418,7 +470,9 @@ export function updateTarget(sim, dt, t = sim.target) {
   // cab's, the player's half length plus the same gap.)
   const apart = Math.hypot(sim.player.x - t.x, sim.player.z - t.z) > TARGET.rearm && (!t.trailer || trailerGap(sim.player, t.trailer) > TARGET.rearm - 1.8);
   const free = !t.carrier || sim.elapsed - (t.lastContactAt ?? -9) > TARGET.carrierFree;
-  if (!t.armed && (apart || (free && sim.elapsed - t.lastHitAt > TARGET.rearmTime))) t.armed = true;
+  if (t.hunt) {
+    if (!t.armed && (Math.hypot(sim.player.x - t.x, sim.player.z - t.z) > HUNT.rearm || sim.elapsed - t.lastHitAt > HUNT.rearmTime)) t.armed = true;
+  } else if (!t.armed && (apart || (free && sim.elapsed - t.lastHitAt > TARGET.rearmTime))) t.armed = true;
   // Something solid right ahead (a wreck in the street, a collapsed span,
   // a corner): steer for the nearest clear heading and ease off; never
   // floor it into an obstacle, even escaping.
@@ -449,10 +503,15 @@ export function updateTarget(sim, dt, t = sim.target) {
       t.surge -= dt;
       // CITY CHAOS: the coin carrier breaks away at 150% for a moment.
       // (A COIN RUSH carrier too, after each coin it lets go.)
-      target = sim.chaos || t.carrier ? Math.max(target, cruise * (t.escapeBoost ?? TARGET.escapeBoost)) : target + TARGET.surge;
+      target = sim.chaos || t.carrier ? Math.max(target, cruise * (t.escapeBoost ?? TARGET.escapeBoost)) : t.hunt ? Math.max(target, cruise * HUNT.boost) : target + TARGET.surge;
       if (Math.abs(turn) > 0.5) target = Math.min(target, TARGET.corner * 1.2);
     }
     if (avoid) target = Math.min(target, TARGET.corner);
+    // (TARGET mode: breaking away from a car pressed against it.)
+    if (t.breakT > 0) {
+      t.breakT -= dt;
+      target = Math.max(target, t.breakGlue ? (sim.vehicle?.stats?.topSpeed ?? CONFIG.playerSpeed) + HUNT.breakaway : HUNT.breakSpeed);
+    }
     const rate = target > t.speed ? TARGET.accel : TARGET.brake;
     t.speed += clamp(target - t.speed, -rate * dt, rate * dt);
   }
@@ -556,8 +615,23 @@ export function resolveTargetContact(sim, t = sim.target) {
     contact = trailerContact(p, t.trailer);
     body = t.trailer;
   }
-  if (!contact) return 0;
+  if (!contact) {
+    t.contactSince = null;
+    return 0;
+  }
   t.lastContactAt = sim.elapsed;
+  // (TARGET mode, and COIN RUSH's vans (breakFree): pressed against it
+  // for HUNT.glue s, it breaks away.)
+  if (t.hunt || t.breakFree) {
+    t.contactSince ??= sim.elapsed;
+    if (sim.elapsed - t.contactSince > HUNT.glue && !(t.breakT > 0)) {
+      t.breakT = HUNT.breakTime;
+      t.breakGlue = true;
+      t.speed = Math.max(t.speed, Math.hypot(t.vx, t.vz));
+      t.contactSince = null;
+      t.breakaways = (t.breakaways || 0) + 1;
+    }
+  }
   const { x: nx, z: nz, depth } = contact;
   const onTrailer = body !== t;
   // Separate (the target is a little lighter than the player's car; the
@@ -577,11 +651,14 @@ export function resolveTargetContact(sim, t = sim.target) {
   p.vz -= nz * closing * 0.55;
   t.vx += nx * closing * (onTrailer ? 0.4 : 0.75);
   t.vz += nz * closing * (onTrailer ? 0.4 : 0.75);
-  if (closing < TARGET.minHit || sim.elapsed - t.lastHitAt < TARGET.hitCooldown) return 0;
+  if (closing < (t.hunt ? HUNT.validHit : TARGET.minHit) || sim.elapsed - t.lastHitAt < (t.hunt ? HUNT.cooldown : TARGET.hitCooldown)) return 0;
   // CITY CHAOS: a hit counts only with real impact and after the cars
   // have come apart since the last one (no coin stream from contact).
   // (The same for a COIN RUSH carrier.)
   if ((sim.chaos || t.carrier) && (closing < TARGET.validHit || !t.armed)) return 0;
+  // (TARGET mode: the next ram counts once the cars have come HUNT.rearm m
+  // apart since the last one, or after HUNT.rearmTime s.)
+  if (t.hunt && !t.armed) return 0;
   t.lastHitAt = sim.elapsed;
   t.armed = false;
   // Proportional to impact severity: a rear-end bump ~5-12, a hard ram
@@ -600,7 +677,7 @@ export function resolveTargetContact(sim, t = sim.target) {
   if (t.segments) return segmentHit(sim, t, closing);
   const carrier = !!sim.chaos;
   const st = sim.vehicle?.stats || {};
-  const damage = carrier ? 0 : clamp((closing - 2) * 3.2, 2, 34) * Math.sqrt(st.impact || 1);
+  const damage = carrier ? 0 : t.hunt ? huntDamage(sim, closing) : clamp((closing - 2) * 3.2, 2, 34) * Math.sqrt(st.impact || 1);
   t.health = Math.max(0, t.health - damage);
   if (carrier) {
     spillCoins(sim, t.x, t.z, SPILL.count);
@@ -618,6 +695,13 @@ export function resolveTargetContact(sim, t = sim.target) {
   // Knocked about (its speed drops with the hit), then it floors it.
   t.speed *= clamp(1 - closing * 0.03, 0.5, 0.9);
   t.surge = TARGET.surgeTime;
+  // (TARGET mode: it breaks away over the car's top speed, and picks its
+  // next road afresh.)
+  if (t.hunt) {
+    t.breakT = HUNT.hitBreak;
+    t.breakGlue = false;
+    t.next = null;
+  }
   sim.recordImpact?.(p, closing, "player-target");
   sim.events.push({ id: ++sim.eventId, type: "targetHit", x: (p.x + t.x) / 2, z: (p.z + t.z) / 2, strength: closing, damage, time: sim.elapsed });
   if (sim.events.length > 64) sim.events.shift();

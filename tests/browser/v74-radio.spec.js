@@ -47,8 +47,10 @@ test("police radio: decoded, opens the run, calls from real events, one at a tim
   await expect.poll(async () => (await radio(page)).current, { timeout: 15000 }).toBeNull();
   expect((await radio(page)).duck).toBe(1);
 
-  // Real events: a police car blown up, then the boss truck, then the
-  // escape gate (ten BIG COINS in hand).
+  // Real events: a police car blown up, then the boss truck (four BIG
+  // COINS in hand: COIN RUSH's boss level since the 9th round), then an
+  // escape gate opening (COIN RUSH has none since the 9th round: opened
+  // directly, as the escape modes do).
   await page.evaluate(() => {
     const s = window.__CHASE__.sim, c = s.police.find((c) => c.state === "active");
     // (No arrest or wreck ending the run while the test watches the radio.)
@@ -59,12 +61,12 @@ test("police radio: decoded, opens the run, calls from real events, one at a tim
   await expect.poll(async () => (await radio(page)).log.join(" "), { timeout: 120000 }).toMatch(/unitDown@|explosions@/); // (a police car blowing up next to others can be a chain: "Multiple explosions")
   await page.evaluate(() => {
     const s = window.__CHASE__.sim;
-    for (let i = 0; i < 7; i++) s.coins.push({ id: s.coins.length, x: 0, z: 0, y: 1.9, kind: "big", big: true, rush: true, value: 10, size: 3.2, taken: true });
+    for (let i = 0; i < 4; i++) s.coins.push({ id: s.coins.length, x: 0, z: 0, y: 1.9, kind: "big", big: true, rush: true, value: 10, size: 3.2, taken: true });
   });
   await expect.poll(async () => (await radio(page)).log.join(" "), { timeout: 120000 }).toMatch(/heavy@/);
   await page.evaluate(() => {
     const s = window.__CHASE__.sim;
-    for (let i = 0; i < 3; i++) s.coins.push({ id: s.coins.length, x: 0, z: 0, y: 1.9, kind: "big", big: true, rush: true, value: 10, size: 3.2, taken: true });
+    s.openEscape();
   });
   await expect.poll(async () => (await radio(page)).log.join(" "), { timeout: 120000 }).toMatch(/exits@/);
   // Never two at once, 8 s apart unless urgent (boss, gate, opener).

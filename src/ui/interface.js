@@ -544,7 +544,7 @@ export class Interface {
     this.showResultDetails(sim, info);
   }
   // COIN RUSH result: success or why it failed, the score, BIG COINS of
-  // 15, the clear time, the car, that car's best (and a new record).
+  // the five, the clear time, the car, that car's best (and a new record).
   // RETRY (a new random run, same car), vehicle select, main screen.
   rushResult(sim, info) {
     const r = info.rush, e = this.elements;

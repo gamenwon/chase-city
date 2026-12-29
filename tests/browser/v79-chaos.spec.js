@@ -58,13 +58,8 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a CHAOS run
     const s = window.__CHASE__.sim;
     s.police = [];
     s.policeEnabled = false;
-    for (let i = 0; i < 10; i++) s.coins.push({ id: s.coins.length, x: 0, z: 0, y: 1.9, kind: "big", big: true, rush: true, value: 10, size: 3.2, taken: true });
-  });
-  await expect.poll(() => page.evaluate(() => window.__CHASE__.sim.escape.phase), { timeout: 30000 }).toBe("open");
-  // Out through the gate (placed at the road end, driven straight out).
-  await page.evaluate(() => {
-    const s = window.__CHASE__.sim, e = s.escape.exit, p = s.player;
-    Object.assign(p, { x: e.anchor.x, z: e.anchor.z, y: 0, level: 0, angle: Math.atan2(-e.dx, -e.dz), vx: -Math.sin(Math.atan2(-e.dx, -e.dz)) * 20, vz: -Math.cos(Math.atan2(-e.dx, -e.dz)) * 20 });
+    // (9th round: five BIG COINS win at once; no escape gate.)
+    for (let i = 0; i < 5; i++) s.coins.push({ id: s.coins.length, x: 0, z: 0, y: 1.9, kind: "big", big: true, rush: true, value: 10, size: 3.2, taken: true });
   });
   await page.evaluate(() => window.__CHASE__.input.keys.clear());
   await expect.poll(() => page.evaluate(() => window.__CHASE__.sim.result), { timeout: 120000 }).toBe("success");

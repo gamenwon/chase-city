@@ -62,7 +62,7 @@ test("modes: every standard mode and CHAOS MODE runs on DOWNTOWN and PORT (map-a
         const s = make(map, seed, m);
         assert.equal(s.mapId, map, `${m} on ${map}`);
         assert.ok(s.escape.exit, "an escape gate on the map");
-        if (m === "coinRush") assert.equal(s.carriers.length, 3, `${map} ${seed}: three coin vans`);
+        if (m === "coinRush") assert.equal(s.carriers.length, 2, `${map} ${seed}: two coin vans (9th round; was three)`);
         if (m === "targetHunt") assert.ok(s.target, "a target car");
         if (m === "cargoRun") {
           assert.equal(s.pickups.filter((q) => q.cargo).length, CARGO.count, `${map} ${seed}: six packages`);

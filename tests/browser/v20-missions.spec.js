@@ -67,6 +67,9 @@ test("mission select: the map's modes listed in order; choosing one changes the 
   await expect(modeCard(page, "survival60")).toContainText("시간 제한 없음");
   const cargoTime = await page.evaluate(async () => (await import("/src/game/missions.js")).MISSIONS.cargoRun.timeLimit);
   await expect(modeCard(page, "cargoRun")).toContainText(`${cargoTime}초`);
+  // (9th round: COIN RUSH 75 s, TARGET 60 s - it had no clock.)
+  await expect(modeCard(page, "coinRush")).toContainText("75초");
+  await expect(modeCard(page, "targetHunt")).toContainText("60초");
   await page.screenshot({ path: `${OUT}/${info.project.name}-select.png` });
   // Choosing TARGET: its vehicle page, then its own rules in play (no
   // police, a target car, the target HUD).
@@ -79,9 +82,10 @@ test("mission select: the map's modes listed in order; choosing one changes the 
   await expect(page.locator("#garage")).toBeHidden();
   const t = await page.evaluate(() => {
     const sim = window.__CHASE__.sim;
-    return { mission: sim.missionId, police: sim.police.length, target: !!sim.target, label: document.querySelector("#obj-label").textContent, value: document.querySelector("#obj-value").textContent };
+    return { mission: sim.missionId, police: sim.police.length, target: !!sim.target, label: document.querySelector("#obj-label").textContent, value: document.querySelector("#obj-value").textContent, clock: !document.querySelector("#obj-time").hidden };
   });
   expect(t.mission).toBe("targetHunt");
+  expect(t.clock).toBe(true);
   expect(t.police).toBe(0);
   expect(t.target).toBe(true);
   expect(t.label).toBe("TARGET");

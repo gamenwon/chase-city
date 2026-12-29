@@ -4,7 +4,7 @@ const audio = new SoundSystem();
 import { Simulation } from "./game/simulation.js";
 import { DEV_CONFIG } from "./game/dev-config.js";
 import { getMission } from "./game/missions.js";
-import { rushScore, bigTaken, RUSH_TOTAL } from "./game/coinrush.js";
+import { rushScore, bigTaken, RUSH } from "./game/coinrush.js";
 import { missionOrder, nextMission, TRAINING_ORDER } from "./game/catalog.js";
 import { PLAYER_LINEUP, getVehicle } from "./game/vehicles.js";
 import { Progress, DEV_PROGRESS_KEY } from "./game/progress.js";
@@ -666,7 +666,7 @@ function finishRun() {
     const before = progress.recordVehicleRun(sim.missionId, sim.vehicleId, { success, score, bigCoins: bigTaken(sim), time: sim.elapsed, repeat: again });
     if (!again) rushRecord = { run: runKey(), before };
     const prev = rushRecord.before;
-    rush = { score, bigCoins: bigTaken(sim), total: RUSH_TOTAL, time: success ? sim.mission.completedAt ?? sim.elapsed : null, vehicle: sim.vehicle?.name || sim.vehicleId, best: Math.max(prev.bestScore || 0, score), previousBest: prev.bestScore || 0, newBest: score > (prev.bestScore || 0) && score > 0, bestTime: progress.vehicleRecord(sim.missionId, sim.vehicleId)?.bestTime ?? null, clears: progress.vehicleRecord(sim.missionId, sim.vehicleId)?.clears || 0 };
+    rush = { score, bigCoins: Math.min(RUSH.need, bigTaken(sim)), total: RUSH.need, time: success ? sim.mission.completedAt ?? sim.elapsed : null, vehicle: sim.vehicle?.name || sim.vehicleId, best: Math.max(prev.bestScore || 0, score), previousBest: prev.bestScore || 0, newBest: score > (prev.bestScore || 0) && score > 0, bestTime: progress.vehicleRecord(sim.missionId, sim.vehicleId)?.bestTime ?? null, clears: progress.vehicleRecord(sim.missionId, sim.vehicleId)?.clears || 0 };
   }
   // Shared modes: a clear on this map with this car (trophies, once).
   const def = sim.mission.definition;
