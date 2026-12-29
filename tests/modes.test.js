@@ -17,9 +17,24 @@ import { ITEMS, ITEM_CONFIG, grantItem } from "../src/game/items.js";
 import { CARGO, DEPOT, depotZones, inZone } from "../src/game/cargo.js";
 import { crossedExit } from "../src/game/escape.js";
 import { chaosDestroyed, CHAOS } from "../src/game/chaos.js";
-import { CHAOS_RUN, REWARDS, chaosStage, chaosRunView, nextMission, startMission, giveReward } from "../src/game/chaos-run.js";
+import { CHAOS_RUN, CHAOS_DEV, REWARDS, chaosStage, chaosRunView, nextMission, startMission, giveReward } from "../src/game/chaos-run.js";
 import { CHAOS_MISSIONS, chaosMission, reachableSpots, breakable, EXPLOSIVE, blocked, covered, groundAt } from "../src/game/chaos-missions.js";
 import { homeMaps } from "../src/ui/menus.js";
+// 9th round: CHAOS MODE ships with no sub-missions and a 90 s clock
+// (tests/chaos-90.test.js). The sub-mission code is kept; these tests
+// exercise it as RC1 ran it - sub-missions on, no clock.
+CHAOS_DEV.missions = true;
+CHAOS_DEV.length = 0;
+// (A run with the shipped settings.)
+const design = (fn) => {
+  const keep = { ...CHAOS_DEV };
+  Object.assign(CHAOS_DEV, { missions: null, length: null });
+  try {
+    return fn();
+  } finally {
+    Object.assign(CHAOS_DEV, keep);
+  }
+};
 
 const memory = () => {
   const d = new Map();
@@ -59,7 +74,7 @@ test("modes: every standard mode and CHAOS MODE runs on DOWNTOWN and PORT (map-a
   for (const map of MODE_MAPS)
     for (const seed of [1, 2, 3, 4]) {
       for (const m of [...STANDARD_MODES.map((q) => q.mission), CHAOS_MISSION]) {
-        const s = make(map, seed, m);
+        const s = m === CHAOS_MISSION ? design(() => make(map, seed, m)) : make(map, seed, m);
         assert.equal(s.mapId, map, `${m} on ${map}`);
         assert.ok(s.escape.exit, "an escape gate on the map");
         if (m === "coinRush") assert.equal(s.carriers.length, 3, `${map} ${seed}: three coin vans`);
@@ -70,7 +85,8 @@ test("modes: every standard mode and CHAOS MODE runs on DOWNTOWN and PORT (map-a
           assert.ok(zones.length >= 2, "two or more destinations");
           for (const q of [...s.pickups.filter((q) => q.cargo), ...zones]) assert.ok(s.navigation.findPath(s.player, q).length > 0, `${map} ${seed}: route to ${q.x},${q.z}`);
         }
-        if (m === CHAOS_MISSION) assert.ok(s.chaosRun.current, "CHAOS MODE starts with a mission at once");
+        // (9th round: no sub-mission - the chase from the start, a 90 s clock.)
+        if (m === CHAOS_MISSION) assert.ok(!s.chaosRun.current && s.chaosRun.length === 90, "CHAOS MODE: the chase at once, no sub-mission");
       }
     }
   // The mine keeps its own mission (the standard modes go to the mission's own map there).

@@ -70,18 +70,21 @@ export const MISSIONS = Object.freeze({
     },
     hud: (sim) => `SCORE ${(sim.chaos?.score || 0).toLocaleString("en-US")}`,
   }),
-  // CHAOS MODE (V2.0, chaos-run.js): endless short missions one after
-  // another on a map whose four standard modes are cleared (GOLD); no
-  // clock, until BUSTED or WRECKED; the police grow with survival time.
+  // CHAOS MODE (V2.0, chaos-run.js), 9th round: a 90 s survival run on a
+  // map whose four standard modes are cleared (GOLD) - the chase,
+  // destruction, combo and items, the police growing by stage; at the end
+  // of the clock CHAOS CLEAR (a success), else BUSTED or WRECKED. (The
+  // clock is the run's own - chaos-run.js chaosLength - so timeLimit stays
+  // null here: no "timeout" failure.)
   chaosMode: Object.freeze({
     id: "chaosMode",
     type: "chaos",
     title: "CHAOS MODE",
-    objective: "끝없이 이어지는 짧은 미션! 파괴·전투·수집·배달·탈출 미션을 연속으로 클리어하세요. 체포되거나 차가 부서질 때까지 계속됩니다.",
+    objective: "90초 동안 살아남으세요! 경찰 추격을 따돌리며 도시를 부수고 콤보를 이어 가세요. 끝까지 버티면 CHAOS CLEAR!",
     mapId: "downtown",
     stageMap: true,
     chaosMode: true,
-    durationClass: "challenge",
+    durationClass: "short",
     timeLimit: null,
     target: 0,
     reward: Object.freeze({ type: "credits", amount: 0 }),
@@ -103,8 +106,9 @@ export const MISSIONS = Object.freeze({
     hud(sim) {
       const v = chaosRunView(sim);
       if (!v) return "";
-      const t = Math.floor(v.elapsed), clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
-      return `${v.title}${v.need > 1 ? ` ${v.have}/${v.need}` : ""} · 완료 ${v.completed} · ${clock}`;
+      const t = Math.floor(v.left ?? v.elapsed), clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+      if (v.need) return `${v.title}${v.need > 1 ? ` ${v.have}/${v.need}` : ""} · 완료 ${v.completed} · ${clock}`;
+      return `생존 ${clock} · 경찰 LV ${v.stage}`;
     },
   }),
   // The V1.x police chase, unchanged, as one mission among others.

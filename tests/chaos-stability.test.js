@@ -9,13 +9,18 @@ import { Simulation } from "../src/game/simulation.js";
 import { random } from "../scripts/autoplay.js";
 import { mapGenerator } from "../src/world/maps.js";
 import { CHAOS_MISSIONS, TEST_MISSIONS, chaosMission, reachableSpots, blocked } from "../src/game/chaos-missions.js";
-import { startMission, chaosRunView, chaosRunGuide, CHAOS_RUN } from "../src/game/chaos-run.js";
+import { startMission, chaosRunView, chaosRunGuide, CHAOS_RUN, CHAOS_DEV } from "../src/game/chaos-run.js";
 import { chaosDestroyed } from "../src/game/chaos.js";
 import { breakPillar } from "../src/game/overpass.js";
 import { resolveTargetContact } from "../src/game/target.js";
 import { wreckDestroyer, placeDestroyer } from "../src/game/destroyer.js";
 import { groundHeight } from "../src/game/jumps.js";
 import { MissionBanner } from "../src/ui/mission-banner.js";
+// 9th round: CHAOS MODE ships with no sub-missions and a 90 s clock
+// (tests/chaos-90.test.js). The sub-mission code is kept; these tests
+// exercise it as RC1 ran it - sub-missions on, no clock.
+CHAOS_DEV.missions = true;
+CHAOS_DEV.length = 0;
 
 const ALL = [...CHAOS_MISSIONS, ...TEST_MISSIONS].map((d) => d.id);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

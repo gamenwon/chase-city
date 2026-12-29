@@ -220,6 +220,9 @@ export class Progress {
     const before = { map: m.best ? { ...m.best } : null, vehicle: m.byVehicle[vehicleId] ? { ...m.byVehicle[vehicleId] } : null };
     m.plays++;
     const keep = { score: run.score, time: run.time, missions: run.missions, combo: run.combo, police: run.police, buildings: run.buildings, vehicle: vehicleId };
+    // (9th round: a CHAOS CLEAR run says so; older records have no field.)
+    if (run.cleared) keep.cleared = true;
+    if (run.cleared) m.clears = (Number.isFinite(m.clears) ? m.clears : 0) + 1;
     if (!m.best || run.score > m.best.score) m.best = keep;
     const v = m.byVehicle[vehicleId];
     if (!v || run.score > v.score) m.byVehicle[vehicleId] = keep;

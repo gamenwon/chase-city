@@ -12,8 +12,13 @@ import { Simulation } from "../src/game/simulation.js";
 import { mapGenerator } from "../src/world/maps.js";
 import { random } from "../scripts/autoplay.js";
 import { CHAOS_MISSION } from "../src/game/modes.js";
-import { CHAOS_RUN, nextMission, startMission } from "../src/game/chaos-run.js";
+import { CHAOS_RUN, CHAOS_DEV, nextMission, startMission } from "../src/game/chaos-run.js";
 import { CHAOS_MISSIONS, TEST_MISSIONS, MISSION_TUNING, chaosMission } from "../src/game/chaos-missions.js";
+// 9th round: CHAOS MODE ships with no sub-missions and a 90 s clock
+// (tests/chaos-90.test.js). The sub-mission code is kept; these tests
+// exercise it as RC1 ran it - sub-missions on, no clock.
+CHAOS_DEV.missions = true;
+CHAOS_DEV.length = 0;
 
 function make(map, seed, vehicle = "starter") {
   const s = new Simulation(mapGenerator(seed, map), { mission: CHAOS_MISSION, city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, stageMap: map, vehicle });

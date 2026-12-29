@@ -451,7 +451,7 @@ export function homeMaps(current = null, { status = () => null, chaosBest = () =
           enabled: !!st.chaosUnlocked,
           title: "CHAOS MODE",
           tag: `${m.slot} · ${st.chaosUnlocked ? "UNLOCKED" : "LOCKED"}`,
-          meta: best ? `최고 ${best.score.toLocaleString("en-US")} · 미션 ${best.missions}개` : "끝없는 연속 미션 · 기록 도전",
+          meta: best ? `최고 ${best.score.toLocaleString("en-US")} · ${best.cleared ? "CLEAR" : best.missions ? `미션 ${best.missions}개` : `${best.time || 0}초 생존`}` : "90초 생존 · 파괴 · 콤보 기록 도전",
           lockedMeta: `🔒 4종 미션 클리어 시 해금 · ${st.distinct}/${st.total}`,
           current: cur.map === m.id && cur.mission === CHAOS_MISSION,
         };

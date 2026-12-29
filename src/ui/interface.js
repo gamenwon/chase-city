@@ -52,7 +52,8 @@ function placePop(pop) {
 // held the line about half the time, so the boss's arrival (it comes in
 // out of sight) was not shown at all in 23 of 65 spawns (bots, 114 runs).
 export const CALLOUT_SECONDS = 1.8;
-export const CALLOUT_ALERTS = Object.freeze(["destroyer", "wanted"]);
+// (9th round: a SUPPLY - the item a new police level hands out - too.)
+export const CALLOUT_ALERTS = Object.freeze(["destroyer", "wanted", "supply"]);
 export function chaosLine(sim) {
   const c = sim.chaos;
   if (!c) return { text: "", kind: "" };
@@ -479,7 +480,7 @@ export class Interface {
   }
   show(eyebrow, title, message, button) {
     this.overlay.hidden = false;
-    this.overlay.classList.remove("chaos-res");
+    this.overlay.classList.remove("chaos-res", "chaos-clear");
     document.body.classList.remove("playing");
     this.elements.eyebrow.textContent = eyebrow;
     this.elements.title.textContent = title;
@@ -571,10 +572,15 @@ export class Interface {
   chaosResult(sim, info = {}) {
     const c = sim.chaos, e = this.elements;
     const busted = sim.result === "arrested";
-    const why = busted
-      ? sim.pin?.trapped ? "경찰차에 막혀 빠져나오지 못했습니다." : "포위에서 빠져나오지 못했습니다."
-      : "차량 내구도가 모두 소진됐습니다.";
-    this.show(busted ? "BUSTED!" : "WRECKED!", busted ? "체포됨" : "차량 파괴", why, "RETRY →");
+    // (9th round: CHAOS MODE survived to the end of its clock.)
+    const cleared = sim.result === "success";
+    const why = cleared
+      ? `${formatTime(sim.elapsed)} 생존 · CHAOS CLEAR 보너스 +${(sim.coinStats?.clear || 0).toLocaleString("ko-KR")} 코인`
+      : busted
+        ? sim.pin?.trapped ? "경찰차에 막혀 빠져나오지 못했습니다." : "포위에서 빠져나오지 못했습니다."
+        : "차량 내구도가 모두 소진됐습니다.";
+    this.show(cleared ? "CHAOS CLEAR!" : busted ? "BUSTED!" : "WRECKED!", cleared ? "끝까지 살아남았습니다" : busted ? "체포됨" : "차량 파괴", why, "RETRY →");
+    this.overlay.classList.toggle("chaos-clear", cleared);
     e["chaos-result"].hidden = false;
     this.overlay.classList.add("chaos-res");
     const set = (id, v) => (document.getElementById(id).textContent = v);
@@ -600,9 +606,13 @@ export class Interface {
     if (run) {
       set("cr-wanted", `LV ${run.stage.index + 1}`);
       set("cr-missions", run.completed);
+      // (No sub-missions in this build: the row is left out.)
+      document.getElementById("cr-missions").parentElement.hidden = !run.missions && !run.completed;
       set("cr-buildings", c.counts.buildings || 0);
       const b = info.chaosBest || {};
-      const fmt = (r) => (r ? `${r.score.toLocaleString("en-US")} (${r.missions}개)` : "-");
+      // (A best: its score and how the run ended - CLEAR, or how long it
+      // lasted; an older record with missions keeps its count.)
+      const fmt = (r) => (r ? `${r.score.toLocaleString("en-US")} (${r.cleared ? "CLEAR" : r.missions ? `${r.missions}개` : formatTime(r.time || 0)})` : "-");
       set("cr-map-best", fmt(b.map));
       set("cr-veh-best", fmt(b.vehicle));
       // (8th round: the coins for staying free and for destruction, the

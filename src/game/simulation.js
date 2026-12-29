@@ -1343,7 +1343,8 @@ export class Simulation {
       if (c.state !== "active") {
         c.wreckAge += dt;
         if (
-          c.wreckAge >= CONFIG.respawnSeconds &&
+          // (CHAOS MODE: the stage's own replacement delay.)
+          c.wreckAge >= (this.chaosRun?.stage.respawn ?? CONFIG.respawnSeconds) &&
           this.elapsed >= (c.respawnRetryAt || 0)
         ) {
           const spawn = this.navigation.spawn(

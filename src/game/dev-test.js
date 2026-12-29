@@ -89,6 +89,8 @@ export function devConditions(sim, extra = {}) {
     elapsed: Math.round((sim?.elapsed || 0) * 10) / 10,
     mission: run?.current?.id ?? null,
     stage: run ? run.stage.index + 1 : null,
+    // (9th round: the CHAOS run's length, s; 0 = no clock.)
+    chaosLength: run ? run.length : null,
     police: { onRoad: sim?.police?.filter((q) => q.state === "active").length ?? 0, total: sim?.police?.length ?? 0 },
     boss: sim?.destroyer && sim.destroyer.state !== "wrecked" ? 1 : 0,
     wrecks: sim?.wrecks?.length ?? 0,
