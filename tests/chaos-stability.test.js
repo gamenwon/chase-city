@@ -320,9 +320,18 @@ test("wrecked or arrested on the step the goal is reached: the result wins, no e
       if (!force(s, id)) continue;
       const m = r.current, before = r.completed;
       achieve(s);
-      if (how === "destroyed") s.hp = 0;
+      // (9th round: the car is put down by hand at the goal, and a repair
+      // toolbox in reach there mended it from 0 HP before the wreck was
+      // decided - about 1 file run in 15. In play the HP only reaches 0
+      // inside a step, whose end decides the result at once. The boxes
+      // are put out of play for this one step.)
+      if (how === "destroyed") {
+        s.hp = 0;
+        for (const q of s.repairs || []) q.taken ||= "test";
+      }
       else s.arrest = 99;
       step(s);
+      for (const q of s.repairs || []) if (q.taken === "test") q.taken = false;
       if (!s.result) s.result = "arrested"; // (an arrest is decided over time)
       step(s, 5);
       assert.equal(r.completed, before, `${how} ${id}: not completed after the result`);
