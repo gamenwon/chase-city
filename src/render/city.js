@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { look } from "./view-test.js";
 import { civilianCarGeometry } from "./kit.js";
 import { trafficGeometry, TRAFFIC_TYPES, PORT_TRAFFIC } from "./cartoon.js";
 // Civilian traffic types (cartoon redesign) and how common each is: the
@@ -461,12 +462,12 @@ export class CityLifeRenderer {
         const full = t.state === "wreck" ? Math.PI : Math.PI * 2;
         const a = full * (1 - (1 - ft) * (1 - ft));
         roll = a * (t.flip.side || 1);
-        hop += Math.sin(ft * Math.PI) * t.flip.h + 1.45 * (1 - Math.cos(a)) / 2;
+        hop += Math.sin(ft * Math.PI) * t.flip.h + 1.45 * look.car * (1 - Math.cos(a)) / 2;
         if (ft >= 1 && t.state === "wreck") t.upside = true;
         if (ft >= 1) t.flip = null;
       } else if (t.upside) {
         roll = Math.PI;
-        hop += 1.45;
+        hop += 1.45 * look.car;
       }
       // On the hill road: on the road surface, nose up or down with it.
       let gy = 0, pitch = 0;
@@ -479,7 +480,7 @@ export class CityLifeRenderer {
       }
       this.e.set((wreck ? 0.12 : 0) + pitch, t.angle + (t.pop != null ? 0.5 * Math.min(1, (now - t.pop) / 0.7) : 0), roll, "YXZ");
       this.q.setFromEuler(this.e);
-      this.m.compose(this.v.set(t.x, Math.max(t.y || 0, gy) + hop, t.z), this.q, this.s.set(1, t.burned ? 0.9 : 1, 1));
+      this.m.compose(this.v.set(t.x, Math.max(t.y || 0, gy) + hop, t.z), this.q, this.s.set(1, t.burned ? 0.9 : 1, 1).multiplyScalar(look.car));
       mesh.setMatrixAt(slot, this.m);
       if (recolor) {
         // (The type carries its own paint; the instance colour only
@@ -497,12 +498,12 @@ export class CityLifeRenderer {
       if (stage === 1 && since > 6) continue;
       // Smoke: more, darker and taller with each stage.
       const puffs = [0, 1, 2, 3, 4, 3][stage];
-      const engine = stage < 4 || t.burned ? 1.3 : 0.6;
+      const engine = (stage < 4 || t.burned ? 1.3 : 0.6) * look.car;
       for (let k = 0; k < puffs && smoke < SMOKE_MAX; k++) {
         const age = ((now + (t.id % 7) * 0.37) * (0.45 + stage * 0.05) + k / puffs) % 1;
         const rise = 1.2 + stage * 0.7;
         this.m.compose(
-          this.v.set(t.x + fx * engine + Math.sin(age * 9 + t.id) * 0.4 + age * 0.8, 1.1 + age * rise * 2.2, t.z + fz * engine + Math.cos(age * 7 + t.id) * 0.3),
+          this.v.set(t.x + fx * engine + Math.sin(age * 9 + t.id) * 0.4 + age * 0.8, 1.1 * look.car + age * rise * 2.2, t.z + fz * engine + Math.cos(age * 7 + t.id) * 0.3),
           this.q.identity(),
           this.s.setScalar((0.5 + age * (1 + stage * 0.35)) * (stage >= 3 ? 1.25 : 1)),
         );
@@ -529,7 +530,7 @@ export class CityLifeRenderer {
         size = 0.8;
       }
       for (let k = 0; k < spots && flames < FLAME_MAX; k++) {
-        const [lx, lz, h] = FIRE_SPOTS[k];
+        const [lx, lz, h] = FIRE_SPOTS[k].map((v) => v * look.car);
         const f = 0.75 + 0.25 * Math.sin(now * (17 + k * 3) + t.id * 1.7) + 0.12 * Math.sin(now * 31 + k);
         const x = t.x + fx * lz + rx * lx, z = t.z + fz * lz + rz * lx, y = (t.y || 0) + hop + h;
         this.q.setFromAxisAngle(this.v.set(0, 1, 0), now * 2 + k);

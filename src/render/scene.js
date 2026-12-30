@@ -30,7 +30,7 @@ import { separatePlates } from "./hp-plate.js";
 import { ChaosRenderer } from "./chaos.js";
 import { TOON_MODELS, policeSuv } from "./toon-vehicles.js";
 import { loadLow, buildLow } from "./vehicles/low.js";
-import { viewTest } from "./view-test.js";
+import { look, setLook, sizeVehicle } from "./view-test.js";
 import { PLAYER_MODELS, policeCar as cartoonPolice, policeArmored } from "./cartoon.js";
 import { BuildingCellsRenderer } from "./cells.js";
 import { LocationsRuntime } from "../preview/locations/runtime.js";
@@ -112,7 +112,7 @@ export class CityRenderer {
     // current car is on the road until it is there.)
     this.starterDesign = null;
     if (options.starter) this.setStarterDesign(options.starter);
-    this.look = viewTest();
+    setLook();
     // Approved art kit: magenta muscle car, black-and-white interceptors.
     this.player = playerCar();
     this.scene.add(this.player);
@@ -402,23 +402,23 @@ export class CityRenderer {
     }
     this.scene.add(this.player);
   }
-  // A test look (view-test.js): the car's drawn size and how close the
+  // A test look (view-test.js): the vehicles' drawn size and how close the
   // picture is. Zoomed, the picture has a camera of its own, following the
   // game's (cameraRig.camera), which the rules go on using.
   setViewTest(id) {
-    this.look = viewTest(id);
-    this.camera = this.look.zoom === 1 ? this.cameraRig.camera : (this.zoomed ||= new THREE.PerspectiveCamera());
-    this.cameraRig.viewZoom = this.look.zoom;
+    setLook(id);
+    this.camera = look.zoom === 1 ? this.cameraRig.camera : (this.zoomed ||= new THREE.PerspectiveCamera());
+    this.cameraRig.viewZoom = look.zoom;
     this.safeKey = null; // (the HUD-free area read again)
     this.measureSafeArea(true);
-    this.night.playerSize = this.repairs.playerSize = this.look.car;
+    this.locations?.vehicles?.list.forEach((v) => this.locations.vehicles.pose(v)); // (posed only when they move)
     this.syncCamera();
   }
   syncCamera() {
     const c = this.cameraRig.camera;
     if (this.camera === c) return;
     this.camera.copy(c, false);
-    this.camera.zoom = c.zoom * this.look.zoom;
+    this.camera.zoom = c.zoom * look.zoom;
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld(true);
   }
@@ -579,7 +579,7 @@ export class CityRenderer {
     // (Monster truck up on a wreck: lifted and tilted to its wheels, climb.js.)
     this.player.position.set(p.x, (p.y || 0) + (p.climbY || 0), p.z);
     // (GIANT: the whole truck, wheels and all, at its current size.)
-    this.player.scale.setScalar((this.player.userData.baseScale || 1) * (sim.vehicleScale || 1) * this.look.car);
+    this.player.scale.setScalar((this.player.userData.baseScale || 1) * (sim.vehicleScale || 1) * look.car);
     this.player.rotation.order = "YXZ"; // yaw, then pitch and roll in the car's frame
     this.player.rotation.y = p.angle;
     // Nose up off a ramp, down for the landing (jumps.js).
@@ -624,7 +624,8 @@ export class CityRenderer {
         c.state === "wreck"
           ? wreckPose(c.wreckAge)
           : { y: 0, pitch: 0, roll: 0 };
-      mesh.position.set(c.x, pose.y + (c.y || 0), c.z);
+      mesh.position.set(c.x, pose.y * look.car + (c.y || 0), c.z);
+      sizeVehicle(mesh);
       // Off a dirt ramp: pitched in the car's own frame (yaw first).
       const jp = c.state === "active" ? jumpPitch(c) : 0;
       mesh.rotation.order = jp ? "YXZ" : "XYZ";

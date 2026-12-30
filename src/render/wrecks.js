@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { look } from "./view-test.js";
 import { CONFIG } from "../game/config.js";
 
 // V1.8: a wreck is the burnt-out police car itself, resting on its roof in
@@ -210,6 +211,7 @@ export class WreckRenderer {
       // (On the surface it lies on: a deck, a slope, the street. A wreck
       // can be shoved, or drop with a fallen deck span.)
       slot.group.position.set(w.x, w.y || 0, w.z);
+      slot.group.scale.setScalar(look.car);
       const reentered = !slot.group.visible;
       if (!slot.group.parent) this.scene.add(slot.group);
       slot.group.visible = true;

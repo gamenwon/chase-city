@@ -8,6 +8,7 @@
 // fifth blows it up (the explosion and the burnt-out wreck are the
 // ordinary ones: effects.js, WreckRenderer). No marker once it is gone.
 import * as THREE from "three";
+import { look, sizeVehicle } from "./view-test.js";
 import { targetCar } from "./cartoon.js";
 import { wreckPose } from "./wrecks.js";
 import { CONFIG } from "../game/config.js";
@@ -197,10 +198,11 @@ class CarrierView {
     this.group.visible = true;
     this.group.position.set(t.x, t.y || 0, t.z);
     const wrecked = t.state === "wrecked";
+    sizeVehicle(this.car);
     if (wrecked) {
       const age = now - t.wreckedAt;
       const pose = wreckPose(age);
-      this.car.position.y = pose.y;
+      this.car.position.y = pose.y * look.car;
       this.car.rotation.set(pose.pitch, t.angle, pose.roll);
       this.car.visible = age < CONFIG.wreckSeconds;
       this.badge.visible = this.ring.visible = false;
@@ -214,7 +216,7 @@ class CarrierView {
         this.shown = c.stock;
         this.drawBadge(c.stock);
       }
-      this.badge.position.y = 6.1 + 0.2 * Math.sin(now * 4 + c.id);
+      this.badge.position.y = 6.1 * look.car + 0.2 * Math.sin(now * 4 + c.id);
       if (this.car.userData.coin) this.car.userData.coin.rotation.y = now * 1.6;
       this.ring.scale.setScalar(1 + 0.1 * Math.sin(now * 6 + c.id));
     }

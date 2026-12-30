@@ -12,7 +12,7 @@ const NOTE = {
   high: "전시용 모델입니다. 끌어서 돌리고, 휠이나 두 손가락으로 확대합니다.",
   low: "인게임용 모델입니다. 가까이 보면 단순하지만, 게임에서는 작게만 보입니다.",
   pair: "세 대가 같은 카메라, 조명, 거리로 함께 돌아갑니다.",
-  size: "A 기존 그대로, B 차량 125%, C 차량 115%와 카메라 110%. 주행 중에도 바로 바꿀 수 있습니다. 화면 좌우를 누르거나 ← → 키로 방향을 바꿉니다.",
+  size: "A 기존 그대로, B 모든 차량 125%, C 모든 차량 115%와 카메라 110%. 주행 중에도 바로 바꿀 수 있습니다. 화면 좌우를 누르거나 ← → 키로 방향을 바꿉니다.",
   images: "상점, 차량 선택, 해금 화면에 쓸 투명 배경 이미지입니다. 배경색을 바꿔 확인할 수 있습니다.",
   game: "실제 게임 엔진과 카메라 그대로이며, 확대는 같은 각도에서 당겨 본 화면입니다. 주행 중에는 화면 좌우를 누르거나 ← → 키로 방향을 바꿉니다.",
 };
@@ -195,7 +195,7 @@ $("#hull").onclick = () => resize({ hull: !size.hull });
 // (The run stops, so the three pictures are the same moment.)
 $("#still").onclick = () => (resize({ drive: false, hold: true }), view?.contentWindow.postMessage({ type: "starter-stills" }, "*"));
 $("#stills-close").onclick = () => ($("#stills").hidden = true);
-const SIZE_NAME = { A: "A 기존", B: "B 차량 125%", C: "C 차량 115%, 카메라 110%" };
+const SIZE_NAME = { A: "A 기존", B: "B 모든 차량 125%", C: "C 모든 차량 115%, 카메라 110%" };
 function showStills({ images, near }) {
   $("#stills-row").className = screen;
   const figure = ([id, src]) => {

@@ -10,6 +10,7 @@
 // vehicle's mass; the vehicle is shoved by the car's. A 6 t excavator
 // barely moves, a sedan slides away. Damage counts once per hit (0.5 s).
 import * as THREE from "three";
+import { look } from "../../render/view-test.js";
 import { CONFIG } from "../../game/config.js";
 import { C, B, G, cyl, ico, add, coloredGeometry } from "./parts.js";
 import { civilianCarGeometry, CAR_SCALE } from "../../render/kit.js";
@@ -236,7 +237,7 @@ export class VehicleSystem {
   }
   pose(v) {
     this.q.setFromAxisAngle(this.UP, v.ry);
-    this.m.compose(this.v.set(v.x, v.spec.y ?? 0.05, v.z), this.q, this.s.set(1, 1, 1));
+    this.m.compose(this.v.set(v.x, v.spec.y ?? 0.05, v.z), this.q, this.s.setScalar(look.car));
     this.batch.matrix(v.ids[v.stage], this.m);
   }
   // A car (player or police) against the vehicles near it.

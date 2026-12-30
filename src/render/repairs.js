@@ -14,6 +14,7 @@
 // The smoke drifts back from the car (away from the road ahead) and stays
 // thin enough to see the car through. Pooled instanced meshes.
 import * as THREE from "three";
+import { look } from "./view-test.js";
 import { pieceGeometry, B } from "../preview/locations/parts.js";
 import { MAGNET } from "../game/magnet.js";
 import { HpPlate } from "./hp-plate.js";
@@ -134,7 +135,7 @@ export class RepairRenderer {
     if (showBar) {
       const crit = hp <= W.critical, blink = crit && Math.floor(now * 4) % 2 === 0;
       this.hpBar.draw({ k: hp / 100, color: crit ? "#ff2a2a" : "#ff9a1a", value: `${Math.ceil(hp)}%`, labelColor: crit ? "#ff5a4a" : "#ffd23a", dim: blink });
-      this.hpBar.at(p.x, (p.y || 0) + 2.4 + ((sim.vehicleScale || 1) * (this.playerSize || 1) - 1) * 2 + (sim.vehicle?.stats.climbs ? 0.6 : 0), p.z);
+      this.hpBar.at(p.x, (p.y || 0) + 2.4 + ((sim.vehicleScale || 1) * look.car - 1) * 2 + (sim.vehicle?.stats.climbs ? 0.6 : 0), p.z);
     }
     if (!sim.result && hp < W.smoke) {
       const rate = hp > W.bar ? 0.7 : hp > W.critical ? 0.2 : 0.08;

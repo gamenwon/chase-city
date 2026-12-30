@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { look } from "./view-test.js";
 import { clamp } from "../game/config.js";
 import { groundHeight } from "../game/jumps.js";
 export function trailIntensity(player) {
@@ -97,8 +98,8 @@ export class SkidMarks {
     // (On the elevated road: at the deck's height, not the street's.)
     const y = p.level > 0 ? p.y || 0 : 0;
     return [-1, 1].map((side) => ({
-      x: p.x - fx * REAR + rx * side * TRACK,
-      z: p.z - fz * REAR + rz * side * TRACK,
+      x: p.x - (fx * REAR - rx * side * TRACK) * look.car,
+      z: p.z - (fz * REAR - rz * side * TRACK) * look.car,
       y,
     }));
   }

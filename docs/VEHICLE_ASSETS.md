@@ -54,4 +54,4 @@ img.src = vehicleImage("starter", "front34");
 ## 확인용 옵션 (기본값은 모두 꺼짐)
 
 - `?starter=retro`: 게임에서 LOW 사용. `?starter=retro-high`: 비교용 HIGH.
-- `?viewtest=A|B|C`: 차량 크기와 카메라 시안 (`src/render/view-test.js`). A 기존, B 차량 125%, C 차량 115%와 화면 확대 110%. 그리기만 바뀐다. 충돌, 속도, 경찰 등장 계산은 원래 카메라와 크기를 쓴다.
+- `?viewtest=A|B|C`: 모든 차량(플레이어, 경찰, 일반, 주차, 타깃, 보스, 잔해)의 크기와 카메라 시안 (`src/render/view-test.js`). A 기존, B 모든 차량 125%, C 모든 차량 115%와 화면 확대 110%. 그리기만 바뀐다. 충돌, 속도, 경찰 등장 계산은 원래 카메라와 크기를 쓴다.

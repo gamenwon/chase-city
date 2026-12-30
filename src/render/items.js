@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { look } from "./view-test.js";
 import { shieldActive, ITEMS } from "../game/items.js";
 
 // What the items look like (game/items.js does what they do):
@@ -110,6 +111,7 @@ export class ItemEffects {
     const show = s > 0;
     for (const m of [this.bubble, this.bubbleEdge, this.bubbleRim]) m.visible = show;
     if (!show) return;
+    s *= look.car;
     const heading = sim.player.angle || 0;
     this.bubble.position.set(at.x, at.y + 1, at.z);
     this.bubble.rotation.set(0, heading, 0);
