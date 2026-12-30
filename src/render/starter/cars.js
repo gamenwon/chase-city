@@ -71,7 +71,9 @@ const lower = solid(0.007,
   ...[prof(-1.5, 0.18, -1.595, 0.42), prof(-1.595, 0.42, -1.665, 0.735), prof(-1.665, 0.735, -1.61, 0.774), prof(-1.6, 0.775, -0.6, 0.885),
     // The bonnet's outer facets, the nose's corners.
     plane([0.2, 1, -0.11], [0.5, 0.775, -1.6]), plan(-1.66, 0.785, -1.05, 0.9), plan(-1.625, 0.68, -1.5, 0.825)].map(front),
-  ...[prof(0, 0.9, 1.62, 0.93), prof(1.565, 0.929, 1.615, 0.89), prof(1.615, 0.89, 1.555, 0.46), prof(1.555, 0.46, 1.42, 0.2),
+  ...[prof(0, 0.9, 1.62, 0.93), prof(1.608, 0.842, 1.555, 0.46),
+    // The boot lid falls away like the bonnet, then folds over the lamps.
+    prof(1.24, 0.922, 1.562, 0.87), prof(1.562, 0.87, 1.608, 0.842), plane([0.16, 1, 0.16], [0.62, 0.87, 1.562]), prof(1.555, 0.46, 1.42, 0.2),
     plan(0.95, 0.905, 1.6, 0.83), plan(1.47, 0.845, 1.6, 0.7)].map(back),
   plane([0, -1, 0], [0, 0.19, 0]),
   sect(0.755, 0.19, 0.81, 0.385), sect(0.81, 0.385, 0.888, 0.675),
@@ -225,6 +227,8 @@ function details(lite) {
     const open = [...line.slice(low + 1), ...line.slice(0, low + 1)].filter((p) => p[1] >= 0.215);
     s.add(strip(D, open, 0.034, { lift: 0.007, round: 0.004 }), BLACK, S.kit, M);
   }
+  seam(A, [[0.62, 1.165], [0.62, 1.42]]);
+  seam(A, [[0, 1.165], [0.62, 1.165]]);
   // Side: rub strip with a bright insert, handle, filler cap, vents.
   line(D, [[-0.49, 0.535], [0.45, 0.535]], 0.05, KIT, S.kit, 0.016);
   line(D, [[-0.475, 0.535], [0.435, 0.535]], 0.012, CHROME, S.chrome, 0.026);
@@ -287,7 +291,7 @@ function details(lite) {
   }
 
   const n1 = s.parts.length;
-  // ---- tail: square lamps in cells, ducktail, twin pipes
+  // ---- tail: square lamps in cells, twin pipes
   const rt = -0.138, bz = 1.585;
   s.add(box(1.3, 0.014, 0.02, 0, 0.56, 1.63, 0.004), CHROME, S.chrome);
   s.add(box(0.055, 0.15, 0.05, 0.34, 0.55, 1.635, 0.012), KIT, S.satin, M);
@@ -300,8 +304,6 @@ function details(lite) {
     if (i === 2) s.add(box(0.118, 0.05, 0.034, x, 0.694, 1.56, 0.008, rt), 0xf2f4f8, S.lens, M);
     for (const k of [-1, 0, 1]) if (i < 2) s.add(box(0.112, 0.006, 0.01, x, 0.735 + k * 0.034, 1.584 + k * 0.0045, 0.002, rt), c, m, M);
   });
-  s.add(at(plate([[1.29, 0.915], [1.6, 1.035], [1.655, 1.035], [1.66, 1.01], [1.6, 0.9]], 1.44, "x", 0.012), 0, 0, 0), "paint", S.paint);
-  s.add(box(1.445, 0.016, 0.06, 0, 1.042, 1.63, 0.005), BLACK, S.satin);
   s.add(box(0.84, 0.13, 0.02, 0, 0.3, 1.45, 0.004), WELL, S.well);
   for (const x of [0.08, 0.24]) s.add(box(0.016, 0.13, 0.16, x, 0.27, 1.47, 0.005), KIT, S.kit, M);
   for (const x of [0.5, 0.6]) s.add(at(lathe([[0.03, -0.18], [0.043, -0.18], [0.045, 0.06], [0.04, 0.066], [0.035, 0.06], [0.034, -0.05], [0.001, -0.05]], 18, "z"), x, 0.215, 1.5), CHROME, S.chrome);
