@@ -25,6 +25,14 @@
 //       wrecked  durability (sim.hp) to 0 -> "destroyed"
 //       success  missions.js completeMission(sim) (the call a clear makes)
 //       busted   sim.result = "arrested" (the BUSTED hold, then the result)
+//     11th round, CHAOS open run (sim.chaosRun.open; no clock): "timeout" and
+//     "success" become an ESCAPE - the gate opened by the developer hook
+//     (chaos-open.js devOpenGate) if it is not open yet, and the car put
+//     just before the gate line heading out, so the game's own crossing
+//     check (escape.js crossedExit) ends the run. Its payout
+//     (chaosRun.payout) is then checked: coins paid = payout.total, no
+//     mission base on top, x2 = the escape bonus, a run left mid-way pays
+//     the kept share, and the r11-metrics.mjs invariants.
 //   * A rewarded-ad provider that always rewards after 0.2 s is registered
 //     (window.CHASE_CITY_AD_PROVIDER, the host hook), so CONTINUE and x2
 //     can be tested. No network, nothing is sent anywhere.
@@ -32,6 +40,7 @@
 //     car usable (no purchase), as in the automated tests.
 import fs from "node:fs";
 import pw from "/opt/node-tools/node_modules/playwright-core/index.js";
+import { payoutViolations } from "./r11-metrics.mjs";
 const { chromium, devices } = pw;
 
 const arg = (k, d) => {
@@ -187,6 +196,23 @@ async function main() {
     await page.evaluate(async (kind) => {
       const s = window.__CHASE__.sim;
       if (s.result) return;
+      // (11th round open run: a clock end or a clear is an escape through the gate.)
+      if (s.chaosRun?.open && (kind === "timeout" || kind === "success")) {
+        if (!s.chaosRun.gate) (await import("/src/game/chaos-open.js")).devOpenGate(s);
+        const e = s.escape?.exit;
+        if (e) {
+          const g = e.gate ?? 140, t = g - (e.x * e.dx + e.z * e.dz) - 3, p = s.player;
+          p.x = e.x + e.dx * t;
+          p.z = e.z + e.dz * t;
+          p.angle = Math.atan2(-e.dx, -e.dz);
+          p.vx = e.dx * 18;
+          p.vz = e.dz * 18;
+          if ("speed" in p) p.speed = 18;
+          return;
+        }
+        s.hp = 0;
+        return;
+      }
       if (kind === "wrecked") s.hp = 0;
       else if (kind === "busted") s.result = "arrested";
       else if (kind === "success") (await import("/src/game/missions.js")).completeMission(s);
@@ -199,7 +225,7 @@ async function main() {
   const runInfo = () =>
     page.evaluate(() => {
       const C = window.__CHASE__, s = C.sim;
-      return { run: s.runNumber, mission: s.missionId, map: s.mapId, car: s.vehicleId, result: s.result, runCoins: s.runCoins || 0, credits: s.credits || 0, elapsed: Math.round(s.elapsed * 10) / 10, continued: !!s.mission.continued, earnedText: document.querySelector("#result-earned")?.textContent || "" };
+      return { run: s.runNumber, mission: s.missionId, map: s.mapId, car: s.vehicleId, result: s.result, runCoins: s.runCoins || 0, credits: s.credits || 0, open: !!s.chaosRun?.open, payout: s.chaosRun?.payout ? { ...s.chaosRun.payout } : null, escapedAt: s.chaosRun?.escapedAt ?? null, elapsed: Math.round(s.elapsed * 10) / 10, continued: !!s.mission.continued, earnedText: document.querySelector("#result-earned")?.textContent || "" };
     });
   async function sample() {
     await cdp.send("HeapProfiler.collectGarbage");
@@ -280,7 +306,12 @@ async function main() {
       await waitRunning();
       const paid = await page.evaluate((run) => window.__SOAK__.pays.filter((p) => p.run === run && p.part.startsWith("coins")).reduce((a, p) => a + p.got, 0), before.run);
       note.leftRun = { run: before.run, runCoins: before.runCoins, coinsPaid: paid };
-      if (paid !== before.runCoins) checks.push({ i, problem: "coins left mid-run not paid exactly", ...note.leftRun });
+      if (before.open) {
+        // (11th round open run: a run left mid-way pays the kept share.)
+        const share = await page.evaluate(async () => (await import("/src/game/chaos-open.js")).PAYOUT.share);
+        note.leftRun.owed = Math.round(before.runCoins * share);
+        if (paid !== note.leftRun.owed) checks.push({ i, problem: "open run left mid-run: paid != kept share", ...note.leftRun });
+      } else if (paid !== before.runCoins) checks.push({ i, problem: "coins left mid-run not paid exactly", ...note.leftRun });
     }
     if (flow === "pauseIdle") {
       await drive(800);
@@ -366,10 +397,22 @@ async function main() {
     const dblPaid = pays.filter((p) => p.part === "ad-double").reduce((a, p) => a + p.got, 0);
     const parts = pays.filter((p) => p.got > 0).map((p) => p.part);
     const dupParts = parts.filter((p, k) => parts.indexOf(p) !== k);
-    if (coinsPaid !== info.runCoins) checks.push({ i, problem: "coins paid != run coins", coinsPaid, runCoins: info.runCoins });
-    if (info.result === "success" && basePaid !== info.credits) checks.push({ i, problem: "base reward paid != mission reward", basePaid, credits: info.credits });
-    if (info.result !== "success" && basePaid) checks.push({ i, problem: "base paid on a failure", basePaid });
-    if (dblPaid && dblPaid !== basePaid) checks.push({ i, problem: "x2 paid != base", dblPaid, basePaid });
+    if (info.open) {
+      // (11th round open run: the wallet gets payout.total, nothing else;
+      // x2 = the escape bonus once.)
+      const rule = await page.evaluate(async () => ({ ...(await import("/src/game/chaos-open.js")).PAYOUT }));
+      const oc = info.escapedAt != null ? "escaped" : info.result === "arrested" ? "busted" : info.result === "destroyed" ? "wrecked" : "other";
+      const v = payoutViolations(info.payout, { outcome: oc, paid: coinsPaid, runCoins: info.runCoins, rule });
+      if (v.length) checks.push({ i, problem: "open run payout", outcome: oc, v, payout: info.payout, coinsPaid });
+      if (basePaid) checks.push({ i, problem: "open run: mission base paid on top of the payout", basePaid });
+      if (dblPaid && dblPaid !== (oc === "escaped" ? info.payout?.bonus : 0)) checks.push({ i, problem: "open run: x2 paid != escape bonus", dblPaid, bonus: info.payout?.bonus });
+      note.r11 = { outcome: oc, payout: info.payout };
+    } else {
+      if (coinsPaid !== info.runCoins) checks.push({ i, problem: "coins paid != run coins", coinsPaid, runCoins: info.runCoins });
+      if (info.result === "success" && basePaid !== info.credits) checks.push({ i, problem: "base reward paid != mission reward", basePaid, credits: info.credits });
+      if (info.result !== "success" && basePaid) checks.push({ i, problem: "base paid on a failure", basePaid });
+      if (dblPaid && dblPaid !== basePaid) checks.push({ i, problem: "x2 paid != base", dblPaid, basePaid });
+    }
     if (dupParts.length) checks.push({ i, problem: "a part paid twice", dupParts });
     const wallet = await page.evaluate(() => {
       const T = window.__SOAK__;

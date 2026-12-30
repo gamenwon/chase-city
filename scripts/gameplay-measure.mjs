@@ -97,6 +97,8 @@
 //                  before 240 s
 //   idle           exploit probe: no input at all
 //   +noitem        (with any of them) never presses an item button
+//   +chaos         (with any of them) goes to break buildings when it has
+//                  nothing else to go to (the core branch's flag, same logic)
 // The open run never ends by itself: give such matrices an explicit --cap
 // (e.g. 300) and read "capped" as "still running at the cap".
 // Report: scripts/chaos-r11-report.mjs LABEL=DIR ... (R9/R10 vs R11).
@@ -285,6 +287,33 @@ function makeBot(kindFull, seed, T) {
   // farm) or the "idle" bot (no input). Only read while an open CHAOS run
   // (sim.chaosRun.open) is on, except idle / farm's local roaming.
   const NOITEM = flags.includes("noitem");
+  // ("+chaos", the core branch's destruction-seeking flag, same logic: with
+  // nothing to go to - no guide target, the escape gate shut or not taken
+  // by the policy - the bot goes to break things, as a CHAOS player does:
+  // a building 25-130 m off (rammed until it falls, or given up after
+  // 14 s), an item crate only when it is within 40 m.)
+  const CHAOS = flags.includes("chaos");
+  let wreckGoal = null;
+  const destructGoal = (sim) => {
+    const p = sim.player, seen = sim.chaos?.seen;
+    if (wreckGoal && (seen?.has(`building:${wreckGoal.i}`) || sim.elapsed - wreckGoal.at > 14)) wreckGoal = null;
+    if (!wreckGoal) {
+      const bs = sim.layout.buildings;
+      let best = null, bd = Infinity;
+      for (let k = 0; k < 24; k++) {
+        const i = Math.floor(rand() * bs.length), b = bs[i];
+        if (!b || b.level || seen?.has(`building:${i}`) || (wreckGoal?.skip || []).includes(i)) continue;
+        const d = Math.hypot(b.x - p.x, b.z - p.z);
+        if (d < 25 || d > 130) continue;
+        const sc = d + rand() * 30;
+        if (sc < bd) (bd = sc), (best = { i, x: b.x, z: b.z, at: sim.elapsed });
+      }
+      wreckGoal = best;
+    }
+    if (!wreckGoal) return null;
+    const d = Math.hypot(wreckGoal.x - p.x, wreckGoal.z - p.z);
+    return { x: wreckGoal.x, z: wreckGoal.z, moving: d < 26 };
+  };
   const policy = policyOf(kindFull);
   const pol = { committed: false, decidedAt: null, levelAtDecision: null, start: null, action: null, highSince: null };
   const rand = rng(seed * 7 + 1);
@@ -361,6 +390,7 @@ function makeBot(kindFull, seed, T) {
     const going = dec?.action === "escape" && gate;
     const center = dec?.action === "local" ? (dec.center === "gate" ? gate : pol.start) : null;
     let goal = going ? openGateGoal(sim, gate) : goalOf(sim, smart, mem, dec && !going ? gate : null);
+    if (CHAOS && sim.chaosRun && !going && ((dec && dec.action !== "escape") || sim.escape?.phase !== "open") && (!goal || (sim.pickups?.length && !sim.mission?.definition?.guide?.(sim) && Math.hypot(goal.x - p.x, goal.z - p.z) > 40))) goal = destructGoal(sim) || goal;
     // (A local policy: a goal outside its area is dropped for local roaming.)
     if (goal && center && !goal.gate && Math.hypot(goal.x - center.x, goal.z - center.z) > dec.radius) goal = null;
     if (!goal && center && wander && Math.hypot(wander.x - center.x, wander.z - center.z) > dec.radius) wander = null;
@@ -695,7 +725,9 @@ function r11End(X, s, rt, bot, { chainLinks, coinsTotal, rule }) {
       byCause: w?.byCause ? Object.fromEntries(Object.entries(w.byCause).map(([k, v]) => [k, r1(v || 0)])) : null,
       bins: X.track.bins,
     },
-    score: Math.round(s.chaos?.score || 0), counts: { ...(s.chaos?.counts || {}) },
+    score: Math.round(s.chaos?.score || 0), counts: { ...(s.chaos?.counts || {}) }, scoreBy: s.chaos?.scoreBy ? { ...s.chaos.scoreBy } : null,
+    climbs: s.stats?.crushedByPlayer || 0, climbedCordon: s.stats?.climbedCordon ?? null, cordons: s.cordonId || 0,
+    crates: run.crates ? { ...run.crates } : null,
     collapsed: rt.buildingCollapse?.stats?.collapsed ?? 0, chainLinks, chainExplosions: s.stats?.chainExplosions || 0,
     bins: X.bins,
     items: { sources: itemSources(log), log: log.slice(0, 60), grants: log.reduce((x, e) => x + (e.amount || 1), 0) },
