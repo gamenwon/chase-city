@@ -1,0 +1,54 @@
+// Look of the sculpted cars: what they reflect and their one material.
+import * as THREE from "three";
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// What the paint and glass mirror: a crisp bright horizon over a dark
+// road, a deep sky and one long light overhead. High contrast, so the
+// clear coat reads as gloss without washing the colour out. Rendered once.
+export function glossEnvironment(renderer) {
+  const scene = new THREE.Scene(), geo = new THREE.SphereGeometry(10, 48, 48);
+  const p = geo.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
+  const zenith = new THREE.Color(0x3f6fb5), haze = new THREE.Color(0xfff1e2).multiplyScalar(1.15), road = new THREE.Color(0x17151c), far = new THREE.Color(0x3b3640);
+  for (let i = 0; i < p.count; i++) {
+    const h = p.getY(i) / 10;
+    if (h >= 0) c.copy(haze).lerp(zenith, clamp(h * 2.4, 0, 1) ** 0.7);
+    else c.copy(far).lerp(road, clamp(-h * 3, 0, 1));
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  scene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const lamp = (x, y, z, w, h, k) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff8ee).multiplyScalar(k), side: THREE.DoubleSide }));
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    scene.add(m);
+  };
+  lamp(-3.4, 7.2, 0, 1.2, 9, 8);
+  lamp(4.6, 6.2, 0, 0.7, 8, 5);
+  const gen = new THREE.PMREMGenerator(renderer), tex = gen.fromScene(scene, 0).texture;
+  gen.dispose();
+  return tex;
+}
+// The one material of a sculpted car.
+export function sculptMaterial(env, { intensity = 0.55 } = {}) {
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, envMap: env, roughness: 1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02 });
+  m.envMapIntensity = intensity;
+  m.userData.env = intensity;
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec4 aSurf;\nvarying vec4 vSurf;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vSurf = aSurf;");
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec4 vSurf;")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vSurf.x;")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vSurf.y;")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * vSurf.w;")
+      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n  material.clearcoat = vSurf.z;");
+  };
+  m.customProgramCacheKey = () => "sculpt1";
+  return m;
+}
+// Its window glass: smoked, see-through, mirroring the same surroundings.
+export function glassMaterial(env, opacity = 0.5) {
+  return new THREE.MeshStandardMaterial({ color: 0x0c141c, envMap: env, envMapIntensity: 0.9, roughness: 0.05, metalness: 0, transparent: true, opacity, depthWrite: false });
+}

@@ -226,7 +226,7 @@ export class NightLights {
     for (const [car, key] of cars) {
       if (nd >= 128 || nb >= 64) break;
       const y0 = car.y || 0;
-      const spot = lampSpot(key);
+      const spot = (car === sim.player && this.playerLamps) || lampSpot(key);
       e.set(jumpPitch(car) || 0, car.angle, 0);
       this.q.setFromEuler(e);
       car4.compose(this.v.set(car.x, y0, car.z), this.q, this.s.set(1, 1, 1));

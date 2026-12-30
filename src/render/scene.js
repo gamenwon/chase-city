@@ -29,6 +29,7 @@ import { RepairRenderer } from "./repairs.js";
 import { separatePlates } from "./hp-plate.js";
 import { ChaosRenderer } from "./chaos.js";
 import { TOON_MODELS, policeSuv } from "./toon-vehicles.js";
+import { buildStarter, loadStarter, starterModel, STARTER_IDS, sculptMaterial, glossEnvironment } from "./starter/model.js";
 import { PLAYER_MODELS, policeCar as cartoonPolice, policeArmored } from "./cartoon.js";
 import { BuildingCellsRenderer } from "./cells.js";
 import { LocationsRuntime } from "../preview/locations/runtime.js";
@@ -103,6 +104,12 @@ export class CityRenderer {
     // V1.9: street trees, lamps, signs and bins are interactive city props
     // (src/game/city.js), drawn by CityLifeRenderer.
     this.batchStatic();
+    // Vehicle polish (in review, not approved): the STARTER proposal to draw
+    // instead of the current one. None unless asked for (?starter=retro).
+    // (Its model is a file of its own, fetched only then; the current car
+    // is on the road until it is there.)
+    this.starterDesign = null;
+    if (options.starter) this.setStarterDesign(options.starter);
     // Approved art kit: magenta muscle car, black-and-white interceptors.
     this.player = playerCar();
     this.scene.add(this.player);
@@ -376,7 +383,9 @@ export class CityRenderer {
     if (this.playerModelId === id) return;
     this.playerModelId = id;
     const old = this.player;
-    this.player = (this.gfx.on && this.gfx.vehicle(id)) || make();
+    const proposal = id === "starter" && this.starterDesign;
+    this.player = proposal ? this.starterProposal(proposal) : (this.gfx.on && this.gfx.vehicle(id)) || make();
+    this.night.playerLamps = proposal ? this.player.children[0].userData.lamps : null;
     // (The model's own approved size, e.g. the MINI at 0.672: GIANT and any
     // other size change multiply it, never replace it.)
     this.player.userData.baseScale = this.player.scale.x || 1;
@@ -388,6 +397,25 @@ export class CityRenderer {
       disposeCarModel(old);
     }
     this.scene.add(this.player);
+  }
+  // A STARTER proposal (render/starter): look only, nothing in the game
+  // rules reads the model. Its one material is made on first use.
+  starterProposal(design) {
+    this.sculptMat ||= sculptMaterial(glossEnvironment(this.renderer));
+    this.sculptMat.envMapIntensity = this.sculptMat.userData.env * (this.tod === "night" ? 0.35 : 1);
+    return buildStarter(starterModel(design, this.cameraRig.phone), { material: this.sculptMat });
+  }
+  async setStarterDesign(design) {
+    const want = (this.starterWanted = STARTER_IDS.includes(design) ? design : null);
+    try {
+      if (want) await loadStarter(starterModel(want, this.cameraRig.phone));
+    } catch (error) {
+      console.warn("[CHASE CITY] starter look", error);
+      return;
+    }
+    if (this.starterWanted !== want) return; // (another one chosen meanwhile)
+    this.starterDesign = want;
+    this.playerModelId = null; // (rebuilt on the next frame)
   }
   // Core recovery pass: the stable build's locations and all their
   // destruction run in the game, rebuilt for every new generated city.
