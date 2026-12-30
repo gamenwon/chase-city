@@ -1258,6 +1258,10 @@ body.in-menu #final-countdown { visibility: hidden; }
    the text is centred, so where it fits it sits exactly where it did; a
    tall phone's list does not start to scroll for a few pixels of padding.) */
 #home-missions .hm-card { padding-top: 0; padding-bottom: 0; }
+/* (And the text block may reach into the card's 1px border, as it already
+   did on some tall phones, before the list starts to scroll: a 393x780
+   phone keeps its unscrolled list. Equal margins: the text does not move.) */
+#home-missions .hm-text { margin-block: -1px; }
 .hm-card {
   width: 100%; height: 100%; min-height: 44px;
   display: flex; align-items: center; gap: 10px; text-align: left;
