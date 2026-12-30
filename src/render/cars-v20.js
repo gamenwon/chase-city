@@ -306,14 +306,14 @@ export function supercarV20() {
 // MINI: a blue two-box city hatch, upright and short.
 export function miniV20() {
   const g = new THREE.Group(), BLU = PAINT.blue;
-  const W = 0.98, zf = -1.7, zb = 1.66, r = 0.38, wf = -1.1, wr = 1.06, ar = r + 0.07, sill = 0.27, belt = 1.02;
-  prism(g, [[zf, 0.44], [zf, 0.84], [zf + 0.1, 0.92], [-0.88, belt], [zb - 0.04, belt], [zb, belt - 0.06], [zb, 0.44], [zb - 0.1, sill], ...arch(wr, r, ar, sill), ...arch(wf, r, ar, sill), [zf + 0.1, sill]], -W + 0.05, W - 0.05, BLU, { bevel: 0.06 });
-  box(g, 1.3, 0.6, 2.9, 0x101116, 0, 0.22, 0);
+  const W = 0.98, zf = -1.47, zb = 1.43, r = 0.38, wf = -0.88, wr = 0.84, ar = r + 0.07, sill = 0.27, belt = 1.02;
+  prism(g, [[zf, 0.44], [zf, 0.84], [zf + 0.1, 0.92], [-0.72, belt], [zb - 0.04, belt], [zb, belt - 0.06], [zb, 0.44], [zb - 0.1, sill], ...arch(wr, r, ar, sill), ...arch(wf, r, ar, sill), [zf + 0.1, sill]], -W + 0.05, W - 0.05, BLU, { bevel: 0.06 });
+  box(g, 1.3, 0.6, 2.5, 0x101116, 0, 0.22, 0);
   flare(g, wf, r, ar, 0.09, W - 0.05, 0.05, 0x24262c, sill + 0.02);
   flare(g, wr, r, ar, 0.09, W - 0.05, 0.05, 0x24262c, sill + 0.02);
   for (const s of [-1, 1]) {
-    box(g, 0.05, 0.13, 1.18, 0x24262c, s * (W - 0.04), sill, -0.02);
-    box(g, 0.03, 0.05, 1.16, SEAM, s * (W - 0.04), 0.66, -0.02);
+    box(g, 0.05, 0.13, 0.78, 0x24262c, s * (W - 0.04), sill, -0.02);
+    box(g, 0.03, 0.05, 0.78, SEAM, s * (W - 0.04), 0.66, -0.02);
     box(g, 0.46, 0.27, 0.05, SEAM, s * 0.62, 0.55, zf - 0.02);
     glow(g, 0.34, 0.2, s * 0.64, 0.585, zf - 0.045, 0xfff0b8);
     glow(g, 0.24, 0.05, s * 0.6, 0.41, zf - 0.13, 0xff9a2a, { emissive: 0xff7a10, emissiveIntensity: 0.7 });
@@ -327,20 +327,20 @@ export function miniV20() {
     hexa(g, [v3(-W + 0.14, 0.31, z0), v3(W - 0.14, 0.31, z0), v3(W, 0.31, z1), v3(-W, 0.31, z1), v3(-W + 0.14, 0.52, z0), v3(W - 0.14, 0.52, z0), v3(W, 0.52, z1), v3(-W, 0.52, z1)], 0x24262c);
   box(g, 0.4, 0.12, 0.03, 0xe6e2d4, 0, 0.6, zb + 0.01);
   // White bonnet stripes.
-  for (const s of [-1, 1]) hexa(g, [v3(s * 0.12, 0.925, zf + 0.12), v3(s * 0.3, 0.925, zf + 0.12), v3(s * 0.3, belt + 0.004, -0.9), v3(s * 0.12, belt + 0.004, -0.9), v3(s * 0.12, 0.94, zf + 0.12), v3(s * 0.3, 0.94, zf + 0.12), v3(s * 0.3, belt + 0.018, -0.9), v3(s * 0.12, belt + 0.018, -0.9)], PAINT.white);
-  house(g, { y0: belt - 0.03, y1: 1.72, f0: -0.86, f1: -0.4, b0: zb - 0.06, b1: 1.3, w0: 0.88, w1: 0.74, paint: BLU, posts: [[0.44, 0.5]], cPost: 0.14, rail: 0.1, slab: 0.06 });
+  for (const s of [-1, 1]) hexa(g, [v3(s * 0.12, 0.925, zf + 0.12), v3(s * 0.3, 0.925, zf + 0.12), v3(s * 0.3, belt + 0.004, -0.74), v3(s * 0.12, belt + 0.004, -0.74), v3(s * 0.12, 0.94, zf + 0.12), v3(s * 0.3, 0.94, zf + 0.12), v3(s * 0.3, belt + 0.018, -0.74), v3(s * 0.12, belt + 0.018, -0.74)], PAINT.white);
+  house(g, { y0: belt - 0.03, y1: 1.72, f0: -0.7, f1: -0.26, b0: zb - 0.06, b1: 1.08, w0: 0.88, w1: 0.74, paint: BLU, posts: [[0.44, 0.5]], cPost: 0.14, rail: 0.1, slab: 0.06 });
   // Roof stripes, a small hatch spoiler.
-  for (const s of [-1, 1]) box(g, 0.18, 0.02, 1.46, PAINT.white, s * 0.21, 1.775, 0.45);
-  hexa(g, [v3(-0.7, 1.7, 1.2), v3(0.7, 1.7, 1.2), v3(0.68, 1.7, 1.52), v3(-0.68, 1.7, 1.52), v3(-0.68, 1.78, 1.2), v3(0.68, 1.78, 1.2), v3(0.66, 1.76, 1.54), v3(-0.66, 1.76, 1.54)], BLU);
-  mirrors(g, 0.86, belt, -0.62, BLU, 0.95);
-  doors(g, W - 0.05, sill + 0.1, belt - 0.03, [-0.62, 0.52], 0.38, 0.84);
+  for (const s of [-1, 1]) box(g, 0.18, 0.02, 1.12, PAINT.white, s * 0.21, 1.775, 0.41);
+  hexa(g, [v3(-0.7, 1.7, 0.98), v3(0.7, 1.7, 0.98), v3(0.68, 1.7, 1.3), v3(-0.68, 1.7, 1.3), v3(-0.68, 1.78, 0.98), v3(0.68, 1.78, 0.98), v3(0.66, 1.76, 1.32), v3(-0.66, 1.76, 1.32)], BLU);
+  mirrors(g, 0.86, belt, -0.48, BLU, 0.95);
+  doors(g, W - 0.05, sill + 0.1, belt - 0.03, [-0.46, 0.5], 0.36, 0.84);
   for (const s of [-1, 1]) for (const z of [wf, wr]) rim(g, s * (W - 0.15), z, r, 0.3, { color: 0xa6acb5, spokes: 6 });
   g.userData.lamps = { head: [0.64, 0.68, zf - 0.07], tail: [0.8, 0.75, zb + 0.04] };
   g.userData.belt = belt;
   bake(g);
-  // (The smallest car, like its collision radius: 1.4 m wide.)
+  // (The MINI's approved size: 0.672, about 1.3 x 1.8 m, the smallest car.)
   const out = scaled(g);
-  out.scale.setScalar(0.72);
+  out.scale.setScalar(0.672);
   return out;
 }
 
