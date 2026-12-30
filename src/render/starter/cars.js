@@ -55,12 +55,12 @@ const WHEELS = [{ z: -0.9, r: 0.295, width: 0.2, x: 0.765 }, { z: 0.86, r: 0.295
 const arch = (w, g = 0) => [[-0.36 - g, -0.3], [-0.345 - g, 0.12 + g * 0.4], [-0.2 - g * 0.4, 0.335 + g], [0.2 + g * 0.4, 0.335 + g], [0.345 + g, 0.12 + g * 0.4], [0.36 + g, -0.3]].map(([a, b]) => [w.z + a, w.r + b]);
 // Openings of the greenhouse: side windows (z, y), screens (x, y).
 const WIN = {
-  door: [[-0.47, 0.95], [-0.14, 1.565], [0.3, 1.565], [0.32, 0.95]],
-  quarter: [[0.405, 0.95], [0.385, 1.565], [0.575, 1.565], [0.745, 1.12], [0.66, 0.95]],
-  screen: [[-0.665, 0.955], [-0.565, 1.58], [0.565, 1.58], [0.665, 0.955]],
-  rear: [[-0.6, 1.0], [-0.525, 1.58], [0.525, 1.58], [0.6, 1.0]],
+  door: [[-0.77, 0.94], [-0.425, 1.635], [0.21, 1.635], [0.23, 0.94]],
+  quarter: [[0.32, 0.94], [0.3, 1.635], [0.57, 1.635], [0.755, 1.12], [0.67, 0.94]],
+  screen: [[-0.665, 0.955], [-0.565, 1.65], [0.565, 1.65], [0.665, 0.955]],
+  rear: [[-0.605, 0.98], [-0.525, 1.65], [0.525, 1.65], [0.605, 0.98]],
 };
-const SIDE = [0.805, 0.86, 0.675, 1.62], SCREEN = [-0.68, 0.86, -0.235, 1.645], REAR = [0.81, 1.66, 1.12, 0.9];
+const SIDE = [0.805, 0.86, 0.675, 1.69], SCREEN = [-0.98, 0.86, -0.53, 1.715], REAR = [0.81, 1.73, 1.12, 0.9];
 const sideX = (y) => mix(SIDE[0], SIDE[2], (y - SIDE[1]) / (SIDE[3] - SIDE[1]));
 const screenZ = (y) => mix(SCREEN[0], SCREEN[2], (y - SCREEN[1]) / (SCREEN[3] - SCREEN[1]));
 const rearZ = (y) => mix(REAR[0], REAR[2], (REAR[1] - y) / (REAR[1] - REAR[3]));
@@ -78,9 +78,9 @@ const lower = solid(0.007,
   // The shoulder: its crease climbs toward the tail.
   plane([0.24, 0.092, -0.0035], [0.888, 0.675, 0]));
 const cabin = solid(0.01,
-  prof(...SCREEN), prof(-0.235, 1.645, -0.145, 1.695), prof(-0.145, 1.695, 0.36, 1.72), prof(0.36, 1.72, 0.81, 1.66), prof(...REAR),
-  sect(...SIDE), sect(0.675, 1.62, 0.59, 1.705),
-  plane([0.72, 0.28, 0.62], [0.69, 1.2, 0.93]), plane([0.7, 0.26, -0.62], [0.722, 1.2, -0.445]),
+  prof(...SCREEN), prof(-0.53, 1.715, -0.44, 1.765), prof(-0.44, 1.765, 0.36, 1.79), prof(0.36, 1.79, 0.81, 1.73), prof(...REAR),
+  sect(...SIDE), sect(0.675, 1.69, 0.59, 1.775),
+  plane([0.72, 0.28, 0.62], [0.695, 1.2, 0.93]), plane([0.7, 0.26, -0.62], [0.727, 1.2, -0.758]),
   plane([0, -1, 0], [0, 0.7, 0]));
 const arches = WHEELS.map((w) => ({ hole: poly2(arch(w), 0.05), lip: poly2(arch(w, 0.05), 0.06) }));
 // Arch lips: flat faced, chamfered back into the side.
@@ -100,7 +100,7 @@ const holes = (x, y, z) => {
   d = Math.min(d, Math.max(WINF.screen(x, y), z), Math.max(WINF.rear(x, y), 0.7 - z));
   // The cabin's inside.
   const room = Math.max(cabin(x, y, z) + 0.05, 0.86 - y);
-  return Math.min(d, room, sdBox(x, y, z, 0, 0.8, 0.24, 0.7, 0.15, 0.74, 0.03));
+  return Math.min(d, room, sdBox(x, y, z, 0, 0.8, 0.09, 0.7, 0.15, 0.89, 0.03));
 };
 const CARVE = [
   [0, 0.6, -1.66 + NOSE, 0.7, 0.098, 0.13, 0.012], // face
@@ -180,7 +180,7 @@ const CELL = [0.0125, 0.0125, 0.0125];
 // the cabin's inside, wheel wells, recesses.
 const dark = (sx, y, z) => {
   const x = Math.abs(sx);
-  let d = Math.min(holes(x, y, z) - 0.004, well(x, y, z) - 0.006, Math.max(cabin(x, y, z) + 0.03, 0.88 - y), sdBox(x, y, z, 0, 0.8, 0.24, 0.715, 0.165, 0.755, 0.01));
+  let d = Math.min(holes(x, y, z) - 0.004, well(x, y, z) - 0.006, Math.max(cabin(x, y, z) + 0.03, 0.88 - y), sdBox(x, y, z, 0, 0.8, 0.09, 0.715, 0.165, 0.905, 0.01));
   CARVE.forEach((b, i) => { if (i !== 1 && i !== 2) d = Math.min(d, sdBox(x, y, z, ...b) - 0.003); });
   return d;
 };
@@ -193,7 +193,7 @@ function shell(s, f, box, color, surf) {
 }
 function dense() {
   const s = new Sculpture();
-  shell(s, (x, y, z) => Math.max(full(x, y, z), -inSill(x, y, z)), { x1: 0.92, y0: 0.17, y1: 1.76, z0: -1.56, z1: 1.53 }, null);
+  shell(s, (x, y, z) => Math.max(full(x, y, z), -inSill(x, y, z)), { x1: 0.92, y0: 0.17, y1: 1.84, z0: -1.56, z1: 1.53 }, null);
   // Sill skirt between the arches.
   shell(s, (x, y, z) => rmax(lower(x, y, z) - 0.014 - (y < 0.285 ? 0.018 : 0), inSill(x, y, z) - 0.002, 0.008), { x1: 0.92, y0: 0.15, y1: 0.42, z0: -0.75, z1: 0.75 }, KIT, S.kit);
   // Bumpers: blades folded round the corners, with a bright insert.
@@ -202,7 +202,7 @@ function dense() {
   shell(s, blade(0.062, 0.435, 0.052, fr, 0.014), { x1: 0.98, y0: 0.36, y1: 0.51, z0: -1.6, z1: -1.14 }, KIT, S.satin);
   shell(s, blade(0.058, 0.545, 0.056, rr, 0.014), { x1: 0.98, y0: 0.46, y1: 0.63, z0: 1.1, z1: 1.56 }, KIT, S.satin);
   // Bonnet panel, raised, with a chamfered rim.
-  shell(s, (x, y, z) => { const t = y - hoodY(z); return Math.max(rmax(poly2([[-1.33, 0.22], [-0.76, 0.32], [-0.76, -0.32], [-1.33, -0.22]], 0.02)(z, x) + Math.max(0, t) * 0.9, t - 0.03, 0.008), -t - 0.02); }, { x1: 0.37, y0: 0.72, y1: 0.93, z0: -1.4, z1: -0.7 }, KIT, S.satin);
+  shell(s, (x, y, z) => { const t = y - hoodY(z); return Math.max(rmax(poly2([[-1.39, 0.24], [-1.09, 0.3], [-1.09, -0.3], [-1.39, -0.24]], 0.02)(z, x) + Math.max(0, t) * 0.9, t - 0.03, 0.008), -t - 0.02); }, { x1: 0.37, y0: 0.72, y1: 0.93, z0: -1.46, z1: -1.02 }, KIT, S.satin);
   return s;
 }
 function details(lite) {
@@ -213,14 +213,14 @@ function details(lite) {
   };
   ring(D, WIN.door, M), ring(D, WIN.quarter, M), ring(F, WIN.screen), ring(R, WIN.rear);
   const line = (proj, pts, w, color, surf, lift = 0.008, opt = M) => s.add(strip(proj, run(pts), w, { lift, round: lift * 0.4 }), color, surf, opt);
-  line(D, [[-0.46, 0.915], [0.78, 0.915]], 0.018, CHROME, S.chrome); // belt moulding
-  line(D, [[-0.18, 1.606], [0.66, 1.606]], 0.016, CHROME, S.chrome, 0.012); // drip rail
+  line(D, [[-0.74, 0.905], [0.78, 0.905]], 0.018, CHROME, S.chrome); // belt moulding
+  line(D, [[-0.46, 1.676], [0.64, 1.676]], 0.016, CHROME, S.chrome, 0.012); // drip rail
   // Shut lines.
   const seam = (proj, pts, opt = M) => s.add(strip(proj, run(pts, 0.03), 0.011, { lift: 0.0035 }), WELL, S.well, opt);
-  seam(D, [[-0.49, 0.9], [-0.455, 0.66], [-0.455, 0.39]]);
-  seam(D, [[0.348, 1.59], [0.362, 0.9], [0.362, 0.64], [0.34, 0.39]]);
-  seam(A, [[0.62, -1.44], [0.62, -0.72]]);
-  seam(A, [[0, -0.7], [0.62, -0.7]]);
+  seam(D, [[-0.455, 0.9], [-0.455, 0.66], [-0.455, 0.39]]);
+  seam(D, [[0.255, 1.66], [0.275, 0.9], [0.275, 0.66], [0.265, 0.39]]);
+  seam(A, [[0.62, -1.44], [0.62, -1.05]]);
+  seam(A, [[0, -1.045], [0.62, -1.045]]);
   // Black edging of the arches.
   for (const w of WHEELS) {
     const line = swellRound(arch(w), 0.01), low = line.findIndex((p, i) => p[1] < 0.215 && line[(i + 1) % line.length][1] >= 0.215);
@@ -231,17 +231,21 @@ function details(lite) {
   line(D, [[-0.49, 0.535], [0.45, 0.535]], 0.05, KIT, S.kit, 0.016);
   line(D, [[-0.475, 0.535], [0.435, 0.535]], 0.012, CHROME, S.chrome, 0.026);
   const tilt = Math.atan2(SIDE[0] - SIDE[2], SIDE[3] - SIDE[1]), sh = Math.atan2(0.092, 0.24), up = (y) => 0.888 - ((y - 0.675) * 0.092) / 0.24;
-  s.add(box(0.012, 0.055, 0.17, up(0.785), 0.785, 0.215, 0.004, 0, 0, sh), BLACK, S.kit, M);
-  s.add(box(0.022, 0.024, 0.14, up(0.79) + 0.012, 0.79, 0.215, 0.006, 0, 0, sh), CHROME, S.chrome, M);
+  s.add(box(0.012, 0.055, 0.17, up(0.785), 0.785, 0.13, 0.004, 0, 0, sh), BLACK, S.kit, M);
+  s.add(box(0.022, 0.024, 0.14, up(0.79) + 0.012, 0.79, 0.13, 0.006, 0, 0, sh), CHROME, S.chrome, M);
   for (let i = 0; i < 5; i++) { const y = 1.03 + i * 0.055, z = 0.88 - i * 0.021; s.add(box(0.02, 0.024, 0.085, sideX(y) - 0.002, y, z - 0.03, 0.005, 0, 0, tilt + 0.35), BLACK, S.satin, M); }
   s.add(at(lathe([[0.058, -0.01], [0.058, 0.012], [0.048, 0.018], [0.03, 0.018], [0.026, 0.026], [0.001, 0.026]], 20), up(0.8), 0.8, 1.08, 0, 0, sh), STEEL, S.steel);
-  // Roof: a smoked sunroof in its frame, two pressed ribs behind it.
-  s.add(box(0.76, 0.016, 0.36, 0, 1.709, 0.1, 0.006, -0.05), BLACK, S.kit), s.add(box(0.7, 0.016, 0.3, 0, 1.713, 0.1, 0.006, -0.05), 0x10151d, S.glass);
-  for (const x of [0.13, 0.39]) s.add(box(0.05, 0.022, 0.4, x, 1.692, 0.575, 0.009, 0.133), "paint", S.paint, M);
+  // Roof: four pressed ribs, front to back.
+  for (const x of [0.13, 0.39]) {
+    s.add(box(0.05, 0.022, 0.72, x, 1.777, -0.02, 0.009, -0.031), "paint", S.paint, M);
+    s.add(box(0.05, 0.022, 0.39, x, 1.762, 0.56, 0.009, 0.133), "paint", S.paint, M);
+  }
+  // The quarter light's bar, over the door's front edge.
+  s.add(at(softBox(0.022, 0.66, 0.03, 0.006), sideX(1.255) - 0.014, 1.255, -0.455, 0, 0, tilt), BLACK, S.kit, M);
   // Mirrors.
-  s.add(at(plate([[-0.06, -0.05], [0.055, -0.062], [0.055, 0.062], [-0.035, 0.05]], 0.15, "x", 0.012), 0.93, 1.02, -0.4), "paint", S.paint, M);
-  s.add(box(0.125, 0.092, 0.006, 0.93, 1.02, -0.343, 0.002), CHROME, S.chrome, M);
-  s.add(box(0.13, 0.03, 0.05, 0.82, 0.975, -0.4, 0.008), BLACK, S.kit, M);
+  s.add(at(plate([[-0.06, -0.05], [0.055, -0.062], [0.055, 0.062], [-0.035, 0.05]], 0.15, "x", 0.012), 0.93, 1.02, -0.66), "paint", S.paint, M);
+  s.add(box(0.125, 0.092, 0.006, 0.93, 1.02, -0.603, 0.002), CHROME, S.chrome, M);
+  s.add(box(0.13, 0.03, 0.05, 0.82, 0.975, -0.66, 0.008), BLACK, S.kit, M);
 
   const n0 = s.parts.length;
   // ---- face: four lamps in square cells, a barred grille between them
@@ -278,8 +282,8 @@ function details(lite) {
   for (const g of s.parts.slice(n0)) g.translate(0, 0, NOSE);
   // Bonnet: slats at the panel's rear, pins, wipers.
   const hp = -Math.atan(0.11);
-  for (let i = 0; i < 5; i++) { const z = -1.02 + i * 0.055; s.add(box(0.34 + i * 0.02, 0.012, 0.03, 0, hoodY(z) + 0.036, z, 0.004, hp + 0.45), BLACK, S.kit); }
-  s.add(at(lathe([[0.022, 0], [0.022, 0.008], [0.008, 0.01], [0.008, 0.024], [0.001, 0.024]], 12, "y"), 0.46, hoodY(-1.32), -1.32), CHROME, S.chrome, M);
+  for (let i = 0; i < 4; i++) { const z = -1.29 + i * 0.048; s.add(box(0.38 + i * 0.015, 0.012, 0.03, 0, hoodY(z) + 0.036, z, 0.004, hp + 0.45), BLACK, S.kit); }
+  s.add(at(lathe([[0.022, 0], [0.022, 0.008], [0.008, 0.01], [0.008, 0.024], [0.001, 0.024]], 12, "y"), 0.46, hoodY(-1.36), -1.36), CHROME, S.chrome, M);
   for (const x of [-0.06, 0.5]) {
     const p = (dx, y, up) => V3(x + dx, y, screenZ(y) - up);
     s.add(tube([p(0, 0.895, 0.02), p(-0.1, 0.93, 0.03), p(-0.24, 0.965, 0.026)], 0.0055, 5, 8), BLACK, S.kit);
@@ -311,18 +315,18 @@ function details(lite) {
   if (lite) return s;
   // ---- inside
   for (const x of [-0.34, 0.34]) {
-    s.add(box(0.42, 0.13, 0.44, x, 0.6, 0.02, 0.03, -0.08), HIDE, S.hide), s.add(box(0.42, 0.56, 0.12, x, 0.88, 0.27, 0.035, 0.2), HIDE, S.hide);
-    for (const k of [-1, 1]) s.add(box(0.07, 0.42, 0.16, x + k * 0.19, 0.84, 0.23, 0.02, 0.2), BLACK, S.kit);
-    s.add(box(0.24, 0.15, 0.08, x, 1.21, 0.33, 0.025, 0.2), HIDE, S.hide);
+    s.add(box(0.42, 0.13, 0.44, x, 0.6, -0.13, 0.03, -0.08), HIDE, S.hide), s.add(box(0.42, 0.56, 0.12, x, 0.88, 0.12, 0.035, 0.2), HIDE, S.hide);
+    for (const k of [-1, 1]) s.add(box(0.07, 0.42, 0.16, x + k * 0.19, 0.84, 0.08, 0.02, 0.2), BLACK, S.kit);
+    s.add(box(0.24, 0.15, 0.08, x, 1.21, 0.18, 0.025, 0.2), HIDE, S.hide);
   }
-  s.add(box(1.36, 0.2, 0.22, 0, 0.83, -0.42, 0.03, 0.1), BLACK, S.kit), s.add(box(0.34, 0.07, 0.16, -0.34, 0.95, -0.38, 0.02), KIT, S.kit);
+  s.add(box(1.36, 0.2, 0.22, 0, 0.83, -0.72, 0.03, 0.1), BLACK, S.kit), s.add(box(0.34, 0.07, 0.16, -0.34, 0.95, -0.67, 0.02), KIT, S.kit);
   const rimW = new THREE.TorusGeometry(0.125, 0.013, 6, 22);
   rimW.deleteAttribute("uv");
-  s.add(at(rimW, -0.34, 0.95, -0.2, -0.45), BLACK, S.satin), s.add(box(0.23, 0.02, 0.012, -0.34, 0.95, -0.2, 0.004, -0.45), STEEL, S.steel), s.add(box(0.02, 0.12, 0.012, -0.34, 0.9, -0.178, 0.004, -0.45), STEEL, S.steel);
+  s.add(at(rimW, -0.34, 0.95, -0.47, -0.45), BLACK, S.satin), s.add(box(0.23, 0.02, 0.012, -0.34, 0.95, -0.47, 0.004, -0.45), STEEL, S.steel), s.add(box(0.02, 0.12, 0.012, -0.34, 0.9, -0.448, 0.004, -0.45), STEEL, S.steel);
   s.add(box(1.2, 0.05, 0.4, 0, 0.9, 0.82, 0.02), BLACK, S.kit);
-  s.add(tube([V3(0.62, 0.5, 0.47), V3(0.62, 0.95, 0.47), V3(0.55, 1.52, 0.47), V3(0, 1.58, 0.47)], 0.02, 8, 20), 0xeceae4, S.paint, M);
-  s.add(tube([V3(0.55, 1.48, 0.49), V3(0, 1.05, 0.49), V3(-0.55, 0.7, 0.49)], 0.016, 6, 8), 0xeceae4, S.paint);
-  s.add(box(0.2, 0.05, 0.02, 0, 1.55, -0.18, 0.008), BLACK, S.kit);
+  s.add(tube([V3(0.62, 0.5, 0.47), V3(0.62, 0.95, 0.47), V3(0.55, 1.59, 0.47), V3(0, 1.65, 0.47)], 0.02, 8, 20), 0xeceae4, S.paint, M);
+  s.add(tube([V3(0.55, 1.55, 0.49), V3(0, 1.05, 0.49), V3(-0.55, 0.7, 0.49)], 0.016, 6, 8), 0xeceae4, S.paint);
+  s.add(box(0.2, 0.05, 0.02, 0, 1.62, -0.47, 0.008), BLACK, S.kit);
   return s;
 }
 // See-through glass, a little inside the openings.
