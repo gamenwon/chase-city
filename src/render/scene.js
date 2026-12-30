@@ -44,7 +44,7 @@ import { CheckpointRenderer } from "./checkpoints.js";
 import { PortRenderer } from "./port.js";
 import { BackgroundRenderer } from "./background.js";
 import { MAPS, DEFAULT_MAP } from "../world/maps.js";
-import { K, buildingGroup, coloredGeometry, playerCar, policeCar, parkBench, bakeStatic } from "./kit.js";
+import { K, buildingGroup, coloredGeometry, playerCar, policeCar, parkBench, bakeStatic, ageKitCache } from "./kit.js";
 const palette = [0xf34b32, 0xffbf22, 0x087cba, 0x13a783, 0xf38617, 0x2364ce];
 export class CityRenderer {
   constructor(canvas, layout, options = {}) {
@@ -318,6 +318,8 @@ export class CityRenderer {
   setLayout(layout) {
     if (layout === this.layout) return;
     this.world?.dispose();
+    // (The last city's own template pieces: kit.js.)
+    ageKitCache();
     this.world = new GeneratedWorld(this.scene, layout, this.theme);
     this.buildings = this.world.entries;
     this.patchWorld();
@@ -383,6 +385,7 @@ export class CityRenderer {
       this.player.position.copy(old.position);
       this.player.rotation.copy(old.rotation);
       this.scene.remove(old);
+      disposeCarModel(old);
     }
     this.scene.add(this.player);
   }
@@ -845,6 +848,20 @@ const XRAY = new THREE.MeshBasicMaterial({
   stencilZFail: THREE.KeepStencilOp,
   stencilZPass: THREE.KeepStencilOp,
 });
+// 10th round (continuous play): a car model taken off for another one
+// (car change, material switch) kept its geometries on the GPU - and in the
+// renderer's own lists - for the rest of the page's life: ~20 geometries
+// more with every car change. Its geometries and the material copies
+// addXray made for it are freed (the shared see-through material and the
+// textures stay; a geometry shared with another model is uploaded again
+// when that one is drawn).
+function disposeCarModel(model) {
+  model.traverse((o) => {
+    o.geometry?.dispose?.();
+    if (o.userData.xray) return;
+    for (const m of [].concat(o.material || [])) m?.dispose?.();
+  });
+}
 function addXray(model) {
   const meshes = [];
   model.traverse((o) => {

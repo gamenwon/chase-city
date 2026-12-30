@@ -45,7 +45,12 @@ export class Economy {
   constructor(progress, config = ECONOMY) {
     this.progress = progress;
     this.config = config;
-    const d = progress.data;
+    this.normalize();
+  }
+  // The shop data in the save, filled in where an older save has none
+  // (also after the save was taken over from another tab: progress.watch).
+  normalize() {
+    const d = this.progress.data;
     const s = (d.shop && typeof d.shop === "object" ? d.shop : {});
     d.shop = { ...emptyShop(), ...s, stock: { ...emptyShop().stock, ...(s.stock || {}) }, pass: { ...emptyShop().pass, ...(s.pass || {}) }, ads: Array.isArray(s.ads) ? s.ads : [] };
     if (!Array.isArray(d.vehicles?.owned)) d.vehicles = { ...(d.vehicles || {}), owned: ["starter"] };

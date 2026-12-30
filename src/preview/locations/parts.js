@@ -29,11 +29,26 @@ export const C = {
   wire: 0x6c7a82,
 };
 
+// Shared piece geometries by size. (10th round, continuous play: every
+// generated city brings sizes of its own, so the cache grew by ~25 pieces,
+// ~75 KB, with every new run and never shrank - ~7 MB per 100 runs. Each
+// entry now remembers the last city that used it, and a piece no city has
+// used since the one before is forgotten when a city's locations are
+// dropped: ageGeometryCache, called by LocationsRuntime.dispose. The
+// pieces every city uses stay cached; nothing drawn changes.)
 const geoCache = new Map();
+let cacheGen = 0;
 function cached(key, make) {
-  if (!geoCache.has(key)) geoCache.set(key, make());
-  return geoCache.get(key);
+  let e = geoCache.get(key);
+  if (!e) geoCache.set(key, (e = { geo: make(), gen: cacheGen }));
+  e.gen = cacheGen;
+  return e.geo;
 }
+export function ageGeometryCache() {
+  cacheGen++;
+  for (const [k, e] of geoCache) if (e.gen < cacheGen - 1) geoCache.delete(k);
+}
+export const geometryCacheSize = () => geoCache.size;
 export function add(p, geo, color, x = 0, y = 0, z = 0, opts) {
   const m = new THREE.Mesh(geo, mat(color, opts));
   m.position.set(x, y, z);

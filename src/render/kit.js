@@ -60,12 +60,28 @@ export function add(p, geo, color, x = 0, y = 0, z = 0, opts) {
   p.add(m);
   return m;
 }
+// Template geometries by size (boxes, roof ridge tubes, arch heads).
+// (10th round, continuous play: buildings are built from sizes of each
+// generated city's own, so these caches grew by ~300 pieces, ~0.4 MB of
+// heap, with every new run and never shrank. Each entry now remembers the
+// last city it was used for, and ageKitCache - called by the renderer
+// when a new city replaces the old one - forgets the pieces no city has
+// used since the one before. The pieces every city uses stay cached;
+// meshes keep the geometry they were given, so nothing drawn changes.)
+let kitGen = 0;
+function cachedIn(map, k, make) {
+  let e = map.get(k);
+  if (!e) map.set(k, (e = { v: make(), gen: kitGen }));
+  e.gen = kitGen;
+  return e.v;
+}
+export function ageKitCache() {
+  kitGen++;
+  for (const map of [boxes, halfTube, archGeo]) for (const [k, e] of map) if (e.gen < kitGen - 1) map.delete(k);
+}
+export const kitCacheSize = () => boxes.size + halfTube.size + archGeo.size;
 const boxes = new Map();
-const boxGeo = (w, h, d) => {
-  const k = `${w}|${h}|${d}`;
-  if (!boxes.has(k)) boxes.set(k, new THREE.BoxGeometry(w, h, d));
-  return boxes.get(k);
-};
+const boxGeo = (w, h, d) => cachedIn(boxes, `${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d));
 // Box by base centre (x, z) and bottom y.
 export const B = (p, w, h, d, c, x = 0, y = 0, z = 0, ry = 0, o) => {
   const m = add(p, boxGeo(w, h, d), c, x, y + h / 2, z, o);
@@ -564,13 +580,12 @@ const TERRACOTTA = [0xb8502f, 0xc0603a, 0xa9462b, 0xc8703e, 0xb5583a, 0x9f4a2e];
 const SLATE = [0x4f5258, 0x5a5a5e, 0x46484e];
 const halfTube = new Map();
 function ridgeTube(p, len, r, c, y) {
-  const k = `${len}|${r}`;
-  if (!halfTube.has(k)) {
+  const g = cachedIn(halfTube, `${len}|${r}`, () => {
     const g = new THREE.CylinderGeometry(r, r, len, 6, 1, false, 0, Math.PI);
     g.rotateZ(Math.PI / 2);
-    halfTube.set(k, g);
-  }
-  return add(p, halfTube.get(k), c, 0, y, 0);
+    return g;
+  });
+  return add(p, g, c, 0, y, 0);
 }
 function shade(hex, f) {
   const c = new THREE.Color(hex);
@@ -690,15 +705,14 @@ function chimney(p, x, z, y, h, c) {
 // local z = zf: the half-round head over it, a stone ring round the head.
 const archGeo = new Map();
 function arch(p, x, y, zf, w, h, c, ring) {
-  const r = w / 2, k = `${r}`;
-  if (!archGeo.has(k)) {
+  const r = w / 2;
+  const [a, b] = cachedIn(archGeo, `${r}`, () => {
     const a = new THREE.CylinderGeometry(r, r, 0.05, 10, 1, false, -Math.PI / 2, Math.PI);
     a.rotateX(Math.PI / 2);
     const b = new THREE.CylinderGeometry(r + 0.22, r + 0.22, 0.04, 10, 1, false, -Math.PI / 2, Math.PI);
     b.rotateX(Math.PI / 2);
-    archGeo.set(k, [a, b]);
-  }
-  const [a, b] = archGeo.get(k);
+    return [a, b];
+  });
   B(p, w, h, 0.05, c, x, y, zf + 0.025);
   add(p, a, c, x, y + h, zf + 0.03);
   if (ring) {
@@ -724,13 +738,12 @@ function framedWindow(p, x, y, zf, w, h, o) {
   B(p, 0.05, h, 0.05, 0xf3ecdc, x, y, zf + 0.04); // mullion
   if (o.arched) {
     const r = w / 2 + 0.07;
-    const k = `w${r}`;
-    if (!archGeo.has(k)) {
+    const [a] = cachedIn(archGeo, `w${r}`, () => {
       const a = new THREE.CylinderGeometry(r, r, 0.07, 8, 1, false, -Math.PI / 2, Math.PI);
       a.rotateX(Math.PI / 2);
-      archGeo.set(k, [a]);
-    }
-    add(p, archGeo.get(k)[0], f, x, y + h + 0.07, zf + 0.035);
+      return [a];
+    });
+    add(p, a, f, x, y + h + 0.07, zf + 0.035);
   }
   if (o.shutter) for (const s of [-1, 1]) {
     B(p, w * 0.5, h, 0.05, o.shutter, x + s * (w * 0.75 + 0.14), y, zf + 0.03);

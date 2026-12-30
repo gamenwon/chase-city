@@ -29,6 +29,9 @@
 //   Restart check only (sim.reset between runs leaves no state behind):
 //     node scripts/gameplay-measure.mjs restart --root ROOT [--seed 7] > restart.json
 //
+//   Continuous-play soak (one Simulation, N runs in a row; see cmdSoak):
+//     node --expose-gc scripts/gameplay-measure.mjs soak [--runs 300] [--cap 30]
+//
 //   Compare two matrices (e.g. RC1 vs the redesign):
 //     node scripts/gameplay-report.mjs out/gameplay/rc1 [out/gameplay/new]
 //
@@ -600,6 +603,107 @@ async function cmdRestart(o) {
   process.stdout.write(JSON.stringify({ root: path.resolve(o.root), map, car, seed, capA: cap, pairs: checks.length, failed: checks.filter((c) => !c.ok).length, checks }, null, 1) + "\n");
 }
 
+// ----------------------------------------------------------- soak check ----
+// 10th round (continuous play): ONE Simulation and ONE scene for N runs in a
+// row, the way the page keeps them (main.js: sim.reset() per run, the
+// locations runtime disposed and rebuilt for each new city), cycling
+// modes x maps x cars. After every reset and at every run's end: the size of
+// every array / Map / Set on the Simulation (two levels deep), the city's
+// and the locations runtime's lists, the scene's children, the blast
+// listeners, and the heap after a forced GC (run node with --expose-gc).
+// One JSON line per run; the last line is a summary that flags any size
+// still growing between the first and the last tenth of the runs.
+//   node --expose-gc scripts/gameplay-measure.mjs soak [--runs 300] [--cap 30] [--seed 1]
+function sizes(obj, pre, out, depth) {
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (v == null || typeof v !== "object") continue;
+    const key = pre ? `${pre}.${k}` : k;
+    if (Array.isArray(v)) out[key] = v.length;
+    else if (v instanceof Map || v instanceof Set) out[key] = v.size;
+    else if (depth < 2 && Object.getPrototypeOf(v) === Object.prototype) sizes(v, key, out, depth + 1);
+  }
+  return out;
+}
+const SOAK_SKIP = new Set(["layout", "staticSolids", "navigation", "cameraRig", "random", "solids", "buildingCells", "overpasses", "chokes"]);
+function soakSizes(s, rt, scene) {
+  const o = {};
+  const shallow = Object.fromEntries(Object.entries(s).filter(([k]) => !SOAK_SKIP.has(k)));
+  sizes(shallow, "", o, 0);
+  if (s.city) sizes(s.city, "city", o, 1);
+  if (rt) for (const k of ["fx", "pending", "flyers", "chunks", "items"]) if (Array.isArray(rt[k])) o[`rt.${k}`] = rt[k].length;
+  o["scene.children"] = scene.children.length;
+  o["sim.blastListeners"] = s.blastListeners?.length ?? 0;
+  return o;
+}
+async function cmdSoak(o) {
+  const T = await loadTree(o.root);
+  const runs = +(o.runs || 300), cap = +(o.cap || 30), seed0 = +(o.seed || 1);
+  const modes = (o.modes || ALL_MODES.join(",")).split(","), maps = (o.maps || ALL_MAPS.join(",")).split(","), cars = (o.cars || ALL_CARS.join(",")).split(",");
+  const scene = new T.THREE.Scene();
+  let rt = null;
+  const attach = (s) => {
+    rt?.dispose();
+    if (s.layout.locations) T.setLocations(s.layout.locations);
+    const geo = new T.THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+    geo.setAttribute("color", new T.THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3).fill(0.5), 3));
+    const world = { entries: s.layout.buildings.map((b, i) => ({ batchId: i, visualBounds: { max: { y: b.h } }, geometry: geo })), batch: { setVisibleAt() {} }, buildingMaterial: new T.THREE.MeshBasicMaterial() };
+    rt = new T.LocationsRuntime(scene, s, { world }, s.layout);
+  };
+  const s = makeSim(T, missionIdOf(T, modes[0]), maps[0], cars[0], seed0);
+  attach(s);
+  const heap = () => (globalThis.gc ? (gc(), gc(), process.memoryUsage().heapUsed) : process.memoryUsage().heapUsed);
+  const rows = [];
+  const t0 = performance.now();
+  for (let i = 0; i < runs; i++) {
+    const mode = modes[i % modes.length], map = maps[Math.floor(i / modes.length) % maps.length], car = cars[Math.floor(i / (modes.length * maps.length)) % cars.length];
+    const id = missionIdOf(T, mode), seed = seed0 + i;
+    s.stageMap = map;
+    s.random = rng(seed);
+    s.reset(id, car, { seed });
+    attach(s);
+    const afterReset = soakSizes(s, rt, scene);
+    s.start();
+    const bot = makeBot("smart", seed, T);
+    const peak = {};
+    let frames = 0;
+    while (!s.result && s.elapsed < cap) {
+      s.update(1 / 60, bot(s) || {});
+      rt.step(s, 1 / 60);
+      if (++frames % 300 === 0) for (const [k, v] of Object.entries(soakSizes(s, rt, scene))) peak[k] = Math.max(peak[k] || 0, v);
+    }
+    const atEnd = soakSizes(s, rt, scene);
+    for (const [k, v] of Object.entries(atEnd)) peak[k] = Math.max(peak[k] || 0, v);
+    const row = { i, mode, map, car, seed, result: s.result || "cut", t: Math.round(s.elapsed * 10) / 10, runNumber: s.runNumber, heapMB: Math.round(heap() / 1048576 * 10) / 10, afterReset, peak };
+    rows.push(row);
+    process.stdout.write(JSON.stringify(row) + "\n");
+  }
+  // Growth: a size after reset (or a heap) whose mean over the last tenth of
+  // the runs is above the mean over the first tenth of the SAME mode / map
+  // cell is reported (sizes that depend on the city differ between cells).
+  const tenth = Math.max(1, Math.floor(runs / 10));
+  const growth = [];
+  const cellMean = (list, f) => {
+    const by = {};
+    for (const r of list) (by[`${r.mode}/${r.map}`] ||= []).push(f(r));
+    return by;
+  };
+  const keys = new Set(rows.flatMap((r) => Object.keys(r.afterReset)));
+  for (const k of [...keys, "heapMB"]) {
+    const f = (r) => (k === "heapMB" ? r.heapMB : r.afterReset[k] ?? 0);
+    const a = cellMean(rows.slice(0, Math.max(tenth, modes.length * maps.length)), f), b = cellMean(rows.slice(-Math.max(tenth, modes.length * maps.length)), f);
+    for (const cell of Object.keys(b)) {
+      if (!a[cell]) continue;
+      const ma = a[cell].reduce((x, y) => x + y, 0) / a[cell].length, mb = b[cell].reduce((x, y) => x + y, 0) / b[cell].length;
+      if (mb > ma * 1.1 + (k === "heapMB" ? 2 : 0.5)) growth.push({ key: k, cell, first: Math.round(ma * 10) / 10, last: Math.round(mb * 10) / 10 });
+    }
+  }
+  const peaks = {};
+  for (const r of rows) for (const [k, v] of Object.entries(r.peak)) peaks[k] = Math.max(peaks[k] || 0, v);
+  const heapAt = (n) => rows[Math.min(rows.length, n) - 1]?.heapMB;
+  process.stdout.write(JSON.stringify({ summary: true, runs, cap, wallS: Math.round((performance.now() - t0) / 1000), heapMB: { 1: heapAt(1), 10: heapAt(10), 50: heapAt(50), 100: heapAt(100), 200: heapAt(200), [runs]: heapAt(runs) }, results: rows.reduce((m, r) => ((m[r.result] = (m[r.result] || 0) + 1), m), {}), growth, peaks }) + "\n");
+}
+
 // --------------------------------------------------------------- matrix ----
 async function cmdMatrix(o) {
   const tag = o.tag || "run";
@@ -668,6 +772,7 @@ if (!o.root && cmd !== "help") o.root = path.resolve(HERE, "..");
 if (cmd === "run") await cmdRun(o);
 else if (cmd === "matrix") await cmdMatrix(o);
 else if (cmd === "restart") await cmdRestart(o);
+else if (cmd === "soak") await cmdSoak(o);
 else {
   const src = fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
   console.error(src.slice(0, src.findIndex((l) => !l.startsWith("//"))).join("\n"));
