@@ -11,7 +11,7 @@ import { inWater } from "../../game/water.js";
 import { hurt } from "../../game/durability.js";
 import * as THREE from "three";
 import { CONFIG } from "../../game/config.js";
-import { C, B, G, bake, pieceGeometry, bakedMaterial, parkBench, lampPost, binPair } from "./parts.js";
+import { C, B, G, bake, pieceGeometry, bakedMaterial, parkBench, lampPost, binPair, ageGeometryCache } from "./parts.js";
 import { buildGas } from "./gas.js";
 import { GasCollapse } from "./gas-collapse.js";
 import { Gantries, gantryWorld } from "./gantries.js";
@@ -335,6 +335,7 @@ export class LocationsRuntime {
     // (Map switching: geometries, materials and their textures, sign
     // canvases included.)
     disposeTree(this.root);
+    ageGeometryCache();
     for (const m of this.weatherSurfaces || []) this.renderer?.weather?.removeSurface?.(m);
   }
 
