@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chaosLine, CALLOUT_SECONDS, CALLOUT_ALERTS } from "../src/ui/interface.js";
+import { WANTED } from "../src/game/chaos-open.js";
 import { Simulation } from "../src/game/simulation.js";
 import { mapGenerator } from "../src/world/maps.js";
 import { random } from "../scripts/autoplay.js";
@@ -51,11 +52,14 @@ test("in a real CHAOS MODE run: the boss's arrival and the next police level sho
   assert.match(chaosLine(s).text, /×12$/);
   chaosReward(s, { text: "DESTROYER 출현!", kind: "destroyer" });
   assert.equal(chaosLine(s).text, "DESTROYER 출현!");
-  // The police level going up (CHAOS MODE's stage by run time; 9th
-  // round: 20 s, the level's name with it).
+  // The police level going up. (11th round, rewritten: the open run's
+  // WANTED rises with destruction, not by run time - the level's name with
+  // it.)
   s.elapsed = 20;
+  s.chaosRun.wanted.heat = WANTED.levels[1] + 1;
+  s.chaosRun.wanted.lastGainAt = s.elapsed;
   updateChaosRun(s);
-  assert.equal(chaosLine(s).text, "POLICE LV 2 · 경찰 증원");
+  assert.equal(chaosLine(s).text, `WANTED ★★ · ${WANTED.names[1]}`);
   s.elapsed = 20 + CALLOUT_SECONDS + 0.1;
   c.combo.until = s.elapsed + 5;
   assert.match(chaosLine(s).text, /×12$/);

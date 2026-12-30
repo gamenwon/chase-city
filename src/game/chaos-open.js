@@ -73,13 +73,21 @@ export const WANTED = Object.freeze({
     Object.freeze({ fleet: 7, armored: 2, roadblocks: true, barricades: true, boss: true, respawn: 2, pace: 0.35 }),
   ]),
   barricadeDelays: Object.freeze([2, 12]), // s after level 3 is first reached
+  // The light cars (CORDON.lightCars) draw one car fewer at levels 1-3:
+  // a low profile is part of their evasion (from level 4 the whole fleet).
+  lightFleet: Object.freeze([-1, -1, -1, 0, 0]),
 });
 
 // Score by scale (x the combo multiplier, chaos.js).
 // How many police cars it takes to start a cordon round the player
 // (cordon.js; 2 everywhere else): at a low WANTED level the police need
 // one more, and the light cars (evasion) keep that up to level `light`.
-export const CORDON = Object.freeze({ base: 2, lowLevel: 1, light: 2, lightCars: Object.freeze(["starter", "super", "mini"]) });
+// climbFrom: from this WANTED level the MONSTER no longer climbs over the
+// cars of a closed cordon round it (bot A/B, 16 runs each: with the climb
+// it escaped 94 % with 2.6 cordon-car climbs a run, without 75 % - the
+// climb nullified the cordon). Below it, and over any other police car,
+// it climbs as before.
+export const CORDON = Object.freeze({ base: 2, lowLevel: 1, light: 2, lightCars: Object.freeze(["starter", "super", "mini"]), climbFrom: 3 });
 export function cordonMinCars(level, vehicleId) {
   const C = CORDON;
   return C.base + (level <= (C.lightCars.includes(vehicleId) ? C.light : C.lowLevel) ? 1 : 0);
@@ -123,27 +131,39 @@ export const DROPS = Object.freeze({
 // The combo in the open run (chaos.js: x(1 + step x (n - 1)), capped):
 // flatter than CITY CHAOS's 0.25 / x5 - one dense block must not open the
 // gate on its own.
-export const COMBO = Object.freeze({ window: 3, step: 0.15, maxMultiplier: 3 });
+// lightWindow: the light cars keep a combo going a second longer (they
+// get from one thing to the next faster - their own style of chain).
+export const COMBO = Object.freeze({ window: 3, lightWindow: 4, step: 0.15, maxMultiplier: 3 });
 
-// The escape gate opens at this destruction score. After `easeFrom` s the
+// The escape gate opens at this destruction score, never before `minTime`
+// s (one lucky chain at the start does not open it at once). carNeed: the
+// cars break the city at very different paces by design (bot-measured
+// score per second: MONSTER / SUPER ~300, ARMORED ~200, STARTER ~155,
+// MINI ~90); the score each needs is scaled so that every car gets its
+// first escape chance in about the same window, while the heavy cars still
+// pile up the bigger scores, heat and multipliers. After `easeFrom` s the
 // score needed falls linearly to `easeTo` of it at `easeAt` s (a city with
 // little left to break still gets its chance).
-export const GATE = Object.freeze({ score: 9000, easeFrom: 120, easeAt: 240, easeTo: 0.5 });
-export function gateNeed(t) {
+export const GATE = Object.freeze({ score: 15000, minTime: 40, carNeed: Object.freeze({ starter: 0.6, super: 1, mini: 0.5, monster: 1.15, armored: 0.85 }), easeFrom: 120, easeAt: 240, easeTo: 0.5 });
+export function gateNeed(t, vehicleId = null) {
   const G = GATE, k = Math.min(1, Math.max(0, (t - G.easeFrom) / (G.easeAt - G.easeFrom)));
-  return Math.round(G.score * (1 - (1 - G.easeTo) * k));
+  return Math.round(G.score * (G.carNeed[vehicleId] ?? 1) * (1 - (1 - G.easeTo) * k));
 }
 
 export const PAYOUT = Object.freeze({
   multipliers: Object.freeze([1, 1.2, 1.5, 2, 3]),
   hold: 15, // the level used is the lowest held over the last `hold` s
-  escape: 30, // flat bonus for any escape
-  bonusBase: 250, // the multiplier applies to at most this much of the base
+  escape: 20, // flat bonus for any escape
+  bonusBase: 150, // the multiplier applies to at most this much of the base
   share: 0.6, // BUSTED / WRECKED keep this share of the base
 });
 
 // ---- WANTED ----
-export const levelStage = (level, at = 0) => ({ ...WANTED.pressure[level - 1], index: level - 1, wanted: level, name: WANTED.names[level - 1], from: at });
+export function levelStage(level, at = 0, vehicleId = null) {
+  const st = { ...WANTED.pressure[level - 1], index: level - 1, wanted: level, name: WANTED.names[level - 1], from: at };
+  if (CORDON.lightCars.includes(vehicleId)) st.fleet += WANTED.lightFleet[level - 1];
+  return st;
+}
 export function heatFloor(t) {
   const F = WANTED.floor, u = Math.max(0, t - F.from);
   return F.rate * u + F.accel * u * u;
@@ -176,11 +196,11 @@ export function setupOpenRun(sim, run) {
   run.policeKills = [];
   run.dropReadyAt = 0;
   run.comboDropped = false;
-  run.stage = levelStage(1);
+  run.stage = levelStage(1, 0, sim.vehicleId);
   c.stage = run.stage;
   c.level = c.maxLevel = 1;
   c.scoreTable = DESTRUCTION_SCORE;
-  c.comboRule = COMBO;
+  c.comboRule = { ...COMBO, window: CORDON.lightCars.includes(sim.vehicleId) ? COMBO.lightWindow : COMBO.window };
   c.wanted = (kind, depth) => wantedEvent(sim, run, kind, depth);
   c.onScored = (kind, key, x, z, depth) => destructionDrop(sim, run, kind, depth);
   c.onRewardHeat = (kind, heat) => {
@@ -232,7 +252,7 @@ function setLevel(sim, run, level) {
   W.levelAt = now;
   W.log.push({ at: Math.round(now * 100) / 100, level });
   W.peak = Math.max(W.peak, level);
-  run.stage = c.stage = levelStage(level, now);
+  run.stage = c.stage = levelStage(level, now, sim.vehicleId);
   run.stageAt = now;
   c.level = level;
   c.maxLevel = Math.max(c.maxLevel, level);
@@ -411,6 +431,7 @@ export function updateOpenRun(sim, run, dev = {}) {
   }
   updateCrates(sim, run);
   sim.cordonMinCars = cordonMinCars(W.level, sim.vehicleId);
+  sim.cordonClimbBlocked = W.level >= CORDON.climbFrom;
   // The pursuit at this level (developer police / boss overrides apply).
   const st = dev.stage ? dev.stage(run.stage) : run.stage;
   sim.pressure.fleet = st.fleet;
@@ -418,7 +439,7 @@ export function updateOpenRun(sim, run, dev = {}) {
   // Survival coins at the level's rate (coins.js; driving required).
   chaosSurvivalCoins(sim, W.level - 1);
   // The gate.
-  if (!run.gate && c.score >= gateNeed(now)) openGate(sim, run);
+  if (!run.gate && now + 1e-7 >= GATE.minTime && c.score >= gateNeed(now, sim.vehicleId)) openGate(sim, run);
 }
 
 // Wrecked police are not replaced during a calm, or while the fleet on

@@ -489,8 +489,10 @@ export function updateChaosRun(sim) {
   // overrides on top of the level's pursuit.)
   if (run.open) {
     updateOpenRun(sim, run, { wanted: CHAOS_DEV.wanted, stage: devStage });
-    if (!sim.result) c.stage = devStage(run.stage);
-    return;
+    if (sim.result) return;
+    c.stage = devStage(run.stage);
+    // (A sub-mission a developer started still plays out.)
+    return missionStep(sim, run, c, now);
   }
   // Difficulty by run time.
   const st = devStage(chaosStage(now, run.length));
@@ -521,7 +523,11 @@ export function updateChaosRun(sim) {
   chaosSurvivalCoins(sim, chaosStage(now, run.length).index);
   // The clock (none in the endless test run).
   if (run.length > 0 && now + 1e-7 >= run.length) return clearRun(sim, run);
-  // The mission in play.
+  missionStep(sim, run, c, now);
+}
+
+// The mission in play (the preserved sub-missions).
+function missionStep(sim, run, c, now) {
   const m = run.current;
   if (!m) {
     // (The breather after a mission: nothing new until it is over.)

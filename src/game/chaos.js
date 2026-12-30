@@ -227,7 +227,7 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
     k.chain = false;
   }
   if (chainDepth > 0) k.chain = true;
-  k.until = now + CHAOS.combo.window;
+  k.until = now + (c.comboRule || CHAOS.combo).window;
   // (11th round open run: its own, flatter combo curve - comboRule.)
   const CR = c.comboRule || CHAOS.combo;
   k.multiplier = Math.min(CR.maxMultiplier, 1 + CR.step * (k.count - 1));

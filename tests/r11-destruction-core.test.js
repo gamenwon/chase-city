@@ -10,7 +10,7 @@ import { Simulation } from "../src/game/simulation.js";
 import { mapGenerator } from "../src/world/maps.js";
 import { random } from "../scripts/autoplay.js";
 import { CHAOS_RUN, CHAOS_DEV, chaosLength, chaosRunGuide } from "../src/game/chaos-run.js";
-import { WANTED, DESTRUCTION_SCORE, GATE, PAYOUT, DROPS, COMBO, gateNeed, heatFloor, heldLevel, multiplierFor, openGate, devOpenGate, settleOpenRun, chaosRespawnHeld } from "../src/game/chaos-open.js";
+import { WANTED, DESTRUCTION_SCORE, GATE, PAYOUT, DROPS, COMBO, gateNeed, heatFloor, heldLevel, multiplierFor, openGate, devOpenGate, settleOpenRun, chaosRespawnHeld, CORDON, cordonMinCars } from "../src/game/chaos-open.js";
 import { chaosDestroyed } from "../src/game/chaos.js";
 import { crossedExit, routeLength } from "../src/game/escape.js";
 import { objectiveView } from "../src/ui/objective.js";
@@ -122,8 +122,10 @@ test("WANTED rises with destruction by cause (police, collapse, facility, chain)
   assert.equal(W.level, 3, "straight to the level the heat reaches");
   assert.equal(W.peak, 3);
   assert.equal(s.chaos.level, 3);
-  assert.equal(s.chaosRun.stage.fleet, WANTED.pressure[2].fleet);
-  assert.equal(s.pressure.fleet, WANTED.pressure[2].fleet);
+  // (The STARTER is a light car: one police car fewer up to level 3.)
+  assert.equal(s.chaosRun.stage.fleet, WANTED.pressure[2].fleet + WANTED.lightFleet[2]);
+  assert.equal(s.pressure.fleet, s.chaosRun.stage.fleet);
+  assert.ok(WANTED.lightFleet.every((d) => d <= 0) && WANTED.lightFleet[4] === 0, "the full fleet at the top for every car");
   assert.deepEqual(W.log.at(-1).level, 3);
   assert.ok(s.chaos.feed.some((f) => f.kind === "wanted"));
 });
@@ -166,6 +168,30 @@ test("tension and release: heat falls when quiet (faster unseen and for light ca
   // A fleet already at the level's size is not topped up past it.
   for (const c of s.police) c.state = "active";
   assert.equal(chaosRespawnHeld(s), s.police.length >= s.pressure.fleet);
+});
+
+test("car identity at a cordon: fewer police close one round a light car early; the MONSTER climbs out of a cordon only below CORDON.climbFrom", () => {
+  assert.equal(cordonMinCars(1, "armored"), CORDON.base + CORDON.lowLevel);
+  assert.equal(cordonMinCars(2, "armored"), CORDON.base);
+  assert.equal(cordonMinCars(2, "mini"), CORDON.base + 1);
+  assert.equal(cordonMinCars(3, "mini"), CORDON.base);
+  const s = make(4, "downtown", "monster");
+  const W = s.chaosRun.wanted;
+  s.mission.definition.update(s);
+  assert.equal(s.cordonClimbBlocked, false);
+  assert.equal(s.cordonMinCars, cordonMinCars(1, "monster"));
+  s.elapsed = 30;
+  W.heat = WANTED.levels[CORDON.climbFrom - 1] + 1;
+  W.lastGainAt = s.elapsed;
+  s.mission.definition.update(s);
+  assert.equal(W.level, CORDON.climbFrom);
+  assert.equal(s.cordonClimbBlocked, true, "a closed cordon holds the MONSTER from here");
+  // (Other modes: never.)
+  const t = new Simulation(mapGenerator(4, "downtown"), { mission: Object.keys(MISSIONS).find((k) => k !== "chaosMode"), city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(4), seed: 4, stageMap: "downtown", vehicle: "monster" });
+  t.start();
+  t.update(1 / 60, {});
+  assert.equal(t.cordonClimbBlocked, false);
+  assert.equal(t.cordonMinCars, null);
 });
 
 test("after a level up, heat gains are damped for a few seconds (no runaway cascade)", () => {
@@ -224,16 +250,22 @@ test("score: by scale (prop < car < shop < building < landmark / facility), chai
 test("the gate: opens at the destruction score on a really drivable road; the run goes on; driving through it is an ESCAPE (success)", { timeout: 300000 }, () => {
   for (const [map, seed] of [["downtown", 3], ["port", 4]]) {
     const s = make(seed, map);
-    s.elapsed = 5;
-    s.chaos.score = gateNeed(s.elapsed) - 1;
+    // (Never before GATE.minTime, whatever the score.)
+    s.elapsed = GATE.minTime - 1;
+    s.chaos.score = 1e6;
+    s.mission.definition.update(s);
+    assert.equal(s.chaosRun.gate, null, "not before minTime");
+    const t = GATE.minTime + 5;
+    s.elapsed = t;
+    s.chaos.score = gateNeed(t, s.vehicleId) - 1;
     s.mission.definition.update(s);
     assert.equal(s.chaosRun.gate, null, "not before the score");
     s.chaos.score += 2;
     s.mission.definition.update(s);
     const g = s.chaosRun.gate;
     assert.ok(g, `${map}: open`);
-    assert.equal(g.openedAt, 5);
-    assert.ok(g.score >= gateNeed(5));
+    assert.equal(g.openedAt, t);
+    assert.ok(g.score >= gateNeed(t, s.vehicleId));
     assert.equal(s.escape.phase, "open");
     assert.ok(Number.isFinite(routeLength(s.navigation, s.player, s.escape.exit.anchor)), "a real route to it");
     assert.ok(s.chaos.feed.some((f) => f.kind === "gate"));
@@ -262,6 +294,7 @@ test("the gate: opens at the destruction score on a really drivable road; the ru
   }
   // The score needed eases after GATE.easeFrom s (a city with little left).
   assert.equal(gateNeed(0), GATE.score);
+  assert.ok(gateNeed(0, "mini") < gateNeed(0, "starter") && gateNeed(0, "starter") < gateNeed(0, "monster"), "scaled by each car's destruction pace");
   assert.equal(gateNeed(GATE.easeFrom), GATE.score);
   assert.equal(gateNeed(GATE.easeAt + 100), Math.round(GATE.score * GATE.easeTo));
   // Developer: open now.

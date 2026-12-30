@@ -92,6 +92,9 @@ export class Simulation {
     this.fixedSeed = Number.isFinite(options.seed) ? options.seed : null;
     // CITY CHAOS wanted-level pace (2 in the evaluation preset).
     this.chaosPace = options.chaosPace || 1;
+    // (11th round A/B measurement: the MONSTER does not climb a car of a
+    // cordon round it. Off in the game; scripts/gameplay-measure.mjs --opts.)
+    this.noClimbCordon = !!options.noClimbCordon;
     // Destruction for the result screen, counted as city events happen.
     this.onCityEvent = (e) => {
       const added = recordCityEvent(this.tally, e);
@@ -220,7 +223,8 @@ export class Simulation {
     this.cordon = null;
     this.cordonEvents = [];
     this.cordonCooldownUntil = 0;
-    this.cordonMinCars = null; // (11th round CHAOS open run: chaos-open.js CORDON)
+    this.cordonMinCars = null;
+    this.cordonClimbBlocked = false; // (11th round: chaos-open.js CORDON.climbFrom) // (11th round CHAOS open run: chaos-open.js CORDON)
     this.cordonId = 0;
     this.officers = [];
     this.officerId = 0;
@@ -1090,7 +1094,7 @@ export class Simulation {
         // (A roadblock car parked across the road is climbed at almost any
         // speed: the monster truck goes over roadblocks.)
         // (GIANT: crushed at a much lower closing speed.)
-        if (car.climbs && c.mode !== "contain" && c.heavy !== "armored" && (braced ? ownHit > 3 : ownHit > (car.crushHit ?? 12) && closing > (car.crushClosing ?? 6)) && !(c.climbedAt > this.elapsed - 1)) {
+        if (car.climbs && c.mode !== "contain" && c.heavy !== "armored" && !((this.noClimbCordon || this.cordonClimbBlocked) && c.blockKind === "cordon" && c.blockId) && (braced ? ownHit > 3 : ownHit > (car.crushHit ?? 12) && closing > (car.crushClosing ?? 6)) && !(c.climbedAt > this.elapsed - 1)) {
           c.climbedAt = this.elapsed;
           c.health = 0;
           c.lastDamageCause = "crushed";
@@ -1101,6 +1105,8 @@ export class Simulation {
             giantStomp(this, c);
           }
           this.stats.crushedByPlayer = (this.stats.crushedByPlayer || 0) + 1;
+          // (11th round measurement: a car of a cordon round the player.)
+          if (c.blockKind === "cordon" && c.blockId) this.stats.climbedCordon = (this.stats.climbedCordon || 0) + 1;
           if (!p.air) Object.assign(p, { air: true, vy: 4.2, y: p.y || 0, jumpFrom: { x: p.x, z: p.z, t: this.elapsed } });
           this.recordImpact(p, closing, "player-police");
           continue;

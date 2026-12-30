@@ -278,7 +278,7 @@ export function summarize(runs, { byMap = false, dev = true } = {}) {
     .sort((a, b) => (a.mode + a.car).localeCompare(b.mode + b.car));
 }
 
-export const CSV_COLUMNS = ["id", "at", "build", "session", "dev", "device", "mode", "mission", "map", "car", "result", "dur", "timeLimit", "continued", "streak", "score", "police", ...COIN_KEYS.map((k) => `coins.${k}`), ...COUNT_KEYS, "items", "outcome", "wantedPeak", "multiplier", "gateAt", "escapeAt", "payout", "kept", "bonus", "itemSources"];
+export const CSV_COLUMNS = ["id", "at", "build", "session", "dev", "device", "mode", "mission", "map", "car", "result", "dur", "timeLimit", "continued", "streak", "score", "police", ...COIN_KEYS.map((k) => `coins.${k}`), ...COUNT_KEYS, "outcome", "wantedPeak", "multiplier", "gateAt", "escapeAt", "payout", "kept", "bonus", "itemSources", "items"];
 const cell = (v) => {
   const s = v == null ? "" : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
