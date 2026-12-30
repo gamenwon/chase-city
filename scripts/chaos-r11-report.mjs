@@ -65,6 +65,8 @@ function norm(r, label) {
     pay, payViol: x?.payoutViolations || null,
     used, picked, sources: x?.items?.sources || null, grants: x?.items?.grants ?? null,
     bossSpawn: r.bossSpawn, bossKills: r.bossKills || 0,
+    heldLevel: x?.heldLevel ?? x?.payout?.level ?? null, levelAtDecision: x?.levelAtDecision ?? null,
+    cbins: x?.bins || null, climbs: x?.climbs ?? null, climbedCordon: x?.climbedCordon ?? null, cordons: x?.cordons ?? null,
   };
 }
 const rows = [];
@@ -226,6 +228,37 @@ for (const [k, g] of groups) {
 }
 L.push("", "아이템 획득 출처 (판당 평균 개수):", "");
 for (const [k, s] of S) if (s.sources) L.push(`- ${k}: ` + (Object.entries(s.sources).map(([a, v]) => `${a} ${f1(v)}`).join(", ") || "없음") + ` · 사용 ${f1(s.perRun.used)}/판`);
+
+// Strategy economics (exploit probes): payout per run and per minute, the
+// level the bot decided at vs the level the game paid, run-coin earning
+// rate by time band (from the 10 s running totals; farming shows here).
+L.push("", "## 8. 전략별 경제 (악용 검사)", "");
+L.push("| 그룹 | 판 | 탈출 | 판당 지급 | 지급/분 | 탈출 시 평균 배율 | 결정 시 WANTED | 지급 단계(유지) | 판 코인/분 0–60 s | 60–120 | 120–180 | 180–240 | 240–300 |");
+L.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+const BANDS = [[0, 60], [60, 120], [120, 180], [180, 240], [240, 300]];
+for (const [k, g] of groups) {
+  const s = S.get(k);
+  const esc = g.filter((r) => r.outcome === "escaped" && r.pay);
+  const band = ([a, b]) => {
+    let coins = 0, mins = 0;
+    for (const r of g) {
+      if (!r.cbins) continue;
+      const at = (t) => (t <= 0 ? 0 : r.cbins.find((q) => q.t === t)?.coins);
+      const ca = at(a), cb = at(b);
+      if (ca == null || cb == null) continue;
+      coins += cb - ca; mins += (b - a) / 60;
+    }
+    return mins ? coins / mins : null;
+  };
+  L.push(`| ${k} | ${s.n} | ${pci(s.outcomes.escaped, s.n)} | ${ci1(s.perRun.coins)} | ${ci1(s.perMin.coins)} | ${f1(mean(esc.map((r) => r.pay.multiplier)))} | ${f1(mean(esc.map((r) => r.levelAtDecision).filter((v) => v != null)))} | ${f1(mean(esc.map((r) => r.heldLevel).filter((v) => v != null)))} | ${BANDS.map((b) => f0(band(b))).join(" | ")} |`);
+}
+L.push("", "(판 코인/분: 그 구간을 끝까지 달린 판의 10초 누적 코인 차이. 파밍이 통하면 뒤 구간이 줄지 않습니다.)", "");
+L.push("### 포위·MONSTER 타고 넘기", "");
+for (const [k, g] of groups) {
+  const m = g.filter((r) => r.car === "monster" && r.climbs != null);
+  if (!m.length) continue;
+  L.push(`- ${k} MONSTER ${m.length}판: 판당 경찰차 타고 넘기 ${f1(mean(m.map((r) => r.climbs)))}, 그중 포위 차량 ${f1(mean(m.map((r) => r.climbedCordon || 0)))}, 포위 시작 ${f1(mean(m.map((r) => r.cordons)))}, 체포 ${pci(m.filter((r) => r.outcome === "busted").length, m.length)}`);
+}
 
 fs.mkdirSync(opt("out") || specs[specs.length - 1].dir, { recursive: true });
 const outDir = opt("out") || specs[specs.length - 1].dir;
