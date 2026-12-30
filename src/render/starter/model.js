@@ -4,10 +4,11 @@
 import * as THREE from "three";
 import { sculptMaterial, glassMaterial, glossEnvironment } from "./material.js";
 export { sculptMaterial, glassMaterial, glossEnvironment };
+export { WEAR } from "./wear.js";
 
 export const STARTER_IDS = Object.freeze(["retro"]);
-// Signal yellow, silver wheels.
-export const PALETTE = Object.freeze({ paint: 0xffaa00, accent: 0xf6f5f2, bumper: 0x222126, rim: 0xe2e3e6, cap: 0xb9bcc2 });
+// Faded ochre yellow, dull silver wheels.
+export const PALETTE = Object.freeze({ paint: 0xdc8a16, accent: 0xf6f5f2, bumper: 0x222126, rim: 0xcfccc4, cap: 0xb9bcc2 });
 const SLOTS = ["paint", "accent", "bumper", "rim", "cap"]; // (sculpt.js)
 const LOAD = { retro: () => import("./baked/retro.js"), "retro-lite": () => import("./baked/retro-lite.js") };
 // (Phones draw the lighter model.)
@@ -25,13 +26,14 @@ export const starterReady = (id) => models.has(id);
 // + colour / shade, uint8 surface) and uint16 indices, base64.
 function decode(part, palette) {
   const raw = Uint8Array.from(atob(part.data), (c) => c.charCodeAt(0)), n = part.v, view = new DataView(raw.buffer);
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), surf = new Float32Array(n * 4), idx = new Uint16Array(part.i);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), surf = new Float32Array(n * 4), wear = new Float32Array(n), idx = new Uint16Array(part.i);
   const slots = SLOTS.map((k) => new THREE.Color(palette[k])), k = part.scale / 32767;
   let o = 0;
   for (let i = 0; i < n * 3; i++, o += 2) pos[i] = view.getInt16(o, true) * k;
   for (let i = 0; i < n * 3; i++) nor[i] = view.getInt8(o++) / 127;
   for (let i = 0; i < n; i++, o += 4) {
     const s = raw[o], c = slots[s - 1];
+    if (s === 1) wear[i] = 1;
     for (let j = 0; j < 3; j++) {
       const v = (raw[o + 1 + j] / 255) ** 2; // (stored as square roots: finer in the darks)
       col[i * 3 + j] = c ? [c.r, c.g, c.b][j] * v : v;
@@ -40,6 +42,8 @@ function decode(part, palette) {
   for (let i = 0; i < n; i++) {
     const s = part.surfs[raw[o++]];
     surf.set(s, i * 4);
+    // (What it is made of, for its age: wear.js.)
+    if (!wear[i] && !s[3] && s[0] < 1 && s[0] > 0.1) wear[i] = s[1] > 0.4 ? 2 : 3;
   }
   if (o % 2) o++;
   for (let i = 0; i < part.i; i++, o += 2) idx[i] = view.getUint16(o, true);
@@ -48,6 +52,7 @@ function decode(part, palette) {
   g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   g.setAttribute("aSurf", new THREE.BufferAttribute(surf, 4));
+  g.setAttribute("aWear", new THREE.BufferAttribute(wear, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
@@ -73,7 +78,7 @@ function plateMesh(p) {
     const c = document.createElement("canvas");
     c.width = 256, c.height = 112;
     const g = c.getContext("2d");
-    g.fillStyle = "#fffdf4", g.fillRect(0, 0, 256, 112);
+    g.fillStyle = "#ded5bb", g.fillRect(0, 0, 256, 112);
     g.strokeStyle = "#1b1a20", g.lineWidth = 8, g.strokeRect(7, 7, 242, 98);
     g.fillStyle = "#1b1a20", g.font = '900 66px "Arial Black", Arial, sans-serif', g.textAlign = "center", g.textBaseline = "middle";
     g.fillText("CC·01", 128, 60, 214);

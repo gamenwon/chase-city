@@ -1,5 +1,6 @@
 // Look of the sculpted cars: what they reflect and their one material.
 import * as THREE from "three";
+import { WEAR, wearTexture, WEAR_VERTEX, WEAR_HEAD, WEAR_COLOR } from "./wear.js";
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // What the paint and glass mirror: a crisp bright horizon over a dark
@@ -35,20 +36,23 @@ export function sculptMaterial(env, { intensity = 0.55 } = {}) {
   m.envMapIntensity = intensity;
   m.userData.env = intensity;
   m.onBeforeCompile = (s) => {
+    s.uniforms.uWear = { value: wearTexture() };
+    s.uniforms.uWearK = WEAR;
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 aSurf;\nvarying vec4 vSurf;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vSurf = aSurf;");
+      .replace("#include <common>", "#include <common>\nattribute vec4 aSurf;\nvarying vec4 vSurf;\n" + WEAR_VERTEX.head)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vSurf = aSurf;\n" + WEAR_VERTEX.main);
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec4 vSurf;")
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vSurf.x;")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vSurf.y;")
+      .replace("#include <common>", "#include <common>\nvarying vec4 vSurf;\n" + WEAR_HEAD)
+      .replace("#include <color_fragment>", "#include <color_fragment>\n" + WEAR_COLOR)
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(vSurf.x, .92, max(wRust, wDull * .5));")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vSurf.y * (1. - wRust);")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * vSurf.w;")
-      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n  material.clearcoat = vSurf.z;");
+      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n  material.clearcoat = vSurf.z * (1. - max(wRust, wDull));");
   };
-  m.customProgramCacheKey = () => "sculpt1";
+  m.customProgramCacheKey = () => "sculpt2";
   return m;
 }
 // Its window glass: smoked, see-through, mirroring the same surroundings.
 export function glassMaterial(env, opacity = 0.5) {
-  return new THREE.MeshStandardMaterial({ color: 0x0c141c, envMap: env, envMapIntensity: 0.9, roughness: 0.05, metalness: 0, transparent: true, opacity, depthWrite: false });
+  return new THREE.MeshStandardMaterial({ color: 0x15191a, envMap: env, envMapIntensity: 0.7, roughness: 0.14, metalness: 0, transparent: true, opacity, depthWrite: false });
 }

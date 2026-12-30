@@ -8,11 +8,11 @@
 import * as THREE from "three";
 import { Sculpture, meshField, rmax, rmin, sdBox, mix, outline, projector, strip, cut, softBox, plate, lathe, tube, at } from "./sculpt.js";
 
-const BLACK = 0x17161a, KIT = 0x222126, WELL = 0x0a0a0c, TYRE = 0x18171a, CHROME = 0xdfe2e6, STEEL = 0x9a9ea6, HIDE = 0x6e2f1c;
+const BLACK = 0x17161a, KIT = 0x222126, WELL = 0x0a0a0c, TYRE = 0x18171a, CHROME = 0xd2d0c8, STEEL = 0x9a9ea6, HIDE = 0x6e2f1c;
 // [roughness, metalness, clear coat, glow]
 const S = {
-  paint: [0.38, 0, 1, 0], satin: [0.46, 0, 0.3, 0], kit: [0.6, 0, 0.1, 0], well: [1, 0, 0, 0], rubber: [0.86, 0, 0, 0], hide: [0.65, 0, 0.1, 0],
-  chrome: [0.14, 1, 0, 0], rim: [0.3, 0.45, 0.6, 0], steel: [0.32, 0.9, 0.2, 0], lens: [0.08, 0.1, 1, 0.3], amber: [0.2, 0, 1, 0.25], tail: [0.2, 0, 1, 0.3], glass: [0.04, 0, 1, 0],
+  paint: [0.5, 0, 0.6, 0], satin: [0.46, 0, 0.3, 0], kit: [0.6, 0, 0.1, 0], well: [1, 0, 0, 0], rubber: [0.86, 0, 0, 0], hide: [0.65, 0, 0.1, 0],
+  chrome: [0.24, 1, 0, 0], rim: [0.3, 0.45, 0.6, 0], steel: [0.32, 0.9, 0.2, 0], lens: [0.08, 0.1, 1, 0.3], amber: [0.2, 0, 1, 0.25], tail: [0.2, 0, 1, 0.3], glass: [0.04, 0, 1, 0],
 };
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 

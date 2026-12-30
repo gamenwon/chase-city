@@ -6,7 +6,7 @@ import { loadStarter } from "../../render/starter/model.js";
 
 const $ = (s) => document.querySelector(s), press = (b, on) => b.setAttribute("aria-pressed", String(on));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const PAINTS = [["시그널 옐로우", 0xffaa00], ["레몬", 0xffc800], ["머스터드", 0xd98a00]];
+const PAINTS = [["오커 옐로우", 0xdc8a16], ["시그널 옐로우", 0xffaa00], ["레몬", 0xffc800]];
 const NOTE = {
   one: "끌어서 돌리고, 휠이나 두 손가락으로 확대합니다.",
   pair: "두 대가 같은 카메라, 조명, 거리로 함께 돌아갑니다.",
