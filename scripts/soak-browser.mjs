@@ -195,6 +195,32 @@ async function main() {
     }
   }
   async function forceEnd(kind) {
+    // (11th round open run, an escape: the car is put before the gate line
+    // again until the game's own crossing check ends the run - a car that
+    // hits something on the way gets another try; after 4, it is wrecked.)
+    if ((kind === "timeout" || kind === "success") && (await page.evaluate(() => !!window.__CHASE__.sim.chaosRun?.open))) {
+      for (let k = 0; k < 4; k++) {
+        await page.evaluate(async () => {
+          const s = window.__CHASE__.sim;
+          if (s.result) return;
+          if (!s.chaosRun.gate) (await import("/src/game/chaos-open.js")).devOpenGate(s);
+          const e = s.escape?.exit;
+          if (!e) return void (s.hp = 0);
+          const g = e.gate ?? 140, t = g - (e.x * e.dx + e.z * e.dz) - 3, p = s.player;
+          p.x = e.x + e.dx * t;
+          p.z = e.z + e.dz * t;
+          p.angle = Math.atan2(-e.dx, -e.dz);
+          p.vx = e.dx * 18;
+          p.vz = e.dz * 18;
+          if ("speed" in p) p.speed = 18;
+        });
+        const ok = await page.waitForFunction(() => window.__CHASE__.sim.result, null, { timeout: 8000 }).then(() => true, () => false);
+        if (ok) break;
+        if (k === 3) await page.evaluate(() => (window.__CHASE__.sim.hp = 0));
+      }
+      await page.waitForFunction(() => window.__CHASE__.state === "over" && !document.querySelector("#overlay").hidden, null, { timeout: 60000 });
+      return;
+    }
     await page.evaluate(async (kind) => {
       const s = window.__CHASE__.sim;
       if (s.result) return;
@@ -216,7 +242,12 @@ async function main() {
         return;
       }
       if (kind === "wrecked") s.hp = 0;
-      else if (kind === "busted") s.result = "arrested";
+      else if (kind === "busted") {
+        s.result = "arrested";
+        // (Set outside a step: the open run is settled as the next step's
+        // updateMission would - chaos-run.js settleChaosRun.)
+        if (s.chaosRun?.open) (await import("/src/game/chaos-run.js")).settleChaosRun(s);
+      }
       else if (kind === "success") (await import("/src/game/missions.js")).completeMission(s);
       else if (s.chaosRun?.length > 0) s.elapsed = Math.max(s.elapsed, s.chaosRun.length - 0.1);
       else if (s.mission.definition.timeLimit != null) s.mission.extraTime = s.elapsed + 0.1 - s.mission.definition.timeLimit;
