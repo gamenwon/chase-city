@@ -7,7 +7,7 @@
 // voices, pending timers / intervals, live workers, localStorage size and
 // writes, frame time, and the wallet against every payout the game made.
 //
-//   node scripts/soak-browser.mjs --port 5315 --runs 100 [--device desktop|phone] [--out file.jsonl]
+//   node scripts/soak-browser.mjs --port 5315 --runs 100 [--device desktop|phone] [--out file.jsonl] [--modes chaosMode]
 //   (a dev server must be running: npx vite --config vite.test.config.js --host 127.0.0.1 --port 5315)
 //
 // What is real and what is forced:
@@ -51,7 +51,8 @@ const PORT = +arg("port", 5315), RUNS = +arg("runs", 100), DEVICE = arg("device"
 const out = OUT ? fs.createWriteStream(OUT) : process.stdout;
 const log = (o) => out.write(JSON.stringify(o) + "\n");
 
-const MODES = ["targetHunt", "coinRush", "cargoRun", "survival60", "chaosMode"];
+// (--modes chaosMode: only those missions, e.g. the 11th-round CHAOS soak.)
+const MODES = arg("modes", "targetHunt,coinRush,cargoRun,survival60,chaosMode").split(",");
 const MAPS = ["downtown", "port"];
 const CARS = ["starter", "super", "mini", "monster", "armored"];
 const ENDS = ["timeout", "wrecked", "success", "busted"];
@@ -152,7 +153,8 @@ async function main() {
   const visible = (sel) => page.locator(sel).first().isVisible();
   let combo = 0;
   // (Every mode on both maps; the car changes too, every time.)
-  const target = () => ({ mode: MODES[combo % 5], map: MAPS[Math.floor(combo / 5) % 2], car: CARS[(combo * 2 + Math.floor(combo / 5)) % 5] });
+  const NM = MODES.length;
+  const target = () => ({ mode: MODES[combo % NM], map: MAPS[Math.floor(combo / NM) % 2], car: CARS[(combo * 2 + Math.floor(combo / NM)) % 5] });
 
   // Mode page (missions) -> mode card -> vehicle page -> car -> START.
   async function pickAndStart({ mode, map, car }, from = "missions") {

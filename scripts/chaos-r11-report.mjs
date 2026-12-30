@@ -116,6 +116,9 @@ function stats(g) {
     escapeT: median(g.filter((r) => r.outcome === "escaped").map((r) => r.t)),
     afterGate: median(g.filter((r) => r.outcome === "escaped" && r.gateAt != null).map((r) => r.t - r.gateAt)),
     peakMean: mean(g.map((r) => r.peak)), levelEndMean: mean(g.map((r) => r.levelEnd)),
+    // (A softer release signal than a level drop: 10 s bins whose heat is
+    // below the previous bin's.)
+    heatDownShare: (() => { let d = 0, n = 0; for (const r of g) for (let i = 1; i < r.wbins.length; i++) { const a = r.wbins[i - 1].heat, b = r.wbins[i].heat; if (a == null || b == null) continue; n++; if (b < a - 0.5) d++; } return n ? d / n : null; })(),
     drops: mean(g.map((r) => r.drops)), dropShare: g.filter((r) => r.drops > 0).length, dropsPerMin: rate((r) => r.drops),
     perMin: { collapsed: rate((r) => r.collapsed), buildings: rate((r) => r.buildings), police: rate((r) => r.police), chainLinks: rate((r) => r.chainLinks), chainExpl: rate((r) => r.chainExpl), destroyed: rate((r) => r.destroyed), score: rate((r) => r.score), coins: rate((r) => r.coins), itemsUsed: rate((r) => r.used) },
     perRun: { coins: meanCI(g.map((r) => r.coins)), police: mean(g.map((r) => r.police)), buildings: mean(g.map((r) => r.buildings)), collapsed: mean(g.map((r) => r.collapsed)), chainLinks: mean(g.map((r) => r.chainLinks)), score: mean(g.map((r) => r.score)), used: mean(g.map((r) => r.used)), grants: mean(g.filter((r) => r.grants != null).map((r) => r.grants)) },
@@ -174,7 +177,7 @@ for (const [k, g] of groups) {
   const s = S.get(k);
   const tl = wantedTimeline(g, 300);
   J.groups[k] = { ...s, wanted: tl };
-  L.push(`**${k}**${s.derivedWanted ? " (9차 시간 단계에서 계산 [계산])" : ""} — 평균 최고 단계 ${f1(s.peakMean)}, 판당 단계 하락 ${f1(s.drops)}회 (하락 있는 판 ${pci(s.dropShare, s.n)}), 분당 하락 ${ci1(s.dropsPerMin)}`, "");
+  L.push(`**${k}**${s.derivedWanted ? " (9차 시간 단계에서 계산 [계산])" : ""} — 평균 최고 단계 ${f1(s.peakMean)}, 판당 단계 하락 ${f1(s.drops)}회 (하락 있는 판 ${pci(s.dropShare, s.n)}), 분당 하락 ${ci1(s.dropsPerMin)}, heat가 직전 10초보다 낮아진 구간 ${s.heatDownShare == null ? "-" : pc(s.heatDownShare) + " %"}`, "");
   L.push("| t | " + tl.map((x) => x.t).join(" | ") + " |");
   L.push("|---|" + tl.map(() => "---").join("|") + "|");
   L.push("| 판 | " + tl.map((x) => x.n).join(" | ") + " |");
@@ -199,15 +202,15 @@ for (const [k, s] of S) {
 }
 
 L.push("", "## 6. 차량별", "");
-L.push("| 그룹 | 차량 | 판 | 탈출/클리어 | 체포 | 파괴 | 상한 | 중앙 s | 게이트 중앙 s | 경찰/분 | 건물/분 | 연쇄/분 | 코인/분 |");
-L.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+L.push("| 그룹 | 차량 | 판 | 탈출/클리어 | 체포 | 파괴 | 상한 | 중앙 s | 게이트 중앙 s | 게이트 90초 이내 (전체) | 게이트 90초 이내 (90초 전 실패 제외) | 경찰/분 | 건물/분 | 연쇄/분 | 코인/분 |");
+L.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
 const CARS = ["starter", "super", "mini", "monster", "armored"];
 for (const [k, g] of groups) {
   const bc = groupBy(g, (r) => r.car);
   for (const car of [...bc.keys()].sort((a, b) => CARS.indexOf(a) - CARS.indexOf(b))) {
     const c = bc.get(car), s = stats(c);
     (J.groups[k].cars ||= {})[car] = s;
-    L.push(`| ${k} | ${car} | ${s.n} | ${pci(s.outcomes.escaped + s.outcomes.clear, s.n)} | ${pci(s.outcomes.busted, s.n)} | ${pci(s.outcomes.wrecked, s.n)} | ${pci(s.outcomes.capped, s.n)} | ${f0(s.tMedian.value)} | ${s.open ? f0(s.gateMedian.value) : "-"} | ${f1(s.perMin.police.value)} | ${f1(s.perMin.buildings.value)} | ${f1(s.perMin.chainLinks.value)} | ${f0(s.perMin.coins.value)} |`);
+    L.push(`| ${k} | ${car} | ${s.n} | ${pci(s.outcomes.escaped + s.outcomes.clear, s.n)} | ${pci(s.outcomes.busted, s.n)} | ${pci(s.outcomes.wrecked, s.n)} | ${pci(s.outcomes.capped, s.n)} | ${f0(s.tMedian.value)} | ${s.open ? f0(s.gateMedian.value) : "-"} | ${s.open ? pci(s.gateIn90, s.n) : "-"} | ${s.open ? (() => { const a = c.filter((r) => r.t >= 90 || (r.gateAt != null && r.gateAt <= 90)); return pci(a.filter((r) => r.gateAt != null && r.gateAt <= 90).length, a.length); })() : "-"} | ${f1(s.perMin.police.value)} | ${f1(s.perMin.buildings.value)} | ${f1(s.perMin.chainLinks.value)} | ${f0(s.perMin.coins.value)} |`);
   }
 }
 
