@@ -125,16 +125,25 @@ async function main() {
     };
   });
   const st = () => page.evaluate(() => window.__CHASE__.state);
+  // (Waits without keeping an element handle: a handle that is never
+  // released keeps its element alive in the page, so every menu card
+  // rebuilt since would count as a leaked DOM node.)
+  const waitShown = (sel) =>
+    page.waitForFunction((sel) => {
+      const el = document.querySelector(sel);
+      return !!el && el.getClientRects().length > 0 && !el.closest("[hidden]");
+    }, sel, { timeout: 60000 });
   // (The real buttons, clicked in the page once visible: Playwright's own
   // click waits for the element to stay still over several frames, which
   // is seconds per click at a software-rendered page's few frames a second.)
   const click = async (sel) => {
-    await page.waitForSelector(sel, { state: "visible", timeout: 60000 });
+    await waitShown(sel);
     await page.evaluate((sel) => document.querySelector(sel).click(), sel);
   };
   const visible = (sel) => page.locator(sel).first().isVisible();
   let combo = 0;
-  const target = () => ({ mode: MODES[combo % 5], map: MAPS[Math.floor(combo / 5) % 2], car: CARS[Math.floor(combo / 10) % 5] });
+  // (Every mode on both maps; the car changes too, every time.)
+  const target = () => ({ mode: MODES[combo % 5], map: MAPS[Math.floor(combo / 5) % 2], car: CARS[(combo * 2 + Math.floor(combo / 5)) % 5] });
 
   // Mode page (missions) -> mode card -> vehicle page -> car -> START.
   async function pickAndStart({ mode, map, car }, from = "missions") {
@@ -146,7 +155,7 @@ async function main() {
       await click(`#map-list [data-map="${map}"]`);
     }
     await click(`#home-missions [data-map="${map}"][data-mission="${mode}"]`);
-    await page.waitForSelector("#garage:not([hidden])");
+    await waitShown("#garage-ok");
     await click(`#garage-cars [data-vehicle="${car}"]`);
     await click("#garage-ok");
   }
@@ -264,9 +273,9 @@ async function main() {
       await click(flow === "optRestart" ? "#opt-restart" : "#opt-main");
       await click("#confirm-ok");
       if (flow === "optMain") {
-        await page.waitForSelector("#home:not([hidden])");
+        await waitShown("#home");
         combo++;
-        await pickAndStart(target(), "none");
+        await pickAndStart(target(), "missions");
       }
       await waitRunning();
       const paid = await page.evaluate((run) => window.__SOAK__.pays.filter((p) => p.run === run && p.part.startsWith("coins")).reduce((a, p) => a + p.got, 0), before.run);
@@ -383,12 +392,13 @@ async function main() {
       if (n1 !== n0 + 1) checks.push({ i, problem: "mashed RETRY started more than one run", from: n0, to: n1 });
     } else if (flow === "home") {
       await click("#open-select");
-      await page.waitForSelector("#title-page:not([hidden])");
+      await waitShown("#tp-play");
       combo++;
       await pickAndStart(target(), "title");
     } else if (flow === "next" && (await visible("#next-mission"))) {
       await click("#next-mission");
-      await page.waitForSelector("#garage:not([hidden])");
+      await waitShown("#garage-ok");
+      await click(`#garage-cars [data-vehicle="${CARS[i % 5]}"]`);
       await click("#garage-ok");
     } else {
       await click("#restart");
