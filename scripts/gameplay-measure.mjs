@@ -31,6 +31,7 @@
 //
 //   Continuous-play soak (one Simulation, N runs in a row; see cmdSoak):
 //     node --expose-gc scripts/gameplay-measure.mjs soak [--runs 300] [--cap 30]
+//       [--bot smart+escape --chaos-cap 200]  (11th round: CHAOS runs to their own end)
 //
 //   Compare two matrices (e.g. RC1 vs the redesign):
 //     node scripts/gameplay-report.mjs out/gameplay/rc1 [out/gameplay/new]
@@ -73,11 +74,38 @@
 // also run DIR's own src/game/pin.js escape probe (a patched copy) on the
 // same moment and record both answers (the run itself is not changed).
 // scripts/vehicle-gap-report.mjs summarises diag runs per car (Wilson CIs).
+//
+// 11th round (CHAOS as an open destruction run; docs/v2.0-r11-measurement.md):
+// every CHAOS run line gains an `r11` field (read-only, nothing else in the
+// line changes): outcome (escaped / clear / busted / wrecked / capped),
+// WANTED per 10 s bin and every level change (drops = release moments),
+// the gate (opening time, score, level), the escape, running totals per
+// 10 s (score, building collapses, police, chain links, coins), item
+// grants by source, and the payout with its invariant check
+// (scripts/r11-metrics.mjs). It reads the R9/R10 90 s run (time stages, no
+// gate) and the R11 open run (sim.chaosRun.open) alike.
+// Open-run bot policies, as bot flags (r11-metrics.mjs policyDecision):
+//   smart+escape   go for the gate as soon as it opens
+//   smart+greedy   keep destroying after it opens until WANTED >= 4, HP
+//                  under 35 % or 60 s, then go
+//   smart+stay     never go (the --cap ends it: "capped")
+//   smart+pump     exploit probe: once open, stay near the gate until
+//                  WANTED 5 (or HP low / 90 s), then cross at once
+//   smart+pumphold as pump, but waits at WANTED 5 for 17 s (the game pays
+//                  the lowest level held over its last 15 s) before crossing
+//   smart+farm     exploit probe: roam 90 m around the start, never go
+//                  before 240 s
+//   idle           exploit probe: no input at all
+//   +noitem        (with any of them) never presses an item button
+// The open run never ends by itself: give such matrices an explicit --cap
+// (e.g. 300) and read "capped" as "still running at the cap".
+// Report: scripts/chaos-r11-report.mjs LABEL=DIR ... (R9/R10 vs R11).
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { classifyOutcome, createWantedTrack, trackWanted, levelDrops, policyDecision, policyOf, POLICY_DEFAULTS, itemSources, payoutViolations, heldLevelFromLog } from "./r11-metrics.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ALL_MODES = ["target", "coin", "cargo", "escape", "chaos"];
@@ -127,7 +155,10 @@ async function loadTree(root) {
   const modes = await imp("src/game/modes.js");
   const missions = await imp("src/game/missions.js");
   const pinA = await imp("src/game/pin.js");
-  return { pinA, R, THREE, Simulation, mapGenerator, LocationsRuntime, setLocations, angleDelta, modes, missions };
+  // (11th round, optional: the open run's reward rule, for the payout check.)
+  let open11 = null;
+  if (fs.existsSync(R + "src/game/chaos-open.js")) open11 = await imp("src/game/chaos-open.js").catch(() => null);
+  return { open11, pinA, R, THREE, Simulation, mapGenerator, LocationsRuntime, setLocations, angleDelta, modes, missions };
 }
 
 function missionIdOf(T, mode) {
@@ -154,8 +185,37 @@ function gateGoal(sim) {
   const out = along > -12 && side < 12;
   return out ? { x: e.anchor.x + e.dx * (along + 40), z: e.anchor.z + e.dz * (along + 40), gate: true, moving: true } : { x: e.anchor.x, z: e.anchor.z, gate: true };
 }
+// 11th round: the CHAOS escape gate (shared interface sim.chaosRun.gate
+// {x, z, ...}). Through it the way the ESCAPE gate is driven when the game
+// also keeps an escape.js exit there (or the gate carries its own exit
+// direction dx / dz); else to the point and on past it along the car's
+// heading (crossing is the game's own rule).
+function chaosGateOf(sim) {
+  const g = sim.chaosRun?.gate;
+  return g && Number.isFinite(g.x) && Number.isFinite(g.z) ? g : null;
+}
+function openGateGoal(sim, g) {
+  const p = sim.player;
+  const e = sim.escape?.exit;
+  if (e?.anchor && Math.hypot(e.anchor.x - g.x, e.anchor.z - g.z) < 40) return gateGoal(sim);
+  const ex = g.exit || g;
+  const ax = ex.anchor?.x ?? g.x, az = ex.anchor?.z ?? g.z, dx = ex.dx, dz = ex.dz;
+  if (Number.isFinite(dx) && Number.isFinite(dz)) {
+    const rx = p.x - ax, rz = p.z - az, along = rx * dx + rz * dz, side = Math.abs(rx * dz - rz * dx);
+    if (along > -12 && side < 12) return { x: ax + dx * (along + 40), z: az + dz * (along + 40), gate: true, moving: true };
+    return { x: ax, z: az, gate: true };
+  }
+  const d = Math.hypot(ax - p.x, az - p.z);
+  if (d < 8) {
+    const h = Math.hypot(p.vx || 0, p.vz || 0) > 1 ? Math.atan2(-(p.vx || 0), -(p.vz || 0)) : p.angle;
+    return { x: p.x - Math.sin(h) * 30, z: p.z - Math.cos(h) * 30, gate: true, moving: true };
+  }
+  return { x: ax, z: az, gate: true };
+}
 // RC1 missionGoal, frozen (basic bot), with `lead` for the smart bot.
-function goalOf(sim, smart, mem) {
+// (11th round, open CHAOS run: `avoid` = a gate the policy is not taking
+// now; a guide point at it is ignored.)
+function goalOf(sim, smart, mem, avoid = null) {
   const p = sim.player;
   {
     let coin = null, cd = 40;
@@ -168,6 +228,7 @@ function goalOf(sim, smart, mem) {
   }
   let g = null;
   try { g = sim.mission?.definition?.guide?.(sim); } catch { g = null; }
+  if (g && avoid && Number.isFinite(g.x) && Math.hypot(g.x - avoid.x, g.z - avoid.z) < 30) g = null;
   if (g && Number.isFinite(g.x)) {
     if (sim.escape?.phase === "open" && sim.escape.exit && g.name === sim.escape.exit.name) return gateGoal(sim);
     if (smart) {
@@ -189,7 +250,7 @@ function goalOf(sim, smart, mem) {
     }
     return { x: g.x, z: g.z };
   }
-  if (sim.escape?.phase === "open") return gateGoal(sim);
+  if (sim.escape?.phase === "open" && !avoid) return gateGoal(sim);
   let best = null, bd = Infinity;
   for (const q of sim.pickups || []) {
     if (q.taken || q.locked || q.delivered || q.drop) continue;
@@ -219,6 +280,13 @@ function policeAround(sim) {
 function makeBot(kindFull, seed, T) {
   const [kind, ...flags] = String(kindFull).split("+");
   const LOOK = flags.includes("look"), WALL = flags.includes("wall");
+  // 11th round: "+noitem" never presses an item button; an open-run policy
+  // flag (r11-metrics.mjs policyDecision: escape | greedy | stay | pump |
+  // farm) or the "idle" bot (no input). Only read while an open CHAOS run
+  // (sim.chaosRun.open) is on, except idle / farm's local roaming.
+  const NOITEM = flags.includes("noitem");
+  const policy = policyOf(kindFull);
+  const pol = { committed: false, decidedAt: null, levelAtDecision: null, start: null, action: null, highSince: null };
   const rand = rng(seed * 7 + 1);
   const smart = kind === "smart";
   let unstickN = 0;
@@ -258,9 +326,26 @@ function makeBot(kindFull, seed, T) {
   };
   const step = (sim) => {
     const p = sim.player;
-    if (sim.elapsed < sinceT) (lastMoveAt = 0), (unstickUntil = -1), (lastPos = null);
+    if (sim.elapsed < sinceT) (lastMoveAt = 0), (unstickUntil = -1), (lastPos = null), (pol.committed = false), (pol.decidedAt = null), (pol.start = null), (pol.highSince = null);
     sinceT = sim.elapsed;
-    if (smart) useItems(sim);
+    // (Open-run policy: what to do now; the driving below is the same.)
+    let dec = null, gate = null;
+    if (policy) {
+      pol.start ||= { x: p.x, z: p.z };
+      gate = chaosGateOf(sim);
+      const open = sim.chaosRun?.open === true;
+      if (policy === "idle") return {};
+      if (open || policy === "farm") {
+        const level = sim.chaosRun?.wanted?.level ?? sim.chaos?.level ?? 1;
+        const hpShare = sim.maxHp ? sim.hp / sim.maxHp : (sim.health ?? 100) / 100;
+        if (level >= POLICY_DEFAULTS.pumpLevel) pol.highSince ??= sim.elapsed;
+        else pol.highSince = null;
+        dec = policyDecision(policy, { gateOpen: !!gate, gateAt: gate?.openedAt ?? sim.elapsed, elapsed: sim.elapsed, level, hpShare, committed: pol.committed, highSince: pol.highSince });
+        if (dec.action === "escape" && !pol.committed) (pol.committed = true), (pol.decidedAt = sim.elapsed), (pol.levelAtDecision = level);
+        pol.action = dec.action;
+      }
+    }
+    if (smart && !NOITEM) useItems(sim);
     if (!lastPos || Math.hypot(p.x - lastPos.x, p.z - lastPos.z) > 3) (lastPos = { x: p.x, z: p.z }), (lastMoveAt = sim.elapsed);
     // (+wall: leave a car pressed on a wall to the game's own turn-out - it
     // needs the steering released - before the bot's random unstick.)
@@ -273,15 +358,24 @@ function makeBot(kindFull, seed, T) {
       lastMoveAt = sim.elapsed;
     }
     if (sim.elapsed < unstickUntil) return { left: unstickDir > 0, right: unstickDir < 0 };
-    let goal = goalOf(sim, smart, mem);
+    const going = dec?.action === "escape" && gate;
+    const center = dec?.action === "local" ? (dec.center === "gate" ? gate : pol.start) : null;
+    let goal = going ? openGateGoal(sim, gate) : goalOf(sim, smart, mem, dec && !going ? gate : null);
+    // (A local policy: a goal outside its area is dropped for local roaming.)
+    if (goal && center && !goal.gate && Math.hypot(goal.x - center.x, goal.z - center.z) > dec.radius) goal = null;
+    if (!goal && center && wander && Math.hypot(wander.x - center.x, wander.z - center.z) > dec.radius) wander = null;
     if (!goal) {
       if (!wander || Math.hypot(wander.x - p.x, wander.z - p.z) < 12 || sim.elapsed - lastMoveAt > 4) {
         const nodes = sim.navigation?.nodes || [];
         const near = smart ? policeAround(sim) : null;
         let best = null, bs = -Infinity;
-        for (let k = 0; k < (smart ? 12 : 30); k++) {
+        for (let k = 0; k < (center ? 80 : smart ? 12 : 30); k++) {
           const n = nodes[Math.floor(rand() * nodes.length)];
-          if (!n || n.level || Math.hypot(n.x - p.x, n.z - p.z) <= 50) continue;
+          if (!n || n.level || Math.hypot(n.x - p.x, n.z - p.z) <= (center ? 25 : 50)) continue;
+          // (11th round policies: roam inside the local area; never toward
+          // a gate the policy is not taking.)
+          if (center && Math.hypot(n.x - center.x, n.z - center.z) > dec.radius) continue;
+          if (dec && gate && !going && Math.hypot(n.x - gate.x, n.z - gate.z) < (center === gate ? 25 : 60)) continue;
           if (!smart) { best = n; break; }
           // (Smart: away from the police around, toward the open city.)
           const s = near.cx == null ? rand() : Math.hypot(n.x - near.cx, n.z - near.cz) - Math.hypot(n.x - p.x, n.z - p.z) * 0.3 + rand() * 10;
@@ -307,6 +401,7 @@ function makeBot(kindFull, seed, T) {
     return { left: d > 0.05, right: d < -0.05 };
   };
   step.unstick = () => unstickN;
+  step.policy = () => (policy ? { name: policy, noItems: NOITEM, decidedAt: pol.decidedAt, levelAtDecision: pol.levelAtDecision, lastAction: pol.action } : { name: null, noItems: NOITEM });
   return step;
 }
 
@@ -358,6 +453,8 @@ function playRun(T, s, { mode, map, car, seed, bot: botKind, cap, diag = false, 
   let moved = 0, px = s.player.x, pz = s.player.z, hpLost = 0, lastHp = s.health;
   let aliveAt90 = null;
   let frames = 0;
+  // ---- 11th round CHAOS metrics (read-only; any CHAOS run, old or open) ----
+  const X = s.chaosRun ? r11Start(s, rt) : null;
   // ---- --diag (vehicle gap analysis; read-only) ----
   const D = { probeCheck: [], slowEps: 0, slowCause: {}, slowToArrest: {}, slowDur: [], cordons: 0, stuckS: 0, slowS: 0, wallHits: 0, wallHitSpeeds: [], policeTouches: 0, episodes: [], pinStarts: { pinned: 0, standoff: 0, cordon: 0 }, botUnstick: 0, near5S: 0 };
   let probed = false, slow = null, lastCordon = s.cordonId || 0, lastTrafficAt = null, lastCiv = 0, lastWallAt = null, ep = null, prevWallFrame = -9, prevArrest = 0, prevWall = s.player.wallContacts || 0, prevGS = 0, prevContact = s.player.policeContactAt, gsHist = [];
@@ -484,6 +581,7 @@ function playRun(T, s, { mode, map, car, seed, bot: botKind, cap, diag = false, 
       binEnd += 10;
     }
     if (aliveAt90 == null && t + 1e-7 >= 90) aliveAt90 = !s.result || s.result === "success";
+    if (X) r11Frame(X, s, rt, dt, chainLinks);
   }
   if (bin.f > 30) timeline.push({ t: r1(s.elapsed), partial: true, act: r2(bin.act / bin.f), n60: r2(bin.n60 / bin.f), n30: r2(bin.n30 / bin.f), maxN60: bin.maxN60, maxAct: bin.maxAct, boss: r2(bin.boss / bin.f), fleet: s.pressure?.fleet ?? null, hp: Math.round(s.health), cum: cum() });
   const T_ = s.elapsed, min = T_ / 60;
@@ -522,7 +620,88 @@ function playRun(T, s, { mode, map, car, seed, bot: botKind, cap, diag = false, 
     perMin: min > 0 ? { coins: r1((run + reward) / min), collisions: r2(s.collisions / min), destroyed: r2(destroyed / min), chains: r2(chainLinks / min), police: r2((keysBy.police || 0) / min) } : null,
     timeline,
     wallS: r1((performance.now() - wall0) / 1000), frames,
+    ...(X ? { r11: r11End(X, s, rt, bot, { chainLinks, coinsTotal: run + reward, rule: T.open11?.PAYOUT || null }) } : {}),
     ...(diag ? { diag: { ...D, stuckS: r1(D.stuckS), slowS: r1(D.slowS), near5S: r1(D.near5S), final: result === "arrested" ? { ...snap(), kind: ep?.kind ?? null, epStart: ep?.start ?? null } : null, openEpisode: ep ? ep.kind : null, damage: { ...(s.damageStats?.byKind || {}) }, shielded: s.damageStats?.shielded || 0, botUnstick: bot.unstick?.() ?? null } } : {}),
+  };
+}
+
+// ---------------------------------------------- 11th round CHAOS metrics ----
+// Read-only, every frame of a CHAOS run (the R9/R10 90 s run and the R11 open
+// run alike; feature-detected through sim.chaosRun.open): WANTED level and
+// heat (R11 chaosRun.wanted, else chaos.level / heat) per 10 s bin and every
+// change (drops = release moments), the gate (opening time and score), the
+// escape, building collapses / police / chain links / score / coins running
+// totals per 10 s, item grants by source (R11 chaosRun.itemLog; R9/R10: the
+// SUPPLY events vs the rest), the payout breakdown (R11 chaosRun.payout) and
+// its invariants (r11-metrics.mjs payoutViolations).
+const lvlOf = (s) => s.chaosRun?.wanted?.level ?? s.chaos?.level ?? null;
+const heatOf = (s) => s.chaosRun?.wanted?.heat ?? s.chaos?.heat ?? null;
+function r11Start(s, rt) {
+  return { open: s.chaosRun.open === true, track: createWantedTrack(10), lastEv: s.eventId || 0, gains: [], supplies: [], gate: null, bins: [], binEnd: 10, policeKeys0: 0 };
+}
+function r11Cum(s, rt, chainLinks) {
+  let pol = 0;
+  for (const k of s.coinKeys || []) if (k.startsWith("police:")) pol++;
+  const c = s.chaos || {};
+  return { score: Math.round(c.score || 0), collapsed: rt.buildingCollapse?.stats?.collapsed ?? 0, collapses: c.counts?.collapses ?? null, buildings: c.counts?.buildings || 0, police: c.counts?.police || 0, policeKeys: pol, chains: chainLinks, coins: s.runCoins || 0, hp: Math.round(s.health ?? 0) };
+}
+function r11Frame(X, s, rt, dt, chainLinks) {
+  const t = s.elapsed;
+  trackWanted(X.track, t, lvlOf(s), dt, heatOf(s));
+  if (!X.gate && s.chaosRun.gate) {
+    const g = s.chaosRun.gate;
+    X.gate = { openedAt: g.openedAt != null ? r2(g.openedAt) : r2(t), seenAt: r2(t), score: g.score ?? Math.round(s.chaos?.score || 0), level: lvlOf(s), dist: Math.round(Math.hypot(g.x - s.player.x, g.z - s.player.z)) };
+  }
+  for (const e of s.events || []) {
+    if (e.id <= X.lastEv) continue;
+    X.lastEv = e.id;
+    if (e.type === "itemGain") X.gains.push({ at: r2(e.time ?? t), item: e.item, amount: e.amount || 1 });
+    else if (e.type === "chaosSupply") X.supplies.push({ at: r2(e.time ?? t), item: e.item || null, reward: e.reward || null });
+  }
+  if (t + 1e-7 >= X.binEnd) {
+    X.bins.push({ t: Math.round(X.binEnd), ...r11Cum(s, rt, chainLinks) });
+    X.binEnd += 10;
+  }
+}
+function r11End(X, s, rt, bot, { chainLinks, coinsTotal, rule }) {
+  const run = s.chaosRun, w = run.wanted || null;
+  const escapedAt = run.escapedAt ?? null;
+  const outcome = classifyOutcome({ result: s.result, escapedAt, open: X.open, payoutOutcome: run.payout?.outcome ?? run.outcome ?? null });
+  // Item grants: the game's own log when it keeps one, else the itemGain
+  // events, a SUPPLY one when a chaosSupply event came in the same frame.
+  let log = Array.isArray(run.itemLog) ? run.itemLog.map((e) => ({ at: r2(e.at ?? 0), item: e.item, source: e.source || "unknown", amount: e.amount || 1 })) : null;
+  if (!log) {
+    const sup = [...X.supplies];
+    log = X.gains.map((g) => {
+      const k = sup.findIndex((q) => Math.abs(q.at - g.at) < 0.02 && (!q.item || q.item === g.item));
+      if (k >= 0) { sup.splice(k, 1); return { ...g, source: "supply" }; }
+      return { ...g, source: "pickup" };
+    });
+  }
+  const payout = run.payout ? { ...run.payout } : null;
+  const levelEnd = lvlOf(s);
+  const wlog = Array.isArray(w?.log) ? w.log : null;
+  const held = X.open && escapedAt != null && wlog && rule?.hold != null ? heldLevelFromLog(wlog, escapedAt, rule.hold) : null;
+  return {
+    open: X.open, length: run.length ?? null, gameOutcome: run.outcome ?? null,
+    policy: bot.policy?.() ?? null,
+    outcome, t: r2(s.elapsed),
+    gate: X.gate, escapedAt: escapedAt != null ? r2(escapedAt) : null,
+    wanted: {
+      end: levelEnd, peak: w?.peak ?? X.track.max, heatEnd: heatOf(s) == null ? null : r1(heatOf(s)),
+      drops: X.track.drops, rises: X.track.rises, firstAt: X.track.firstAt,
+      changes: X.track.changes.slice(0, 80),
+      gameDrops: wlog ? levelDrops(wlog).length : null,
+      byCause: w?.byCause ? Object.fromEntries(Object.entries(w.byCause).map(([k, v]) => [k, r1(v || 0)])) : null,
+      bins: X.track.bins,
+    },
+    score: Math.round(s.chaos?.score || 0), counts: { ...(s.chaos?.counts || {}) },
+    collapsed: rt.buildingCollapse?.stats?.collapsed ?? 0, chainLinks, chainExplosions: s.stats?.chainExplosions || 0,
+    bins: X.bins,
+    items: { sources: itemSources(log), log: log.slice(0, 60), grants: log.reduce((x, e) => x + (e.amount || 1), 0) },
+    coinsRun: s.runCoins || 0, coinsTotal,
+    payout, payoutViolations: payout && X.open ? payoutViolations(payout, { outcome, runCoins: s.runCoins || 0, rule, heldLevel: held }) : null,
+    heldLevel: held, levelAtDecision: bot.policy?.()?.levelAtDecision ?? null,
   };
 }
 
@@ -664,10 +843,13 @@ async function cmdSoak(o) {
     attach(s);
     const afterReset = soakSizes(s, rt, scene);
     s.start();
-    const bot = makeBot("smart", seed, T);
+    const bot = makeBot(o.bot || "smart", seed, T);
     const peak = {};
     let frames = 0;
-    while (!s.result && s.elapsed < cap) {
+    // (11th round: --chaos-cap lets CHAOS runs go on to their own end -
+    // with --bot smart+escape, the escape - so the payout is checked.)
+    const capR = s.chaosRun && o["chaos-cap"] ? +o["chaos-cap"] : cap;
+    while (!s.result && s.elapsed < capR) {
       s.update(1 / 60, bot(s) || {});
       rt.step(s, 1 / 60);
       if (++frames % 300 === 0) for (const [k, v] of Object.entries(soakSizes(s, rt, scene))) peak[k] = Math.max(peak[k] || 0, v);
@@ -675,6 +857,12 @@ async function cmdSoak(o) {
     const atEnd = soakSizes(s, rt, scene);
     for (const [k, v] of Object.entries(atEnd)) peak[k] = Math.max(peak[k] || 0, v);
     const row = { i, mode, map, car, seed, result: s.result || "cut", t: Math.round(s.elapsed * 10) / 10, runNumber: s.runNumber, heapMB: Math.round(heap() / 1048576 * 10) / 10, afterReset, peak };
+    // (11th round: the open run's end and its payout invariants.)
+    if (s.chaosRun?.open) {
+      const run = s.chaosRun, oc = classifyOutcome({ result: s.result, escapedAt: run.escapedAt ?? null, open: true });
+      const held = run.escapedAt != null && run.wanted?.log && T.open11?.PAYOUT ? heldLevelFromLog(run.wanted.log, run.escapedAt, T.open11.PAYOUT.hold) : null;
+      row.r11 = { outcome: oc, gateAt: run.gate?.openedAt ?? null, payout: run.payout || null, violations: s.result ? payoutViolations(run.payout, { outcome: oc, runCoins: s.runCoins || 0, rule: T.open11?.PAYOUT || null, heldLevel: held }) : [] };
+    }
     rows.push(row);
     process.stdout.write(JSON.stringify(row) + "\n");
   }
@@ -701,7 +889,9 @@ async function cmdSoak(o) {
   const peaks = {};
   for (const r of rows) for (const [k, v] of Object.entries(r.peak)) peaks[k] = Math.max(peaks[k] || 0, v);
   const heapAt = (n) => rows[Math.min(rows.length, n) - 1]?.heapMB;
-  process.stdout.write(JSON.stringify({ summary: true, runs, cap, wallS: Math.round((performance.now() - t0) / 1000), heapMB: { 1: heapAt(1), 10: heapAt(10), 50: heapAt(50), 100: heapAt(100), 200: heapAt(200), [runs]: heapAt(runs) }, results: rows.reduce((m, r) => ((m[r.result] = (m[r.result] || 0) + 1), m), {}), growth, peaks }) + "\n");
+  const r11rows = rows.filter((r) => r.r11);
+  const r11 = r11rows.length ? { open: r11rows.length, outcomes: r11rows.reduce((m, r) => ((m[r.r11.outcome] = (m[r.r11.outcome] || 0) + 1), m), {}), payoutViolations: r11rows.filter((r) => r.r11.violations.length).map((r) => ({ i: r.i, v: r.r11.violations })) } : undefined;
+  process.stdout.write(JSON.stringify({ summary: true, ...(r11 ? { r11 } : {}), runs, cap, wallS: Math.round((performance.now() - t0) / 1000), heapMB: { 1: heapAt(1), 10: heapAt(10), 50: heapAt(50), 100: heapAt(100), 200: heapAt(200), [runs]: heapAt(runs) }, results: rows.reduce((m, r) => ((m[r.result] = (m[r.result] || 0) + 1), m), {}), growth, peaks }) + "\n");
 }
 
 // --------------------------------------------------------------- matrix ----
