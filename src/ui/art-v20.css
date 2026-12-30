@@ -289,7 +289,7 @@
 .gr-info { flex: none; display: flex; flex-direction: column; gap: 7px; min-height: 0; }
 .gr-name { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
 .gr-name strong { font: italic 900 clamp(36px, 5.6vh, 54px)/1 var(--disp); }
-.gr-name small { font: 700 15px/1 var(--text); color: var(--mute); }
+.gr-name small { white-space: nowrap; font: 700 15px/1 var(--text); color: var(--mute); }
 .gr-name .v2-badge { margin-left: auto; margin-right: 6px; }
 .v2 .gp-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 14px; }
 .v2 .gs-row { display: block; font-size: 12px; }
@@ -483,7 +483,7 @@
   .overlay.v2 section { width: min(560px, 100%); }
   .overlay.v2.chaos-res section { width: min(720px, 100%); }
 }
-.overlay.v2 .eyebrow.long, .overlay.v2.chaos-res .eyebrow.long { font-size: min(11.6vw, 7vh, 54px); white-space: nowrap; }
+.overlay.v2 .eyebrow.long, .overlay.v2.chaos-res .eyebrow.long { font-size: min(9.8vw, 7vh, 54px); white-space: nowrap; }
 @media (max-height: 520px) { .res-hero { display: none; } .overlay.v2 section { padding-top: 6px; } .overlay.v2.chaos-res section { padding-top: 6px; } .v2 #result-details div { min-height: 38px; } .overlay.v2 .wallet { top: 12px; } .overlay.v2 .eyebrow, .overlay.v2.chaos-res .eyebrow { font-size: 36px; } .overlay.v2 h1, .overlay.v2.chaos-res h1 { font-size: 17px; } }
 @media (max-height: 700px) and (max-width: 700px) { .overlay.v2.chaos-res .res-hero { height: 76px; } }
 
