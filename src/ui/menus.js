@@ -114,6 +114,7 @@ export class Menus {
   // training: the same for Training Mode (done: cleared once)
   showHome({ missions, training = [], current, coins, vehicleId, map = null }) {
     $("home-coins").textContent = Math.round(coins).toLocaleString("ko-KR");
+    this.fitHeaderSoon();
     // (The tab of the mission in play, when the screen opens.)
     if (!this.lastHome || this.lastHome.current !== current) this.tab = training.some((m) => m.id === current) ? "training" : "main";
     this.lastHome = { missions, training, current, vehicleId };
@@ -184,6 +185,19 @@ export class Menus {
         return li;
       }),
     );
+    this.fitHeaderSoon(true);
+  }
+  // 10th round (mobile): a short phone's list scrolls (style.css
+  // #home-missions); the chosen card is brought into view once laid out
+  // (after fitHeader, which can change the header's height). Nothing
+  // moves when the whole list fits.
+  showCurrentCard() {
+    const list = $("home-missions");
+    const cur = list?.querySelector('.hm-card[aria-current="true"]');
+    if (!cur || this.home.hidden || list.scrollHeight <= list.clientHeight + 1) return;
+    const c = cur.getBoundingClientRect(), l = list.getBoundingClientRect();
+    if (c.bottom > l.bottom) list.scrollTop += c.bottom - l.bottom;
+    else if (c.top < l.top) list.scrollTop -= l.top - c.top;
   }
   // One list card (maps, modes, training), shared by the pages.
   card(m, onPick) {
@@ -234,6 +248,45 @@ export class Menus {
   }
   setHomeCoins(coins) {
     $("home-coins").textContent = Math.round(coins).toLocaleString("ko-KR");
+    this.fitHeaderSoon();
+  }
+  // 10th round (mobile): the main screen header inside the screen. The
+  // coins and II keep their size; when II would be pushed off the right
+  // edge (a narrow phone, a long balance) the logo's type steps down until
+  // it is back. Where it was on screen the logo keeps its stylesheet size.
+  // Re-checked when the screen opens, the balance changes, the window is
+  // resized or turned, and when the web font arrives.
+  fitHeader() {
+    const top = this.home?.querySelector(".home-top"), brand = top?.querySelector(".home-brand"), right = top?.querySelector(".home-right");
+    if (!brand || !right || this.home.hidden) return;
+    brand.style.fontSize = "";
+    // (The limit: the screen's edge less 4 px - or the safe area on a
+    // notched phone turned sideways. The header has always used part of
+    // the screen's 18 px side margin on a 390 px iPhone: that stays.)
+    const pad = parseFloat(getComputedStyle(this.home).paddingRight) || 0;
+    const limit = () => this.home.getBoundingClientRect().right - Math.max(4, pad - 14);
+    for (let k = 0; k < 16 && right.getBoundingClientRect().right > limit() + 0.5; k++) {
+      const px = parseFloat(getComputedStyle(brand).fontSize);
+      if (!(px > 18)) break;
+      brand.style.fontSize = `${Math.max(18, px - 2)}px`;
+    }
+  }
+  // (showCard: the mission list was just rebuilt - not on a resize, which
+  // a phone's browser bars also make, so a list the player scrolled stays.)
+  fitHeaderSoon(showCard = false) {
+    if (showCard) this.cardDue = true;
+    if (typeof requestAnimationFrame !== "function") return;
+    if (!this.fitHooked) {
+      this.fitHooked = true;
+      addEventListener("resize", () => this.fitHeaderSoon());
+      document.fonts?.ready?.then(() => this.fitHeaderSoon());
+    }
+    cancelAnimationFrame(this.fitFrame);
+    this.fitFrame = requestAnimationFrame(() => {
+      this.fitHeader();
+      if (this.cardDue) this.showCurrentCard();
+      this.cardDue = false;
+    });
   }
   // Title: the point balance (and a pass's games left).
   renderWallet() {

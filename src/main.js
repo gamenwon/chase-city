@@ -824,6 +824,8 @@ document.addEventListener("visibilitychange", () => {
   // written as "closed" - a phone may never come back to it; if it does,
   // the run's real end replaces that row.)
   if (document.hidden && state === "paused") recordStats("closed");
+  // (10th round: and no sound while off screen, in a run or on a menu.)
+  audio.setBackground(document.hidden);
 });
 window.addEventListener("pagehide", () => {
   if (state === "running" || state === "paused") recordStats("closed");
