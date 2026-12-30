@@ -12,14 +12,16 @@ const start = async (page) => {
   await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.chaosRun && window.__CHASE__.sim.elapsed > 0.3, null, { timeout: 120000 });
 };
 
-test("normal play: a 90 s CHAOS run (no developer length), no sub-mission test row", async ({ page }) => {
+// (11th round, rewritten: normal play is the open run now - no clock,
+// whatever ?chaosTime= says; tests/browser/v110-r11-chaos.spec.js.)
+test("normal play: the open CHAOS run (no clock, no developer length), no sub-mission test row", async ({ page }) => {
   test.setTimeout(240000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/?debug&limited&seed=3&chaosTime=60");
   await start(page);
-  expect(await page.evaluate(() => [window.__CHASE__.sim.chaosRun.length, window.__CHASE__.sim.chaosRun.missions, window.__CHASE__.sim.chaosRun.current])).toEqual([90, false, null]);
-  await expect(page.locator("#obj-label")).toHaveText("CHAOS · 생존");
+  expect(await page.evaluate(() => [window.__CHASE__.sim.chaosRun.length, window.__CHASE__.sim.chaosRun.missions, window.__CHASE__.sim.chaosRun.current, window.__CHASE__.sim.chaosRun.open])).toEqual([0, false, null, true]);
+  await expect(page.locator("#obj-label")).toHaveText(/^WANTED /);
   await page.locator("#pause").click();
   await expect(page.locator("#options")).toBeVisible();
   await expect(page.locator("#options .opt-hidden")).toBeHidden();

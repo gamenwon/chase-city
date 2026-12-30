@@ -7,6 +7,7 @@
 // (chaos-missions.js TUNING_SESSION: never saved, a reload clears them).
 import { CHAOS_MISSIONS, TEST_MISSIONS, MISSION_TUNING, TUNING_READS, TUNING_SESSION, missionTuning, setTuningSession, setTuningStages, resetTuningSession, tuningSessionJson } from "../game/chaos-missions.js";
 import { CHAOS_DEV, CHAOS_RUN, devStartMission, devRestartMission, devNextMission } from "../game/chaos-run.js";
+import { devOpenGate } from "../game/chaos-open.js";
 import { devAddWrecks, devCollapseBuildings, devConditions } from "../game/dev-test.js";
 import { summonDestroyer } from "../game/destroyer.js";
 import { DEV_LIMITS, devUnlockAll, devGiveVehicle, devGiveCredits, devSetCredits, devGiveStock, devGivePass, devGiveRunItems, devResetProfile, devProfileSummary } from "../game/dev-profile.js";
@@ -141,11 +142,13 @@ export function mountDevPanel(hooks) {
   // ---- 9th round: CHAOS length (60 / 90 / 120 s, the curve scales with
   // it) and the preserved sub-missions; both for the next new CHAOS run,
   // this page session only ----
-  const length = el("select", { "aria-label": "CHAOS 길이" }, ...[["", `길이: 기본 ${CHAOS_RUN.length}초`], ...CHAOS_RUN.lengths.map((n) => [String(n), `CHAOS ${n}초`]), ["0", "시간 제한 없음 (RC1 방식)"]].map(([v, t]) => el("option", { value: v, text: t })));
-  length.value = CHAOS_DEV.length == null ? "" : String(CHAOS_DEV.length);
+  // (11th round: the default is the open run - no clock; a length runs
+  // the 9th round's timed rules, for comparison.)
+  const length = el("select", { "aria-label": "CHAOS 길이" }, ...[["", "길이: 기본 (11차 오픈 런, 시간 제한 없음)"], ...CHAOS_RUN.lengths.map((n) => [String(n), `9차 규칙 ${n}초 (비교용)`])].map(([v, t]) => el("option", { value: v, text: t })));
+  length.value = CHAOS_DEV.length == null || CHAOS_DEV.length === 0 ? "" : String(CHAOS_DEV.length);
   length.addEventListener("change", () => {
     CHAOS_DEV.length = length.value === "" ? null : Number(length.value);
-    say(`CHAOS 길이: ${CHAOS_DEV.length == null ? `기본 ${CHAOS_RUN.length}초` : CHAOS_DEV.length ? `${CHAOS_DEV.length}초` : "제한 없음"} (다음 새 CHAOS 런부터, 단계 시간이 길이에 맞춰 늘거나 줄어듦)`);
+    say(`CHAOS: ${CHAOS_DEV.length ? `9차 규칙 ${CHAOS_DEV.length}초 (시간 단계, 끝까지 버티면 CLEAR)` : "11차 오픈 런 (WANTED · 탈출 게이트)"} - 다음 새 CHAOS 런부터`);
   });
   const subs = el("select", { "aria-label": "서브 미션" }, ...[["", `서브 미션: 기본 (${CHAOS_RUN.missions ? "켬" : "끔"})`], ["1", "서브 미션 켬 (보존 코드 테스트)"], ["0", "서브 미션 끔"]].map(([v, t]) => el("option", { value: v, text: t })));
   subs.value = CHAOS_DEV.missions == null ? "" : CHAOS_DEV.missions ? "1" : "0";
@@ -162,6 +165,24 @@ export function mountDevPanel(hooks) {
       const v = seed.value.trim();
       if (v && !/^\d+$/.test(v)) return say("시드는 숫자만", true);
       hooks.newRun({ map: map.value, vehicle: car.value, seed: v ? Number(v) : undefined, first: null });
+    } }),
+  );
+
+  // ---- 11th round: the open run's WANTED level and its gate ----
+  const wanted = el("select", { "aria-label": "WANTED" }, ...[["", "WANTED: 행동 기반 (기본)"], ...[1, 2, 3, 4, 5].map((n) => [String(n), `WANTED ${"★".repeat(n)} 고정`])].map(([v, t]) => el("option", { value: v, text: t })));
+  wanted.value = CHAOS_DEV.wanted == null ? "" : String(CHAOS_DEV.wanted);
+  wanted.addEventListener("change", () => {
+    CHAOS_DEV.wanted = wanted.value === "" ? null : Number(wanted.value);
+    say(CHAOS_DEV.wanted == null ? "WANTED: 행동 기반으로 되돌림 (지금 레벨에서 다시 오르내림)" : `WANTED ${CHAOS_DEV.wanted} 고정 (지금 런 포함)`);
+  });
+  const wantedRow = el(
+    "div",
+    { class: "dev-row" },
+    wanted,
+    el("button", { type: "button", text: "탈출 게이트 지금 열기", onclick: () => {
+      if (!inChaos()) return say("CHAOS MODE 게임 중에만 쓸 수 있습니다", true);
+      result(devOpenGate(sim), "탈출 게이트 열림");
+      refresh();
     } }),
   );
 
@@ -465,7 +486,9 @@ export function mountDevPanel(hooks) {
     ...(acc ? [el("h3", { text: "테스트 계정 (개발자 전용 저장 데이터)" }), ...accountRows] : []),
     el("h3", { text: "맵 · 차량 · 시드" }),
     runRow,
-    el("h3", { text: "CHAOS 길이 비교 (60 · 90 · 120초)" }),
+    el("h3", { text: "CHAOS 오픈 런 (11차): WANTED · 탈출 게이트" }),
+    wantedRow,
+    el("h3", { text: "CHAOS 길이 비교 (9차 규칙 60 · 90 · 120초)" }),
     lengthRow,
     el("h3", { text: "미션 (보존된 서브 미션 코드 · 기본 CHAOS에서는 꺼짐)" }),
     missionRow,

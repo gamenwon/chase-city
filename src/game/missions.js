@@ -24,7 +24,7 @@ import { crossedExit, ESCAPE, escapeFleet, pickGate } from "./escape.js";
 export { ESCAPE };
 import { createTarget, TARGET, HUNT, huntCruise } from "./target.js";
 import { createChaos, updateChaos } from "./chaos.js";
-import { createChaosRun, updateChaosRun, chaosRunView, chaosRunGuide } from "./chaos-run.js";
+import { createChaosRun, updateChaosRun, chaosRunView, chaosRunGuide, settleChaosRun } from "./chaos-run.js";
 import { RUSH, setupCoinRush, updateCoinRush, rushGuide, bigTaken } from "./coinrush.js";
 import { TRAINING_PLACEMENTS as TP } from "../world/training.js";
 
@@ -80,7 +80,8 @@ export const MISSIONS = Object.freeze({
     id: "chaosMode",
     type: "chaos",
     title: "CHAOS MODE",
-    objective: "90초 동안 살아남으세요! 경찰 추격을 따돌리며 도시를 부수고 콤보를 이어 가세요. 끝까지 버티면 CHAOS CLEAR!",
+    // (11th round: the open run - no clock; the gate opens with destruction.)
+    objective: "도시를 부수고 경찰을 따돌리세요! 파괴할수록 WANTED가 오르고 보상도 커집니다. 파괴 점수를 모으면 탈출 게이트가 열립니다. 탈출하면 WANTED 배율 보너스, 계속 부수며 더 높은 기록에 도전해도 됩니다.",
     mapId: "downtown",
     stageMap: true,
     chaosMode: true,
@@ -102,11 +103,14 @@ export const MISSIONS = Object.freeze({
       updateChaos(sim, sim.lastDt || 1 / 60);
       updateChaosRun(sim);
     },
+    // (11th round: the run's outcome and payout, once it has ended.)
+    settle: (sim) => settleChaosRun(sim),
     guide: (sim) => chaosRunGuide(sim),
     hud(sim) {
       const v = chaosRunView(sim);
       if (!v) return "";
       const t = Math.floor(v.left ?? v.elapsed), clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+      if (v.open) return `WANTED ${"★".repeat(v.wanted)} · ${v.gate ? (v.escaped ? "탈출" : "게이트 열림") : "SCORE " + Math.round(sim.chaos?.score || 0).toLocaleString("en-US")} · ${clock}`;
       if (v.need) return `${v.title}${v.need > 1 ? ` ${v.have}/${v.need}` : ""} · 완료 ${v.completed} · ${clock}`;
       return `생존 ${clock} · 경찰 LV ${v.stage}`;
     },
@@ -644,6 +648,7 @@ export function updateMission(sim) {
   m.progress = def.progress(sim);
   if (sim.result) {
     m.status = "failed";
+    def.settle?.(sim);
     return;
   }
   if (def.timeLimit !== null && timeLeft(sim) <= 1e-7) {
@@ -652,6 +657,8 @@ export function updateMission(sim) {
     return;
   }
   def.update(sim);
+  // (A success decided this step - an escape - is settled at once.)
+  if (sim.result) def.settle?.(sim);
 }
 
 // Five parcels on road centre lines, spread over the city, none at the

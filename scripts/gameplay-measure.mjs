@@ -219,6 +219,32 @@ function policeAround(sim) {
 function makeBot(kindFull, seed, T) {
   const [kind, ...flags] = String(kindFull).split("+");
   const LOOK = flags.includes("look"), WALL = flags.includes("wall");
+  // (11th round, "+chaos": with nothing to go to - no guide target, the
+  // escape gate shut - the bot goes to break things, as a CHAOS player
+  // does: a building 25-130 m off (rammed until it falls, or given up
+  // after 14 s), an item crate only when it is within 40 m.)
+  const CHAOS = flags.includes("chaos");
+  let wreckGoal = null;
+  const destructGoal = (sim) => {
+    const p = sim.player, seen = sim.chaos?.seen;
+    if (wreckGoal && (seen?.has(`building:${wreckGoal.i}`) || sim.elapsed - wreckGoal.at > 14)) wreckGoal = null;
+    if (!wreckGoal) {
+      const bs = sim.layout.buildings;
+      let best = null, bd = Infinity;
+      for (let k = 0; k < 24; k++) {
+        const i = Math.floor(rand() * bs.length), b = bs[i];
+        if (!b || b.level || seen?.has(`building:${i}`) || (wreckGoal?.skip || []).includes(i)) continue;
+        const d = Math.hypot(b.x - p.x, b.z - p.z);
+        if (d < 25 || d > 130) continue;
+        const sc = d + rand() * 30;
+        if (sc < bd) (bd = sc), (best = { i, x: b.x, z: b.z, at: sim.elapsed });
+      }
+      wreckGoal = best;
+    }
+    if (!wreckGoal) return null;
+    const d = Math.hypot(wreckGoal.x - p.x, wreckGoal.z - p.z);
+    return { x: wreckGoal.x, z: wreckGoal.z, moving: d < 26 };
+  };
   const rand = rng(seed * 7 + 1);
   const smart = kind === "smart";
   let unstickN = 0;
@@ -274,6 +300,7 @@ function makeBot(kindFull, seed, T) {
     }
     if (sim.elapsed < unstickUntil) return { left: unstickDir > 0, right: unstickDir < 0 };
     let goal = goalOf(sim, smart, mem);
+    if (CHAOS && sim.chaosRun && sim.escape?.phase !== "open" && (!goal || (sim.pickups?.length && !sim.mission?.definition?.guide?.(sim) && Math.hypot(goal.x - p.x, goal.z - p.z) > 40))) goal = destructGoal(sim) || goal;
     if (!goal) {
       if (!wander || Math.hypot(wander.x - p.x, wander.z - p.z) < 12 || sim.elapsed - lastMoveAt > 4) {
         const nodes = sim.navigation?.nodes || [];
@@ -518,6 +545,9 @@ function playRun(T, s, { mode, map, car, seed, bot: botKind, cap, diag = false, 
     bossSpawn, bossSpawns, bossKills: s.destroyerStats?.kills || 0,
     aliveAt90,
     chaos: s.chaos ? { score: Math.round(s.chaos.score || 0), counts: s.chaos.counts, comboBest: s.chaos.combo?.best ?? null, missionsDone: s.chaosRun?.completed ?? null, missionsFailed: s.chaosRun?.failed ?? null, stage: s.chaosRun?.stage?.index ?? null } : null,
+    // (11th round CHAOS open run, read-only: gate, escape, outcome, payout,
+    // WANTED, item sources - docs/v2.0-r11-interface.md.)
+    r11: s.chaosRun?.open ? { gate: s.chaosRun.gate, escapedAt: s.chaosRun.escapedAt, outcome: s.chaosRun.outcome, payout: s.chaosRun.payout, wanted: { level: s.chaosRun.wanted.level, peak: s.chaosRun.wanted.peak, heat: r1(s.chaosRun.wanted.heat), log: s.chaosRun.wanted.log, byCause: Object.fromEntries(Object.entries(s.chaosRun.wanted.byCause).map(([k, v]) => [k, r1(v)])) }, scoreBy: s.chaos.scoreBy || {}, itemSources: s.chaosRun.itemLog.reduce((a, e) => ((a[e.source] = (a[e.source] || 0) + 1), a), {}), crates: s.chaosRun.crates } : null,
     hpEnd: Math.round(s.health), hpLost: Math.round(hpLost), moved: Math.round(moved),
     perMin: min > 0 ? { coins: r1((run + reward) / min), collisions: r2(s.collisions / min), destroyed: r2(destroyed / min), chains: r2(chainLinks / min), police: r2((keysBy.police || 0) / min) } : null,
     timeline,

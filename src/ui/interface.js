@@ -67,7 +67,8 @@ function placePop(pop) {
 // out of sight) was not shown at all in 23 of 65 spawns (bots, 114 runs).
 export const CALLOUT_SECONDS = 1.8;
 // (9th round: a SUPPLY - the item a new police level hands out - too.)
-export const CALLOUT_ALERTS = Object.freeze(["destroyer", "wanted", "supply"]);
+// (11th round: the escape gate and a WANTED drop too.)
+export const CALLOUT_ALERTS = Object.freeze(["destroyer", "wanted", "supply", "gate", "calm"]);
 export function chaosLine(sim) {
   const c = sim.chaos;
   if (!c) return { text: "", kind: "" };
@@ -591,12 +592,20 @@ export class Interface {
     const busted = sim.result === "arrested";
     // (9th round: CHAOS MODE survived to the end of its clock.)
     const cleared = sim.result === "success";
-    const why = cleared
+    // (11th round open run: ESCAPED, or BUSTED / WRECKED keeping a share.)
+    const open = !!sim.chaosRun?.open, pay = sim.chaosRun?.payout;
+    const escaped = open && cleared;
+    const ko = (n) => (n || 0).toLocaleString("ko-KR");
+    const why = open
+      ? escaped
+        ? `WANTED ${"★".repeat(pay?.level || 1)} 유지 · 탈출 보상 ×${pay?.multiplier ?? 1} · 보너스 +${ko(pay?.bonus)} 코인`
+        : `${busted ? (sim.pin?.trapped ? "경찰차에 막혀 빠져나오지 못했습니다." : "포위에서 빠져나오지 못했습니다.") : "차량 내구도가 모두 소진됐습니다."} 탈출 보너스 없음 · 기본 보상의 ${Math.round((pay?.share ?? 0) * 100)}%만 지급`
+      : cleared
       ? `${formatTime(Math.round(sim.elapsed))} 생존 · CHAOS CLEAR 보너스 +${(sim.coinStats?.clear || 0).toLocaleString("ko-KR")} 코인`
       : busted
         ? sim.pin?.trapped ? "경찰차에 막혀 빠져나오지 못했습니다." : "포위에서 빠져나오지 못했습니다."
         : "차량 내구도가 모두 소진됐습니다.";
-    this.show(cleared ? "CHAOS CLEAR!" : busted ? "BUSTED!" : "WRECKED!", cleared ? "끝까지 살아남았습니다" : busted ? "체포됨" : "차량 파괴", why, "RETRY →");
+    this.show(escaped ? "ESCAPED!" : cleared ? "CHAOS CLEAR!" : busted ? "BUSTED!" : "WRECKED!", escaped ? "도시 탈출 성공" : cleared ? "끝까지 살아남았습니다" : busted ? "체포됨" : "차량 파괴", why, "RETRY →");
     this.overlay.classList.toggle("chaos-clear", cleared);
     e["chaos-result"].hidden = false;
     this.overlay.classList.add("chaos-res");
@@ -621,7 +630,27 @@ export class Interface {
     const run = sim.chaosRun;
     for (const el of document.querySelectorAll(".cr-run")) el.hidden = !run;
     document.getElementById("cr-wanted").parentElement.querySelector("dt").textContent = run ? "최고 경찰 단계" : "최고 수배";
-    if (run) {
+    for (const el of document.querySelectorAll(".cr-open")) el.hidden = !open;
+    if (open) {
+      document.getElementById("cr-wanted").parentElement.querySelector("dt").textContent = "최고 WANTED";
+      document.getElementById("cr-time").parentElement.querySelector("dt").textContent = "플레이 시간";
+      set("cr-base", pay ? (escaped ? `+${ko(pay.base)}` : `${ko(pay.base)} → +${ko(pay.kept)}`) : "-");
+      set("cr-bonus", pay && escaped ? `+${ko(pay.bonus)} (×${pay.multiplier})` : "없음");
+    } else document.getElementById("cr-time").parentElement.querySelector("dt").textContent = "생존 시간";
+    if (run && open) {
+      set("cr-wanted", "★".repeat(run.wanted.peak));
+      document.getElementById("cr-missions").parentElement.hidden = true;
+      set("cr-buildings", c.counts.buildings || 0);
+      const b = info.chaosBest || {};
+      const fmt = (r) => (r ? `${r.score.toLocaleString("en-US")} (${r.escaped ? "탈출" : r.cleared ? "CLEAR" : formatTime(r.time || 0)})` : "-");
+      set("cr-map-best", fmt(b.map));
+      set("cr-veh-best", fmt(b.vehicle));
+      const cs = sim.coinStats || {};
+      set("cr-survival-coins", `+${ko(cs.survival)}`);
+      const cap = destructionCap(sim);
+      set("cr-destruction-coins", `+${ko(cs.destruction)}${(cs.destruction || 0) >= cap ? " (최대)" : ""}`);
+      document.getElementById("cr-targets").parentElement.hidden = true;
+    } else if (run) {
       set("cr-wanted", `LV ${run.stage.index + 1}`);
       set("cr-missions", run.completed);
       // (No sub-missions in this build: the row is left out.)

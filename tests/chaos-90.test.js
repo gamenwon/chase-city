@@ -15,6 +15,12 @@ import { objectiveView } from "../src/ui/objective.js";
 import { MISSIONS } from "../src/game/missions.js";
 import { Progress } from "../src/game/progress.js";
 
+// 11th round (rewritten, not deleted): the user removed the forced 90 s
+// clear - CHAOS MODE is the open run now (tests/r11-destruction-core.test.js).
+// The 9th-round timed run is kept as the developer comparison
+// (CHAOS_DEV.length 60 / 90 / 120), and these tests now check it there.
+CHAOS_DEV.length = 90;
+
 const make = (seed = 3, map = "downtown", vehicle = "starter") => {
   const s = new Simulation(mapGenerator(seed, map), { mission: "chaosMode", city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, stageMap: map, vehicle });
   s.start();
@@ -43,8 +49,9 @@ const withDev = (patch, fn) => {
   }
 };
 
-test("design: 90 s, no sub-missions, five police stages at 0/20/40/60/80 s (3,4,5,6,7 cars), road blocks from 40 s, the boss from 60 s", () => {
-  assert.equal(CHAOS_RUN.length, 90);
+test("design (developer 90 s comparison run): no sub-missions, five police stages at 0/20/40/60/80 s (3,4,5,6,7 cars), road blocks from 40 s, the boss from 60 s", () => {
+  // (11th round: the release default is the open run, no clock.)
+  assert.equal(CHAOS_RUN.length, 0);
   assert.equal(CHAOS_DESIGN_LENGTH, 90);
   assert.deepEqual([...CHAOS_RUN.lengths], [60, 90, 120]);
   assert.equal(CHAOS_RUN.missions, false);
@@ -61,8 +68,8 @@ test("design: 90 s, no sub-missions, five police stages at 0/20/40/60/80 s (3,4,
     assert.ok(S[i].respawn <= S[i - 1].respawn, "wrecked police come back sooner later on");
   }
   assert.ok(CHAOS_RUN.boss.health > 0 && CHAOS_RUN.boss.health < 1, "a lighter boss for a 30 s fight");
-  // The objective says what the run is.
-  assert.match(MISSIONS.chaosMode.objective, /90초/);
+  // (11th round: the objective describes the open run - no 90 s.)
+  assert.doesNotMatch(MISSIONS.chaosMode.objective, /90초/);
   assert.equal(MISSIONS.chaosMode.timeLimit, null, "the run's own clock: no timeout failure");
   assert.equal(COINS.chaosSurvival.pay.length, S.length);
   assert.ok(COINS.chaosClear > 0);
@@ -160,7 +167,9 @@ test("developer comparison: 60 s and 120 s runs clear at their own end with the 
     const s = make(5);
     play(s, 100);
     assert.equal(s.result, null, "no clock");
-    assert.equal(objectiveView(s).label, "CHAOS MODE");
+    // (11th round: no clock = the open run, its card shows WANTED.)
+    assert.equal(s.chaosRun.open, true);
+    assert.match(objectiveView(s).label, /^WANTED/);
   });
 });
 

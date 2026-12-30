@@ -847,7 +847,9 @@ export function updateCordon(sim, dt) {
       c.blockState === "hold" &&
       Math.hypot(c.x - p.x, c.z - p.z) < 10,
   );
-  if (!near.length || near.length + fixed.length < 2) return;
+  // (11th round CHAOS open run: sim.cordonMinCars - more cars needed at a
+  // low WANTED level, and for the light cars; chaos-open.js CORDON.)
+  if (!near.length || near.length + fixed.length < (sim.cordonMinCars ?? 2)) return;
   const id = `cordon-${(sim.cordonId = (sim.cordonId || 0) + 1)}`;
   const center = aimPoint(sim);
   sim.cordon = {

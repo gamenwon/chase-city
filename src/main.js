@@ -24,6 +24,7 @@ import { showTrophies } from "./ui/trophy.js";
 import { cityBudget } from "./game/city.js";
 import { HIDDEN_HINT, HIDDEN_HINT_MODES } from "./game/chaos-missions.js";
 import { CHAOS_DEV, CHAOS_RUN, devStartMission } from "./game/chaos-run.js";
+import { PAYOUT } from "./game/chaos-open.js";
 import { mountDevPanel } from "./ui/dev-test-panel.js";
 import { MAPS as MAP_TABLE } from "./world/maps.js";
 import { MODE_MAPS, modeOfMission } from "./game/modes.js";
@@ -618,7 +619,7 @@ function refreshAds() {
     failed &&
     !sim.mission.continued &&
     sim.mission.definition.continueOn.includes(sim.result);
-  const canDouble = sim.result === "success" && result.base > 0;
+  const canDouble = sim.result === "success" && (result.doubleBase ?? result.base) > 0;
   const cont = sim.mission.continued && failed ? "used" : adState(PLACEMENTS.continue, canContinue);
   const dbl = result.doubled ? "used" : adState(PLACEMENTS.doubleReward, canDouble);
   ui.setAds({
@@ -672,7 +673,7 @@ document.querySelector("#ad-double").addEventListener("click", async () => {
   const shown = result;
   const { rewarded } = await ads.showRewarded(PLACEMENTS.doubleReward);
   if (!rewarded || shown !== result) return refreshAds();
-  const extra = progress.pay(runKey(), "ad-double", shown.base);
+  const extra = progress.pay(runKey(), "ad-double", shown.doubleBase ?? shown.base);
   shown.doubled = true;
   shown.earned += extra;
   ui.setWallet(progress.credits);
@@ -696,9 +697,14 @@ let coinPaid = { run: null, amount: 0 };
 let rushRecord = { run: null, before: null };
 let chaosRecordBefore = { map: null, vehicle: null };
 function payCoins() {
-  if (!sim.runCoins) return 0;
+  // (11th round CHAOS open run: what its payout says - the base, plus the
+  // escape bonus, or the kept share after BUSTED / WRECKED; chaos-open.js.)
+  // (A run left mid-way - quit, restart, another mode - keeps the same
+  // share as BUSTED: leaving is never better than being caught.)
+  const owed = sim.chaosRun?.payout ? sim.chaosRun.payout.total : sim.chaosRun?.open ? Math.round((sim.runCoins || 0) * PAYOUT.share) : sim.runCoins;
+  if (!owed) return 0;
   const already = coinPaid.run === runKey() ? coinPaid.amount : 0;
-  const due = sim.runCoins - already;
+  const due = owed - already;
   if (due <= 0) return 0;
   const paid = progress.pay(runKey(), `coins-${already}`, due);
   coinPaid = { run: runKey(), amount: already + paid };
@@ -743,7 +749,7 @@ function finishRun() {
   let chaosBest = null;
   if (sim.chaosRun) {
     const c = sim.chaos, run = sim.chaosRun;
-    const entry = { score: c.score, time: Math.round(sim.elapsed), missions: run.completed, combo: c.combo.best, police: c.counts.police, buildings: c.counts.buildings || 0, cleared: success };
+    const entry = { score: c.score, time: Math.round(sim.elapsed), missions: run.completed, combo: c.combo.best, police: c.counts.police, buildings: c.counts.buildings || 0, cleared: success, escaped: run.outcome === "escaped" };
     const before = recordedRun !== runKey() ? progress.recordChaos(sim.mapId, sim.vehicleId, entry) : chaosRecordBefore;
     chaosRecordBefore = before;
     const better = (a) => (!a || entry.score > a.score ? entry : a);
@@ -751,7 +757,10 @@ function finishRun() {
   }
   recordedRun = runKey();
   recordStats();
-  result = { base, earned, doubled: false, previousBest: sim.chaosRun ? chaosBest.previous.map?.score || 0 : previousBest, rush, trophies, chaosBest };
+  // (Rewarded x2: the mission reward; in the CHAOS open run the escape
+  // bonus - once, never the base or the kept share.)
+  const doubleBase = sim.chaosRun?.open ? (success ? sim.chaosRun.payout?.bonus || 0 : 0) : base;
+  result = { base, doubleBase, earned, doubled: false, previousBest: sim.chaosRun ? chaosBest.previous.map?.score || 0 : previousBest, rush, trophies, chaosBest };
   if (trophies.length) showTrophies(sim.mapId, trophies);
   ui.setWallet(progress.credits);
   ui.gameover(sim, resultInfo());

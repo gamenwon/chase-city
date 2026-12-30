@@ -893,6 +893,9 @@ export class SoundSystem {
         if (cc.combo.count >= 2 && cc.combo.count !== st.combo && t - (st.comboAt ?? -1) > 0.09) {
           st.comboAt = t;
           this.voice("tone", 0.32, 660 * Math.pow(2, Math.min(12, cc.combo.count - 2) / 12), 0);
+          // (11th round: a combo reaching 5 / 10 / 20 - the callout's own
+          // steps - gets a short rising chord on top.)
+          if ([5, 10, 20].some((m) => cc.combo.count >= m && st.combo < m)) [784, 988, 1319].forEach((hz, i) => this.voice("tone", 0.42, hz * (cc.combo.count >= 10 ? 1.26 : 1), i * 0.05));
         }
         st.combo = cc.combo.count;
         if (cc.counts.targets > st.targets) [784, 988, 1175, 1568].forEach((hz, i) => this.voice("tone", 0.55, hz, i * 0.08));
@@ -900,6 +903,8 @@ export class SoundSystem {
         if (cc.counts.deliveries > st.deliveries) [880, 1319, 1760].forEach((hz, i) => this.voice("tone", 0.5, hz, i * 0.09));
         st.deliveries = cc.counts.deliveries;
         if (cc.level > st.level) [523, 392, 523, 392].forEach((hz, i) => this.voice("tone", 0.35, hz, i * 0.14));
+        // (11th round: the WANTED level falling - the chase easing off.)
+        else if (cc.level < st.level) [659, 523, 392].forEach((hz, i) => this.voice("tone", 0.3, hz, i * 0.12));
         st.level = cc.level;
       }
       // Repair toolbox: a rising three-note "fixed" arpeggio.

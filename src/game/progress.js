@@ -245,6 +245,9 @@ export class Progress {
     // (9th round: a CHAOS CLEAR run says so; older records have no field.)
     if (run.cleared) keep.cleared = true;
     if (run.cleared) m.clears = (Number.isFinite(m.clears) ? m.clears : 0) + 1;
+    // (11th round: an ESCAPE from the open run says so too.)
+    if (run.escaped) keep.escaped = true;
+    if (run.escaped) m.escapes = (Number.isFinite(m.escapes) ? m.escapes : 0) + 1;
     if (!m.best || run.score > m.best.score) m.best = keep;
     const v = m.byVehicle[vehicleId];
     if (!v || run.score > v.score) m.byVehicle[vehicleId] = keep;

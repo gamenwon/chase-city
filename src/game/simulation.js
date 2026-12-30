@@ -31,6 +31,7 @@ import { updateBlasts } from "./blast.js";
 import { updateHelicopter } from "./helicopter.js";
 import { CHAOS, chaosDestroyed, chaosFleet, chaosNextPoliceKind } from "./chaos.js";
 import { chaosPoliceClock } from "./chaos-run.js";
+import { chaosRespawnHeld } from "./chaos-open.js";
 import { makeHeavyPolice } from "./police.js";
 import { resetCoins, updateCoins, awardCoins, noteSurvivalInput } from "./coins.js";
 import { resetRepairs, updateRepairs } from "./repairs.js";
@@ -219,6 +220,7 @@ export class Simulation {
     this.cordon = null;
     this.cordonEvents = [];
     this.cordonCooldownUntil = 0;
+    this.cordonMinCars = null; // (11th round CHAOS open run: chaos-open.js CORDON)
     this.cordonId = 0;
     this.officers = [];
     this.officerId = 0;
@@ -1351,7 +1353,10 @@ export class Simulation {
         if (
           // (CHAOS MODE: the stage's own replacement delay.)
           c.wreckAge >= (this.chaosRun?.stage.respawn ?? CONFIG.respawnSeconds) &&
-          this.elapsed >= (c.respawnRetryAt || 0)
+          this.elapsed >= (c.respawnRetryAt || 0) &&
+          // (11th round open run: not during a calm after a WANTED drop,
+          // nor while the level's fleet is already on the road.)
+          !chaosRespawnHeld(this)
         ) {
           const spawn = this.navigation.spawn(
             p,

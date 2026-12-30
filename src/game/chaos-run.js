@@ -1,4 +1,11 @@
-// CHAOS MODE (V2.0), 9th round: a 90 s survival run on a map whose four
+// CHAOS MODE (V2.0). 11th round: by default the OPEN RUN (chaos-open.js):
+// no clock, behaviour-based WANTED 1-5, destruction score and combo, the
+// escape gate at a destruction score, ESCAPE / BUSTED / WRECKED, items from
+// the city, destruction and supply. Everything below the open run is the
+// 9th-round timed run, kept as a developer comparison (CHAOS_DEV.length
+// 60 / 90 / 120) and for the preserved sub-missions (CHAOS_DEV.missions):
+//
+// 9th round: a 90 s survival run on a map whose four
 // standard modes are cleared (modes.js). Survive to the end of the clock
 // = CHAOS CLEAR (a success); WRECKED or BUSTED before it ends the run.
 // The core is the chase, destruction, the combo and the items: no
@@ -29,15 +36,17 @@ import { heal } from "./durability.js";
 import { scorePopup } from "./scorefx.js";
 import { chaosSurvivalCoins, chaosClearCoins } from "./coins.js";
 import { completeMission } from "./missions.js";
+import { setupOpenRun, updateOpenRun, settleOpenRun, levelStage } from "./chaos-open.js";
 
 // The run's design length: the stage times below are for it, and scale to
 // another length (developer comparison runs).
 export const CHAOS_DESIGN_LENGTH = 90;
 
 export const CHAOS_RUN = Object.freeze({
-  // 9th round: survive this long = CHAOS CLEAR (s). Developer mode can
-  // compare the LENGTHS (the curve scales with it).
-  length: CHAOS_DESIGN_LENGTH,
+  // 11th round: 0 = the open run (no clock). The 9th round's 90 s clear
+  // (survive CHAOS_DESIGN_LENGTH s = CHAOS CLEAR) is a developer
+  // comparison now: CHAOS_DEV.length 60 / 90 / 120 (the curve scales).
+  length: 0,
   lengths: Object.freeze([60, 90, 120]),
   // Sub-missions: off (9th round). The code is kept for later use.
   missions: false,
@@ -112,8 +121,9 @@ const REWARD_LABEL = Object.freeze({ heal: "+HP", repair: "+REPAIR", shield: "+S
 // goneAt, gasStation).
 const KEEP_GONE = new Set(["shop", "building", "sculpture", "gas"]);
 
-// The run's length in s (0: no clock - the RC1 endless run, kept for the
-// preserved mission code's own tests) and whether sub-missions run.
+// The run's length in s (0: no clock - the 11th-round open run; with the
+// preserved sub-missions on, the RC1 endless run their own tests use) and
+// whether sub-missions run.
 export function chaosLength() {
   const v = CHAOS_DEV.length;
   return v == null ? CHAOS_RUN.length : v;
@@ -141,7 +151,11 @@ export function chaosStage(elapsed, length = chaosLength()) {
 
 export function createChaosRun(sim) {
   const length = chaosLength();
+  // (11th round: the open run unless a developer set a clock or turned the
+  // preserved sub-missions on.)
+  const open = length === 0 && !chaosMissionsOn();
   const run = {
+    open,
     length,
     missions: chaosMissionsOn(),
     current: null,
@@ -205,6 +219,8 @@ export function createChaosRun(sim) {
     }
   };
   c.onBoss = () => chaosRunEvent(sim, { type: "boss" });
+  // 11th round: the open run's WANTED, score table, crates, gate, payout.
+  if (open) setupOpenRun(sim, run);
   // (Nothing waits from the start: chaos.js placed no target. With the
   // sub-missions on - or a developer's first mission - the first one now.)
   sim.target = null;
@@ -246,7 +262,9 @@ function weightOf(def, run) {
 // 9th round: length: the run's clock for developer comparison runs (60 /
 // 90 / 120 s; 0: no clock, the RC1 endless run); missions: the preserved
 // sub-missions on (true) or off (false); null: CHAOS_RUN's own.
-export const CHAOS_DEV = { first: null, police: null, boss: null, time: null, length: null, missions: null };
+// 11th round: wanted: the open run's WANTED level held at 1-5 (null: by
+// behaviour); gate: open the escape gate now (devOpenGate does it at once).
+export const CHAOS_DEV = { first: null, police: null, boss: null, time: null, length: null, missions: null, wanted: null };
 const devOn = () => CHAOS_DEV.police != null || CHAOS_DEV.boss != null;
 export function devStage(st) {
   if (!devOn()) return st;
@@ -467,6 +485,13 @@ export function updateChaosRun(sim) {
   const run = sim.chaosRun, c = sim.chaos;
   if (!run || !c || sim.result) return;
   const now = sim.elapsed;
+  // 11th round: the open run (chaos-open.js). (Developer police / boss
+  // overrides on top of the level's pursuit.)
+  if (run.open) {
+    updateOpenRun(sim, run, { wanted: CHAOS_DEV.wanted, stage: devStage });
+    if (!sim.result) c.stage = devStage(run.stage);
+    return;
+  }
   // Difficulty by run time.
   const st = devStage(chaosStage(now, run.length));
   // (Developer panel values changed mid-stage: in force at once.)
@@ -523,6 +548,12 @@ export function updateChaosRun(sim) {
   }
 }
 
+// The run is over (missions.js updateMission, every step once a result is
+// set): its outcome and payout (chaos-open.js settleOpenRun).
+export function settleChaosRun(sim) {
+  return settleOpenRun(sim, sim.chaosRun);
+}
+
 // What the HUD and the arrow show.
 export function chaosRunView(sim) {
   const run = sim.chaosRun;
@@ -530,7 +561,15 @@ export function chaosRunView(sim) {
   const m = run.current;
   const wait = !m && run.nextAt > sim.elapsed ? Math.ceil(run.nextAt - sim.elapsed - 1e-6) : 0;
   const limit = m?.inst.limit || 0;
+  const W = run.wanted;
   return {
+    // (11th round open run: WANTED, the gate.)
+    open: !!run.open,
+    wanted: W ? W.level : null,
+    heat: W ? W.heat : null,
+    multLevel: W ? W.multLevel : null,
+    gate: run.gate || null,
+    escaped: run.escapedAt != null,
     // (9th round: the run's own clock and police level.)
     length: run.length,
     left: run.length > 0 ? Math.max(0, run.length - sim.elapsed) : null,
@@ -575,6 +614,10 @@ const GUIDE_NAMES = Object.freeze({
   CHECKPOINT: "체크포인트",
 });
 export function chaosRunGuide(sim) {
+  // (11th round: the open escape gate - the measurement bots recognise it
+  // by the exit's name, as for ESCAPE.)
+  const run = sim.chaosRun;
+  if (run?.open && run.gate && sim.escape?.phase === "open" && !sim.result) return { x: run.gate.x, z: run.gate.z, name: sim.escape.exit.name, only: true, gate: true };
   // (A mission with its own guide: HIDDEN OBJECT's "?" and hint.)
   const m = sim.chaosRun?.current;
   if (m?.def.guide) return sim.result ? null : m.def.guide(sim, sim.chaosRun, m.inst);
@@ -582,4 +625,4 @@ export function chaosRunGuide(sim) {
   const q = v?.markers?.[0];
   return q ? { x: q.x, z: q.z, y: q.y, name: GUIDE_NAMES[q.label] || q.label || "목표", only: true } : null;
 }
-export { chaosMission, ITEM_CONFIG };
+export { chaosMission, ITEM_CONFIG, levelStage };

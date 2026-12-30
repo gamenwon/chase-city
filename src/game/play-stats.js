@@ -76,6 +76,20 @@ export function sanitizeRow(r) {
     streak: Math.max(1, int(r.streak, 1e6)),
   };
   for (const k of COUNT_KEYS) row[k] = int(r[k]);
+  // (11th round CHAOS open run: only on rows that have them.)
+  if (r.outcome !== undefined || r.payout !== undefined) {
+    row.outcome = ["escaped", "busted", "wrecked", "clear"].includes(r.outcome) ? r.outcome : null;
+    row.wantedPeak = num(r.wantedPeak, { max: 5 });
+    row.wantedLevel = num(r.wantedLevel, { max: 5 });
+    row.multiplier = num(r.multiplier, { max: 10, digits: 2 });
+    row.gateAt = num(r.gateAt, { max: 86400, digits: 1 });
+    row.escapeAt = num(r.escapeAt, { max: 86400, digits: 1 });
+    row.payout = num(r.payout);
+    row.kept = num(r.kept);
+    row.bonus = num(r.bonus);
+    const src = r.itemSources && typeof r.itemSources === "object" ? r.itemSources : {};
+    row.itemSources = { pickup: int(src.pickup, 1e4), destruction: int(src.destruction, 1e4), supply: int(src.supply, 1e4) };
+  }
   return row;
 }
 
@@ -242,7 +256,8 @@ export function summarize(runs, { byMap = false, dev = true } = {}) {
     if (finished(r)) g.attempts++;
     if (r.result === "clear") (g.clears++, g.clearTimes.push(r.dur));
     g.seconds += r.dur;
-    g.coins += r.coins.total;
+    // (11th round CHAOS open run: what was actually paid.)
+    g.coins += r.payout ?? r.coins.total;
     g.times.push(r.dur);
     g.ends[r.result] = (g.ends[r.result] || 0) + 1;
   }
@@ -263,7 +278,7 @@ export function summarize(runs, { byMap = false, dev = true } = {}) {
     .sort((a, b) => (a.mode + a.car).localeCompare(b.mode + b.car));
 }
 
-export const CSV_COLUMNS = ["id", "at", "build", "session", "dev", "device", "mode", "mission", "map", "car", "result", "dur", "timeLimit", "continued", "streak", "score", "police", ...COIN_KEYS.map((k) => `coins.${k}`), ...COUNT_KEYS, "items"];
+export const CSV_COLUMNS = ["id", "at", "build", "session", "dev", "device", "mode", "mission", "map", "car", "result", "dur", "timeLimit", "continued", "streak", "score", "police", ...COIN_KEYS.map((k) => `coins.${k}`), ...COUNT_KEYS, "items", "outcome", "wantedPeak", "multiplier", "gateAt", "escapeAt", "payout", "kept", "bonus", "itemSources"];
 const cell = (v) => {
   const s = v == null ? "" : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -275,6 +290,7 @@ export function toCsv(runs) {
       CSV_COLUMNS.map((c) => {
         if (c.startsWith("coins.")) return cell(r.coins[c.slice(6)]);
         if (c === "items") return cell(Object.entries(r.items).map(([k, v]) => `${k}:${v}`).join(";"));
+        if (c === "itemSources") return cell(r.itemSources ? Object.entries(r.itemSources).map(([k, v]) => `${k}:${v}`).join(";") : "");
         return cell(r[c]);
       }).join(","),
     );
@@ -319,5 +335,25 @@ export function runRow(sim, { id, result, score = null, mode = null, at = new Da
     items,
     itemsUsed,
     police: sim.chaos ? sim.chaos.maxLevel ?? null : null,
+    // 11th round CHAOS open run (added fields; older rows simply lack them).
+    ...r11Fields(sim),
+  };
+}
+function r11Fields(sim) {
+  const run = sim.chaosRun;
+  if (!run?.open) return {};
+  const pay = run.payout, src = { pickup: 0, destruction: 0, supply: 0 };
+  for (const e of run.itemLog || []) src[e.source] = (src[e.source] || 0) + 1;
+  return {
+    outcome: run.outcome || null,
+    wantedPeak: run.wanted?.peak ?? null,
+    wantedLevel: run.wanted?.level ?? null,
+    multiplier: pay?.multiplier ?? null,
+    gateAt: run.gate?.openedAt ?? null,
+    escapeAt: run.escapedAt ?? null,
+    payout: pay?.total ?? null,
+    kept: pay?.kept ?? null,
+    bonus: pay?.bonus ?? null,
+    itemSources: src,
   };
 }

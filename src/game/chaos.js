@@ -81,7 +81,7 @@ export const CHAOS = Object.freeze({
   parcels: { enabled: false, onMap: 4, respawn: 6, radius: 4.5, minGap: 40, deliveryRadius: 7, deliveryMin: 60, deliveryMax: 130 },
 });
 
-const MAJOR = new Set(["gas", "depot", "bridge", "landmark", "wheel", "sculpture", "fireworks"]);
+export const MAJOR = new Set(["gas", "depot", "bridge", "landmark", "wheel", "sculpture", "fireworks"]);
 
 // Road points for parcels and drop-offs: plain stretches of road (not
 // junctions, not up on the elevated road).
@@ -152,7 +152,9 @@ export function chaosReward(sim, { text, kind = "destroyer", coins = 0, score = 
     if (kind === "destroyer" && coins) c.onBoss?.();
     c.score += Math.round(score);
     scorePopup(sim, Math.round(score), x, y, z, kind);
-    c.heat += heat;
+    // (11th round open run: the boss's heat goes to its WANTED.)
+    if (c.onRewardHeat) c.onRewardHeat(kind, heat);
+    else c.heat += heat;
     if (coins) (c.counts.destroyers = (c.counts.destroyers || 0) + 1);
   }
   if (coins) payCoins(sim, coins, x, z, kind, y);
@@ -191,6 +193,10 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
   else if (kind === "civilian" || kind === "traffic") c.counts.civilian++;
   else if (kind === "prop") c.counts.props++;
   else c.counts.facilities++;
+  // (11th round: more counters - added, none renamed.)
+  if (kind === "building") c.counts.collapses = (c.counts.collapses || 0) + 1;
+  if (MAJOR.has(kind)) c.counts.landmarks = (c.counts.landmarks || 0) + 1;
+  if (chainDepth > 0) c.counts.chainLinks = (c.counts.chainLinks || 0) + 1;
   // (Buildings: each one once, its shop fronts or its collapse.)
   if (kind === "shop" || kind === "building") {
     c.buildingKeys ||= new Set();
@@ -203,10 +209,16 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
       sim.coinStats.city = (sim.coinStats.city || 0) + paid;
     }
   }
-  // Wanted heat.
+  // Wanted heat. (11th round CHAOS MODE open run: its own behaviour-based
+  // WANTED, chaos-run.js - c.wanted takes the event and returns the score
+  // weight for it.)
   const H = CHAOS.heat, pace = sim.chaosPace || 1;
-  c.heat += pace * (kind === "police" ? H.police : kind === "civilian" || kind === "traffic" ? H.civilian : MAJOR.has(kind) ? H.major : kind === "shop" ? H.shop : H.prop);
-  if (chainDepth > 0) c.heat += H.chainLink * pace;
+  let weight = 1;
+  if (c.wanted) weight = c.wanted(kind, chainDepth, x, z);
+  else {
+    c.heat += pace * (kind === "police" ? H.police : kind === "civilian" || kind === "traffic" ? H.civilian : MAJOR.has(kind) ? H.major : kind === "shop" ? H.shop : H.prop);
+    if (chainDepth > 0) c.heat += H.chainLink * pace;
+  }
   // Combo.
   const now = sim.elapsed, k = c.combo;
   if (now <= k.until) k.count++;
@@ -216,12 +228,21 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
   }
   if (chainDepth > 0) k.chain = true;
   k.until = now + CHAOS.combo.window;
-  k.multiplier = Math.min(CHAOS.combo.maxMultiplier, 1 + CHAOS.combo.step * (k.count - 1));
+  // (11th round open run: its own, flatter combo curve - comboRule.)
+  const CR = c.comboRule || CHAOS.combo;
+  k.multiplier = Math.min(CR.maxMultiplier, 1 + CR.step * (k.count - 1));
   k.best = Math.max(k.best, k.count);
   k.label = k.count >= 20 ? "CITY CHAOS" : k.count >= 10 ? "MASSIVE DESTRUCTION" : k.chain ? "CHAIN REACTION" : "COMBO";
-  const S = CHAOS.score, before = c.score;
-  addScore(c, ((S[kind] ?? S.prop) + (chainDepth > 0 ? S.chainLink : 0)) * k.multiplier);
+  const S = c.scoreTable || CHAOS.score, before = c.score;
+  // (11th round table: a chain link is worth more the deeper it is, up to
+  // chainDepthMax links.)
+  const link = chainDepth > 0 ? S.chainLink * (c.scoreTable ? Math.min(chainDepth, S.chainDepthMax || 1) : 1) : 0;
+  addScore(c, ((S[kind] ?? S.prop) * weight + link) * k.multiplier);
   scorePopup(sim, c.score - before, x, y, z, kind);
+  // (11th round: the score by kind, for the measurement and the docs.)
+  c.scoreBy ||= {};
+  c.scoreBy[kind || "prop"] = (c.scoreBy[kind || "prop"] || 0) + (c.score - before);
+  c.onScored?.(kind, key, x, z, chainDepth, c.score - before);
   // (CHAOS MODE: the mission in play counts the player's destruction.)
   // (chainAt: when the chain reaction this link belongs to began - blast.js
   // keeps it while a chain plays out - so a mission started meanwhile
