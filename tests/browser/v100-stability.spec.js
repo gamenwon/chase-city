@@ -47,3 +47,32 @@ test("two tabs: coins earned in one tab are kept when the other tab pays, and it
   await expect.poll(() => A.evaluate(() => window.__CHASE__.progress.credits)).toBe(start + 47);
   expect(errors).toEqual([]);
 });
+
+// A car change swapped the player's model and left the old one's geometries
+// uploaded (renderer.info.memory.geometries): ~20 more with every change,
+// for the rest of the page's life.
+test("changing the car again and again does not pile up the old cars' geometries", async ({ page }) => {
+  test.setTimeout(600000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await open(page);
+  await playAndWreck(page, "coinRush", 0);
+  const geometries = () => page.evaluate(() => window.__CHASE__.renderer.renderer.info.memory.geometries);
+  const counts = [];
+  for (let i = 0; i < 8; i++) {
+    // Result screen -> vehicle page -> another car -> START (the real buttons).
+    await page.evaluate((car) => {
+      document.querySelector("#result-vehicle").click();
+      document.querySelector(`#garage-cars [data-vehicle="${car}"]`).click();
+      document.querySelector("#garage-ok").click();
+    }, i % 2 ? "starter" : "super");
+    await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.elapsed > 0.3, null, { timeout: 120000 });
+    await page.evaluate(() => (window.__CHASE__.sim.hp = 0));
+    await page.waitForFunction(() => window.__CHASE__.state === "over" && !document.querySelector("#overlay").hidden, null, { timeout: 60000 });
+    counts.push(await geometries());
+  }
+  // (Each new city varies by a few dozen; before the fix the count rose
+  // by ~20 a change: +170 over these 8.)
+  expect(Math.max(...counts.slice(-3)), `geometries after each change: ${counts.join(" ")}`).toBeLessThan(Math.max(...counts.slice(0, 3)) + 60);
+  expect(errors).toEqual([]);
+});
