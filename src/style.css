@@ -1247,6 +1247,17 @@ body.in-menu #final-countdown { visibility: hidden; }
   list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0;
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 8px;
 }
+/* 10th round (mobile): on a short phone (iPhone SE in Safari, 360 x 640
+   Androids) the rows were squeezed below the cards' own height: each
+   card's lines ran over the next card and the cards' tap areas overlapped.
+   Now a card is never shorter than its content and the list scrolls
+   instead (the current card is scrolled into view, menus.js). Where the
+   cards fit, the rows are the same equal shares as before. */
+#home-missions { grid-auto-rows: minmax(min-content, 1fr); overflow-y: auto; overscroll-behavior: contain; }
+/* (Their own height: the text, not the text plus the vertical padding -
+   the text is centred, so where it fits it sits exactly where it did; a
+   tall phone's list does not start to scroll for a few pixels of padding.) */
+#home-missions .hm-card { padding-top: 0; padding-bottom: 0; }
 .hm-card {
   width: 100%; height: 100%; min-height: 44px;
   display: flex; align-items: center; gap: 10px; text-align: left;
@@ -1745,6 +1756,13 @@ body.in-menu .hud-layer { visibility: hidden; }
 
 /* Main screen: the pause button (sound on / off) next to the coins. */
 .home-right { display: flex; align-items: center; gap: 10px; }
+/* 10th round (mobile): the header was wider than a narrow phone (360 px
+   Androids, the 1st iPhone SE) - or than any phone with a five-digit coin
+   balance - and pushed the sound button (II) off the right edge. The coins
+   and II never shrink; where they would not fit, the logo's type is made
+   smaller until they do (menus.js fitHeader); where they fit, nothing
+   changes. */
+.home-right { flex: none; }
 .home-pause {
   width: 46px;
   height: 46px;
