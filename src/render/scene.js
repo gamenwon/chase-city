@@ -44,7 +44,7 @@ import { CheckpointRenderer } from "./checkpoints.js";
 import { PortRenderer } from "./port.js";
 import { BackgroundRenderer } from "./background.js";
 import { MAPS, DEFAULT_MAP } from "../world/maps.js";
-import { K, buildingGroup, coloredGeometry, playerCar, policeCar, parkBench, bakeStatic } from "./kit.js";
+import { K, buildingGroup, coloredGeometry, playerCar, policeCar, parkBench, bakeStatic, ageKitCache } from "./kit.js";
 const palette = [0xf34b32, 0xffbf22, 0x087cba, 0x13a783, 0xf38617, 0x2364ce];
 export class CityRenderer {
   constructor(canvas, layout, options = {}) {
@@ -318,6 +318,8 @@ export class CityRenderer {
   setLayout(layout) {
     if (layout === this.layout) return;
     this.world?.dispose();
+    // (The last city's own template pieces: kit.js.)
+    ageKitCache();
     this.world = new GeneratedWorld(this.scene, layout, this.theme);
     this.buildings = this.world.entries;
     this.patchWorld();
