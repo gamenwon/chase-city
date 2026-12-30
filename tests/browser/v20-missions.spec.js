@@ -5,8 +5,8 @@ const OUT = "test-results/v20";
 
 // (Current UI: ?debug opens on the main screen (#home): the map's mode
 // cards (COIN RUSH / CARGO RUN / ESCAPE / TARGET / CHAOS MODE) and GAME
-// START (#start); a card opens the vehicle page (#garage, START
-// #garage-ok). The result screen's retry is #restart, NEXT #next-mission,
+// START (#start); a card chooses its mode (V2.0 art: the car is on the
+// same page). NEXT on a result opens the car page (#garage, START #garage-ok). The result screen's retry is #restart, NEXT #next-mission,
 // the main screen #open-select. The old briefing panel and mission list
 // are gone. These tests start from the police chase, ESCAPE (survival60).)
 async function open(page, query = "?debug&mission=survival60") {
@@ -72,12 +72,13 @@ test("mission select: the map's modes listed in order; choosing one changes the 
   await expect(modeCard(page, "coinRush")).toContainText("75초");
   await expect(modeCard(page, "targetHunt")).toContainText("60초");
   await page.screenshot({ path: `${OUT}/${info.project.name}-select.png` });
-  // Choosing TARGET: its vehicle page, then its own rules in play (no
+  // Choosing TARGET: marked, not started; START plays its own rules (no
   // police, a target car, the target HUD).
   await modeCard(page, "targetHunt").click();
-  await expect(page.locator("#garage")).toBeVisible();
+  await expect(modeCard(page, "targetHunt")).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("#garage")).toBeHidden();
   expect(await page.evaluate(() => [window.__CHASE__.sim.missionId, window.__CHASE__.state])).toEqual(["targetHunt", "ready"]);
-  await page.locator("#garage-ok").click();
+  await page.locator("#start").click();
   await running(page, 1);
   await expect(page.locator("#home")).toBeHidden();
   await expect(page.locator("#garage")).toBeHidden();
@@ -333,8 +334,8 @@ test("chase result lists what the player destroyed, from real events, each objec
   await page.locator("#garage-close").click();
   await expect(page.locator("#home")).toBeVisible();
   await modeCard(page, "survival60").click();
-  await expect(page.locator("#garage")).toBeVisible();
-  await page.locator("#garage-ok").click();
+  await expect(modeCard(page, "survival60")).toHaveAttribute("aria-current", "true");
+  await page.locator("#start").click();
   await running(page, 0.3);
   expect(await page.evaluate(() => window.__CHASE__.sim.missionId)).toBe("survival60");
   await page.evaluate(() => {

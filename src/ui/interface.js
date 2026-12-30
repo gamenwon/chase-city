@@ -500,6 +500,7 @@ export class Interface {
     this.overlay.classList.remove("chaos-res", "chaos-clear");
     document.body.classList.remove("playing");
     this.elements.eyebrow.textContent = eyebrow;
+    this.elements.eyebrow.classList.toggle("long", eyebrow.length > 12);
     this.elements.title.textContent = title;
     this.elements.message.textContent = message;
     this.elements["result-details"].hidden = true;
@@ -520,6 +521,7 @@ export class Interface {
   // where each ad state is "hidden", "disabled" or "ready".
   gameover(sim, info = {}) {
     const def = sim.mission.definition;
+    this.resultArt(sim);
     if (def.type === "chaos") return this.chaosResult(sim, info);
     if (def.type === "chase") {
       this.best = Math.max(this.best, Math.floor(sim.elapsed));
@@ -560,6 +562,13 @@ export class Interface {
       this.show(eyebrow, title, `${why} ${detail}`, "RESTART →");
     }
     this.showResultDetails(sim, info);
+  }
+  // The result's picture and colours (V2.0 art): the car driven, cleared
+  // or not (art-v20.css).
+  resultArt(sim) {
+    this.overlay.dataset.result = sim.result === "success" ? "clear" : "fail";
+    const car = document.getElementById("res-car");
+    if (car) car.src = `${import.meta.env.BASE_URL}vehicles/${sim.vehicleId}.webp`;
   }
   // COIN RUSH result: success or why it failed, the score, BIG COINS of
   // the five, the clear time, the car, that car's best (and a new record).

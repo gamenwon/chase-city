@@ -1,4 +1,5 @@
 import "./style.css";
+import "./ui/art-v20.css";
 import { SoundSystem } from "./audio/sound.js";
 const audio = new SoundSystem();
 import { Simulation } from "./game/simulation.js";
@@ -120,6 +121,7 @@ const menus = new Menus({
   onStart: () => startGame(),
   onOpenGarage: () => openGarage(),
   onConfirmVehicle: (id) => confirmVehicle(id),
+  onSelectVehicle: (id) => selectVehicle(id),
   onCloseGarage: () => {},
   onResume: () => resume(),
   onExitToMain: () => exitToMain(),
@@ -134,15 +136,14 @@ const menus = new Menus({
   page: params.has("debug") && !params.has("title") ? "missions" : "title",
 });
 function buyVehicle(id) {
-  const price = economy.price(id) ?? 0, name = getVehicle(id).name;
-  if (economy.points < price)
-    return shop.ask("포인트 부족", `${name}: ${price.toLocaleString("ko-KR")}P 필요 (보유 ${Math.round(economy.points).toLocaleString("ko-KR")}P)`, "확인", () => {});
-  shop.ask(`${name} 구매`, `${price.toLocaleString("ko-KR")}P를 사용합니다. 구매한 차량은 계속 보유합니다.`, "구매", () => {
+  const price = economy.price(id) ?? 0, bill = { vehicle: id, price, balance: economy.points };
+  if (economy.points < price) return shop.ask("", "코인이 부족합니다.", "OK", () => {}, bill);
+  shop.ask("", "구매한 차량은 계속 보유합니다.", "BUY", () => {
     if (!economy.buyVehicle(id).ok) return;
     ui.setWallet(progress.credits);
     menus.setHomeCoins(progress.credits);
-    menus.showGarage(id);
-  });
+    menus.bought(id);
+  }, bill);
 }
 function vehicleRecords(id) {
   const map = sim.stageMap;
@@ -565,6 +566,16 @@ function confirmVehicle(id) {
     ui.setMissionHud(sim, missionNumber());
   }
   startGame();
+}
+// Car page SELECT (from the title or the mission page): save the car, the
+// city rebuilt for it only when it changed; no run starts.
+function selectVehicle(id) {
+  if (state !== "ready" || !economy.owns(id)) return;
+  if (id !== progress.selectedVehicle) {
+    progress.selectVehicle(id);
+    newRun(sim.missionId);
+  }
+  briefing();
 }
 document.querySelector("#result-vehicle")?.addEventListener("click", openGarage);
 // Options popup: back to the main screen (after the confirmation): the
