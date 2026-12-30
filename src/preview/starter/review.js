@@ -1,7 +1,7 @@
 // The review page: the proposal alone, beside the current STARTER (same
 // camera, light and ground), or in the real game (starter-drive.html).
 import * as THREE from "three";
-import { Stage, makeRenderer, VIEWS, TARGET, aim } from "./stage.js";
+import { Stage, makeRenderer, VIEWS, aim } from "./stage.js";
 import { loadStarter } from "../../render/starter/model.js";
 
 const $ = (s) => document.querySelector(s), press = (b, on) => b.setAttribute("aria-pressed", String(on));
@@ -13,7 +13,7 @@ const NOTE = {
   game: "실제 게임 엔진과 카메라 그대로이며, 확대는 같은 각도에서 당겨 본 화면입니다. 주행 중에는 화면 좌우를 누르거나 ← → 키로 방향을 바꿉니다.",
 };
 const canvas = $("#stage"), cam = new THREE.PerspectiveCamera(26, 1, 0.1, 80);
-const TALL = new THREE.Vector3(0, 1.1, 0); // (the current car is the taller one)
+const MIDDLE = new THREE.Vector3(0, 1.1, 0); // (of both cars' height)
 let mode = "one", az = VIEWS.quarter.az, el = VIEWS.quarter.el, zoom = 1, to = null, spin = !calm.matches, dirty = true, renderer, stage;
 
 // ------------------------------------------------------------- the studio
@@ -52,8 +52,8 @@ function draw() {
     cam.aspect = vw / vh;
     cam.updateProjectionMatrix();
     // Far enough for the whole length of the car, whatever the shape.
-    const tan = Math.tan((cam.fov * Math.PI) / 360), fit = Math.max((ids.length > 1 ? 1.42 : 1.32) / tan, 1.85 / (tan * cam.aspect));
-    aim(cam, az, el, (fit + 0.9) / zoom, ids.length > 1 ? TALL : TARGET);
+    const tan = Math.tan((cam.fov * Math.PI) / 360), fit = Math.max(1.42 / tan, 1.85 / (tan * cam.aspect));
+    aim(cam, az, el, (fit + 0.9) / zoom, MIDDLE);
     stage.show(id);
     renderer.setViewport(x, y, vw, vh);
     renderer.setScissor(x, y, vw, vh);
