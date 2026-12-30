@@ -56,3 +56,28 @@ export function sculptMaterial(env, { intensity = 0.55 } = {}) {
 export function glassMaterial(env, opacity = 0.5) {
   return new THREE.MeshStandardMaterial({ color: 0x15191a, envMap: env, envMapIntensity: 0.7, roughness: 0.14, metalness: 0, transparent: true, opacity, depthWrite: false });
 }
+// The same car without any light, for the LOW model's texture
+// (src/dev/vehicle-studio.js): its plain colour, age included, or (gloss
+// = 1) how glossy it is, as grey.
+export function bakeMaterials([x, y] = [9, 9]) {
+  const gloss = { value: 0 }, car = sculptMaterial(null);
+  const make = car.onBeforeCompile;
+  car.onBeforeCompile = (s) => {
+    make(s);
+    s.uniforms.uGloss = gloss;
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uGloss;")
+      .replace("#include <opaque_fragment>", `if (abs(vCarP.x) > ${x.toFixed(3)} && vCarP.y > ${y.toFixed(3)}) discard;
+  vec3 plain = diffuseColor.rgb * (1. + vSurf.w) * mix(1., .8, vSurf.y);
+  float shine = clamp(vSurf.y * .75 + vSurf.z * .35 * (1. - vSurf.y) + vSurf.w, 0., .8) * (1. - max(wRust, wDull));
+  gl_FragColor = vec4(uGloss > .5 ? vec3(shine) : plain, 1.);`)
+      .replace("#include <colorspace_fragment>", "if (uGloss < .5) gl_FragColor = linearToOutputTexel(gl_FragColor);");
+  };
+  car.customProgramCacheKey = () => "sculptBake";
+  // (Windows: what is inside, seen through dark glass; fully glossy.)
+  const flat = (o, frag) => new THREE.ShaderMaterial({ ...o, uniforms: { uGloss: gloss, ...o.uniforms }, vertexShader: "varying vec2 vUv2; void main() { vUv2 = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }", fragmentShader: `uniform float uGloss; uniform sampler2D map; varying vec2 vUv2; void main() { ${frag} }` });
+  const glass = flat({ transparent: true, depthWrite: false }, "gl_FragColor = uGloss > .5 ? vec4(1.) : vec4(.075, .085, .09, .62);");
+  const beyond = flat({ side: THREE.BackSide }, "gl_FragColor = uGloss > .5 ? vec4(1.) : vec4(.2, .2, .215, 1.);");
+  car.userData.panes = () => glass;
+  return { car, glass, gloss, beyond, plate: (map) => flat({ uniforms: { map: { value: map } } }, "gl_FragColor = uGloss > .5 ? vec4(vec3(.1), 1.) : linearToOutputTexel(texture2D(map, vUv2));") };
+}

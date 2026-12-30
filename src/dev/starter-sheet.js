@@ -1,11 +1,10 @@
 // Development tool: contact sheets of the STARTER proposals (same camera,
 // light and ground for all), as data URLs. Driven from a browser script.
 import * as THREE from "three";
-import { Stage, makeRenderer, VIEWS, aim } from "../preview/starter/stage.js";
-import { loadStarter } from "../render/starter/model.js";
+import { Stage, makeRenderer, loadCars, VIEWS, aim } from "../preview/starter/stage.js";
 let st = null, r = null;
-export async function sheet({ ids = ["old", "retro"], views = ["quarter", "front", "side", "rear", "back", "top"], w = 480, h = 330, fov = 26, dist = 9, custom = null, target } = {}) {
-  await Promise.all(ids.map(loadStarter));
+export async function sheet({ ids = ["old", "high", "low"], views = ["quarter", "front", "side", "rear", "back", "top"], w = 480, h = 330, fov = 26, dist = 9, custom = null, target } = {}) {
+  await loadCars();
   r ||= makeRenderer(undefined, { preserveDrawingBuffer: true });
   st ||= new Stage(r);
   r.setSize(w * views.length, h * ids.length);

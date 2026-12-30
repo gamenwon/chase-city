@@ -6,7 +6,7 @@
 // Metres, front is -z, wheels on y = 0. Visual only: the collision shapes,
 // handling and every gameplay number are untouched.
 import * as THREE from "three";
-import { Sculpture, meshField, rmax, rmin, sdBox, mix, outline, projector, strip, cut, softBox, plate, lathe, tube, at } from "./sculpt.js";
+import { Sculpture, meshField, rmax, rmin, sdBox, mix, outline, projector, strip, cut, softBox, plate, lathe, tube, at } from "../sculpt.js";
 
 const BLACK = 0x17161a, KIT = 0x222126, WELL = 0x0a0a0c, TYRE = 0x18171a, CHROME = 0xd2d0c8, STEEL = 0x9a9ea6, HIDE = 0x6e2f1c;
 // [roughness, metalness, clear coat, glow]
@@ -120,6 +120,11 @@ const full = (x, y, z) => {
 const lips = (y, z) => Math.min(...arches.map((a) => a.lip(z, y)));
 const inSill = (x, y, z) => Math.max(Math.abs(z + 0.015) - 0.7, y - 0.385, -lips(y, z));
 
+// Sill skirt between the arches; bumpers: blades folded round the corners.
+const sill = (x, y, z) => rmax(lower(x, y, z) - 0.014 - (y < 0.285 ? 0.018 : 0), inSill(x, y, z) - 0.002, 0.008);
+const blade = (g, y0, h, end, k) => (x, y, z) => rmax(rmax(rmax(lower(x, y0, z) - g, Math.abs(y - y0) - h, k), end(z), k), -lips(y, z) + 0.012, 0.006);
+const bumperF = blade(0.062, 0.435, 0.052, (z) => z + 1.2, 0.014), bumperR = blade(0.058, 0.545, 0.056, (z) => 1.16 - z, 0.014);
+
 // ----------------------------------------------------------------- helpers
 const D = projector(skin, [2.4, 0, 0], [0, 0, 1], [0, 1, 0], [-1, 0, 0]);
 const F = projector(skin, [0, 0, -3], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
@@ -182,8 +187,8 @@ const CELL = [0.0125, 0.0125, 0.0125];
 // the cabin's inside, wheel wells, recesses.
 const dark = (sx, y, z) => {
   const x = Math.abs(sx);
-  let d = Math.min(holes(x, y, z) - 0.004, well(x, y, z) - 0.006, Math.max(cabin(x, y, z) + 0.03, 0.88 - y), sdBox(x, y, z, 0, 0.8, 0.09, 0.715, 0.165, 0.905, 0.01));
-  CARVE.forEach((b, i) => { if (i !== 1 && i !== 2) d = Math.min(d, sdBox(x, y, z, ...b) - 0.003); });
+  let d = Math.min(holes(x, y, z) - 0.014, well(x, y, z) - 0.006, Math.max(cabin(x, y, z) + 0.03, 0.88 - y), sdBox(x, y, z, 0, 0.8, 0.09, 0.715, 0.165, 0.905, 0.01));
+  CARVE.forEach((b, i) => { if (i !== 1 && i !== 2) d = Math.min(d, sdBox(x, y, z, ...b) - 0.011); });
   return d;
 };
 function shell(s, f, box, color, surf) {
@@ -197,15 +202,12 @@ function dense() {
   const s = new Sculpture();
   shell(s, (x, y, z) => Math.max(full(x, y, z), -inSill(x, y, z)), { x1: 0.92, y0: 0.17, y1: 2.24, z0: -1.56, z1: 1.53 }, null);
   // Sill skirt between the arches.
-  shell(s, (x, y, z) => rmax(lower(x, y, z) - 0.014 - (y < 0.285 ? 0.018 : 0), inSill(x, y, z) - 0.002, 0.008), { x1: 0.92, y0: 0.15, y1: 0.42, z0: -0.75, z1: 0.75 }, KIT, S.kit);
-  // Bumpers: blades folded round the corners, with a bright insert.
-  const blade = (g, y0, h, end, k) => (x, y, z) => rmax(rmax(rmax(lower(x, y0, z) - g, Math.abs(y - y0) - h, k), end(z), k), -lips(y, z) + 0.012, 0.006);
-  const fr = (z) => z + 1.2, rr = (z) => 1.16 - z;
-  shell(s, blade(0.062, 0.435, 0.052, fr, 0.014), { x1: 0.98, y0: 0.36, y1: 0.51, z0: -1.6, z1: -1.14 }, KIT, S.satin);
-  shell(s, blade(0.058, 0.545, 0.056, rr, 0.014), { x1: 0.98, y0: 0.46, y1: 0.63, z0: 1.1, z1: 1.56 }, KIT, S.satin);
+  shell(s, sill, { x1: 0.92, y0: 0.15, y1: 0.42, z0: -0.75, z1: 0.75 }, KIT, S.kit);
+  shell(s, bumperF, { x1: 0.98, y0: 0.36, y1: 0.51, z0: -1.6, z1: -1.14 }, KIT, S.satin);
+  shell(s, bumperR, { x1: 0.98, y0: 0.46, y1: 0.63, z0: 1.1, z1: 1.56 }, KIT, S.satin);
   return s;
 }
-function details(lite) {
+function details() {
   const s = new Sculpture();
   // Weather strips round every opening, bright trim on the side glass.
   const ring = (proj, pts, opt) => {
@@ -310,13 +312,14 @@ function details(lite) {
 
   for (const g of s.parts.slice(n1)) g.translate(0, 0, TAIL);
 
-  if (lite) return s;
   // ---- inside
   for (const x of [-0.34, 0.34]) {
     s.add(box(0.42, 0.13, 0.44, x, 0.6, -0.13, 0.03, -0.08), HIDE, S.hide), s.add(box(0.42, 0.74, 0.12, x, 0.97, 0.135, 0.035, 0.2), HIDE, S.hide);
     for (const k of [-1, 1]) s.add(box(0.07, 0.42, 0.16, x + k * 0.19, 0.84, 0.08, 0.02, 0.2), BLACK, S.kit);
     s.add(box(0.24, 0.15, 0.08, x, 1.4, 0.225, 0.025, 0.2), HIDE, S.hide);
   }
+  s.add(box(1.18, 0.14, 0.4, 0, 0.6, 0.5, 0.03, -0.06), HIDE, S.hide), s.add(box(1.18, 0.46, 0.12, 0, 0.88, 0.73, 0.035, 0.16), HIDE, S.hide);
+  for (const x of [-0.2, 0.2]) s.add(box(0.012, 0.44, 0.125, x, 0.88, 0.727, 0.004, 0.16), BLACK, S.kit);
   s.add(box(1.36, 0.2, 0.22, 0, 0.83, -0.72, 0.03, 0.1), BLACK, S.kit), s.add(box(0.34, 0.07, 0.16, -0.34, 0.95, -0.67, 0.02), KIT, S.kit);
   const rimW = new THREE.TorusGeometry(0.125, 0.013, 6, 22);
   rimW.deleteAttribute("uv");
@@ -336,11 +339,33 @@ function glass() {
 }
 
 // ------------------------------------------------------------------ public
-export const STARTER_DESIGNS = Object.freeze({ retro: { id: "retro" } });
-// The raw parts, for the bake: `dense` is to be thinned out, `exact` kept.
-// lite: for phones, no seats behind the glass (it is made darker).
-export function sculptStarter(id, { lite = false } = {}) {
-  if (!STARTER_DESIGNS[id]) throw new Error(`no such design: ${id}`);
-  const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));
-  return { dense: dense().occlude(full).parts, exact: details(lite).occlude(full).geometry(), glass: glass(), wheels, lamps: { head: [0.5, 0.6, -1.66 + NOSE], tail: [0.5, 0.735, 1.6 + TAIL] }, plate: { rear: [0, 0.735, 1.572 + TAIL] } };
-}
+const LAMPS = { head: [0.5, 0.6, -1.66 + NOSE], tail: [0.5, 0.735, 1.6 + TAIL] };
+export default {
+  id: "starter",
+  // The box the car fits in, wheels included (m): frames the LOW model's texture.
+  // (skip: what stands off the sides above this height, the mirrors, is not
+  // drawn into it: [x, y].)
+  bounds: { x: 1.02, y: [0, 2.24], z: [-1.62, 1.62], skip: [0.8, 0.935] },
+  // HIGH: the raw parts; `dense` is to be thinned out, `exact` kept.
+  high() {
+    const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));
+    return { dense: dense().occlude(full).parts, exact: details().occlude(full).geometry(), glass: glass(), wheels, lamps: LAMPS, plate: { rear: [0, 0.735, 1.572 + TAIL] } };
+  },
+  // LOW: one closed shell in the same planes (no openings, no inside: what
+  // was there is in its texture), the few parts that stand off it, and
+  // where the texture's views cannot see (drawn dark).
+  low() {
+    const field = (x, y, z) => Math.min(rmax(skin(x, y, z), -well(x, y, z), 0.004), sill(x, y, z), bumperF(x, y, z), bumperR(x, y, z));
+    return {
+      shell: meshField(field, { x1: 0.98, y0: 0.1, y1: 2.26, z0: -1.62, z1: 1.58, cell: [0.02, 0.02, 0.02] }),
+      parts: [
+        { at: [0.93, 1.02, -0.66], size: [0.15, 0.11, 0.11], color: "paint" },
+        { at: [0.82, 0.975, -0.66], size: [0.1, 0.03, 0.05], color: "dark" },
+      ],
+      hidden: (x, y, z) => well(Math.abs(x), y, z) < 0.012 && Math.abs(x) < 0.86,
+      wheel: { r: WHEELS[0].r, width: 0.21, front: 0.74 },
+      axles: WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z })),
+      lamps: LAMPS,
+    };
+  },
+};

@@ -29,7 +29,8 @@ import { RepairRenderer } from "./repairs.js";
 import { separatePlates } from "./hp-plate.js";
 import { ChaosRenderer } from "./chaos.js";
 import { TOON_MODELS, policeSuv } from "./toon-vehicles.js";
-import { buildStarter, loadStarter, starterModel, STARTER_IDS, sculptMaterial, glossEnvironment } from "./starter/model.js";
+import { loadLow, buildLow } from "./vehicles/low.js";
+import { viewTest } from "./view-test.js";
 import { PLAYER_MODELS, policeCar as cartoonPolice, policeArmored } from "./cartoon.js";
 import { BuildingCellsRenderer } from "./cells.js";
 import { LocationsRuntime } from "../preview/locations/runtime.js";
@@ -105,11 +106,13 @@ export class CityRenderer {
     // (src/game/city.js), drawn by CityLifeRenderer.
     this.batchStatic();
     // Vehicle polish (in review, not approved): the STARTER proposal to draw
-    // instead of the current one. None unless asked for (?starter=retro).
-    // (Its model is a file of its own, fetched only then; the current car
-    // is on the road until it is there.)
+    // instead of the current one. None unless asked for: ?starter=retro is
+    // its in-game (LOW) model, ?starter=retro-high the display model, only
+    // to compare. (Each is a file of its own, fetched only then; the
+    // current car is on the road until it is there.)
     this.starterDesign = null;
     if (options.starter) this.setStarterDesign(options.starter);
+    this.look = viewTest();
     // Approved art kit: magenta muscle car, black-and-white interceptors.
     this.player = playerCar();
     this.scene.add(this.player);
@@ -193,6 +196,7 @@ export class CityRenderer {
     this.heli = new HelicopterRenderer(this.scene);
     this.coins = new CoinRenderer(this.scene);
     this.repairs = new RepairRenderer(this.scene);
+    if (options.viewTest) this.setViewTest(options.viewTest);
     this.chaos = new ChaosRenderer(this.scene);
     this.overpass.setLayout(layout);
     // V2.1 destructible low-rise buildings (wall cells).
@@ -398,17 +402,41 @@ export class CityRenderer {
     }
     this.scene.add(this.player);
   }
-  // A STARTER proposal (render/starter): look only, nothing in the game
-  // rules reads the model. Its one material is made on first use.
+  // A test look (view-test.js): the car's drawn size and how close the
+  // picture is. Zoomed, the picture has a camera of its own, following the
+  // game's (cameraRig.camera), which the rules go on using.
+  setViewTest(id) {
+    this.look = viewTest(id);
+    this.camera = this.look.zoom === 1 ? this.cameraRig.camera : (this.zoomed ||= new THREE.PerspectiveCamera());
+    this.cameraRig.viewZoom = this.look.zoom;
+    this.safeKey = null; // (the HUD-free area read again)
+    this.measureSafeArea(true);
+    this.night.playerSize = this.repairs.playerSize = this.look.car;
+    this.syncCamera();
+  }
+  syncCamera() {
+    const c = this.cameraRig.camera;
+    if (this.camera === c) return;
+    this.camera.copy(c, false);
+    this.camera.zoom = c.zoom * this.look.zoom;
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld(true);
+  }
+  // A STARTER proposal (render/vehicles): look only, nothing in the game
+  // rules reads the model.
   starterProposal(design) {
-    this.sculptMat ||= sculptMaterial(glossEnvironment(this.renderer));
-    this.sculptMat.envMapIntensity = this.sculptMat.userData.env * (this.tod === "night" ? 0.35 : 1);
-    return buildStarter(starterModel(design, this.cameraRig.phone), { material: this.sculptMat });
+    const night = this.tod === "night";
+    if (design === "retro") return buildLow("starter", { env: this.gfx.env, night });
+    const H = this.starterHigh; // (compared in review only)
+    H.material ||= H.sculptMaterial(H.glossEnvironment(this.renderer));
+    H.material.envMapIntensity = H.material.userData.env * (night ? 0.35 : 1);
+    return H.buildHigh("starter", { material: H.material });
   }
   async setStarterDesign(design) {
-    const want = (this.starterWanted = STARTER_IDS.includes(design) ? design : null);
+    const want = (this.starterWanted = ["retro", "retro-high"].includes(design) ? design : null);
+    if (want === this.starterDesign) return;
     try {
-      if (want) await loadStarter(starterModel(want, this.cameraRig.phone));
+      await this.loadStarterDesign(want);
     } catch (error) {
       console.warn("[CHASE CITY] starter look", error);
       return;
@@ -416,6 +444,12 @@ export class CityRenderer {
     if (this.starterWanted !== want) return; // (another one chosen meanwhile)
     this.starterDesign = want;
     this.playerModelId = null; // (rebuilt on the next frame)
+  }
+  async loadStarterDesign(design) {
+    if (design === "retro") await loadLow("starter");
+    if (design !== "retro-high") return;
+    this.starterHigh ||= { ...(await import("./vehicles/high.js")) };
+    await this.starterHigh.loadHigh("starter");
   }
   // Core recovery pass: the stable build's locations and all their
   // destruction run in the game, rebuilt for every new generated city.
@@ -545,7 +579,7 @@ export class CityRenderer {
     // (Monster truck up on a wreck: lifted and tilted to its wheels, climb.js.)
     this.player.position.set(p.x, (p.y || 0) + (p.climbY || 0), p.z);
     // (GIANT: the whole truck, wheels and all, at its current size.)
-    this.player.scale.setScalar((this.player.userData.baseScale || 1) * (sim.vehicleScale || 1));
+    this.player.scale.setScalar((this.player.userData.baseScale || 1) * (sim.vehicleScale || 1) * this.look.car);
     this.player.rotation.order = "YXZ"; // yaw, then pitch and roll in the car's frame
     this.player.rotation.y = p.angle;
     // Nose up off a ramp, down for the landing (jumps.js).
@@ -631,6 +665,7 @@ export class CityRenderer {
     this.trails.update(p, dt, running);
     this.weather.update(sim, dt, this.cameraRig.follow);
     this.camera.updateMatrixWorld(true);
+    this.syncCamera();
     this.player.updateMatrixWorld(true);
     this.roadEvents.update(sim, this.camera);
     this.pickups.update(sim, this.camera);
@@ -714,9 +749,11 @@ export class CityRenderer {
       this.hemi.intensity = NIGHT.hemi + this.nightFlash * 1.6;
     }
     if (running) this.sampleMetrics(sim, dt);
-    this.cameraRig.withShake(dt, sim.elapsed, () =>
-      this.renderer.render(this.scene, this.camera),
-    );
+    this.cameraRig.withShake(dt, sim.elapsed, () => {
+      this.syncCamera(); // (with the shake)
+      this.renderer.render(this.scene, this.camera);
+    });
+    this.syncCamera();
     this.lastMainCalls = this.renderer.info.render.calls;
   }
   // Where the player's car is on screen (debug / tests).
@@ -817,6 +854,11 @@ export class CityRenderer {
       const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
       for (const m of mats) {
         if (!m || !("emissive" in m)) continue;
+        if (m.userData.wholeCar) {
+          // (vehicles/low.js: a car, not a sign; it only mirrors less sky.)
+          m.envMapIntensity = m.userData.env * (night ? 0.35 : 1);
+          continue;
+        }
         if (m.userData.dayEmissive === undefined) m.userData.dayEmissive = m.emissiveIntensity;
         if (m.map && !m.userData.sign) m.userData.sign = true;
         if (m.userData.sign) {
@@ -890,7 +932,7 @@ function disposeCarModel(model) {
     for (const m of [].concat(o.material || [])) m?.dispose?.();
   });
 }
-function addXray(model) {
+export function addXray(model) {
   const meshes = [];
   model.traverse((o) => {
     if (o.isMesh && !o.userData.xray) meshes.push(o);
@@ -907,7 +949,7 @@ function addXray(model) {
       return c;
     };
     o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material);
-    if (o.material.map || o.material.transparent) continue; // decals, glass: the body covers them
+    if ((o.material.map && !o.material.userData.wholeCar) || o.material.transparent) continue; // decals, glass: the body covers them
     const x = new THREE.Mesh(o.geometry, XRAY);
     x.userData.xray = true;
     x.renderOrder = 20;

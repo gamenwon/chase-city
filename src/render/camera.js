@@ -15,6 +15,7 @@ export class ChaseCamera {
     this.ndc = new THREE.Vector3();
     this.ray = new THREE.Vector3();
     this.safeStats = { corrections: 0, hard: 0 };
+    this.viewZoom = 1; // (how much closer the drawn picture is: view-test.js)
     this.resize(width, height);
   }
   // Screen rectangle (CSS px from the top left) free of HUD, for a screen
@@ -24,7 +25,7 @@ export class ChaseCamera {
       this.safe = null;
       return;
     }
-    const nx = (px) => (px / width) * 2 - 1, ny = (py) => 1 - (py / height) * 2;
+    const z = this.viewZoom, nx = (px) => ((px / width) * 2 - 1) / z, ny = (py) => (1 - (py / height) * 2) / z;
     this.safe = { left: nx(rect.left), right: nx(rect.right), top: ny(rect.top), bottom: ny(rect.bottom), px: { ...rect, width, height } };
     this.safeOffset.set(0, 0, 0);
   }
@@ -87,6 +88,7 @@ export class ChaseCamera {
   // Where the car is on screen (NDC -1..1, and CSS px when known).
   playerScreen(player) {
     const c = this.ndc.set(player.x, (player.y || 0) + (player.climbY || 0) + 1, player.z).project(this.camera);
+    (c.x *= this.viewZoom), (c.y *= this.viewZoom);
     const px = this.safe?.px;
     return { x: c.x, y: c.y, ...(px ? { px: ((c.x + 1) / 2) * px.width, py: ((1 - c.y) / 2) * px.height } : {}) };
   }

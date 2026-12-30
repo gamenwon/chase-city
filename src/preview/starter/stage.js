@@ -1,11 +1,14 @@
 // The review stage: one set of lights, one ground, one sky for every car
-// (the current STARTER and the proposal), so only the cars differ.
+// (the current STARTER, the display model, the in-game model), so only
+// the cars differ.
 import * as THREE from "three";
 import { MaterialPass } from "../../render/pbr.js";
 import { MAPS, DEFAULT_MAP } from "../../world/maps.js";
-import { buildStarter, sculptMaterial, glossEnvironment } from "../../render/starter/model.js";
+import { loadHigh, buildHigh, sculptMaterial, glossEnvironment } from "../../render/vehicles/high.js";
+import { loadLow, buildLow } from "../../render/vehicles/low.js";
 
-export const CARS = ["old", "retro"];
+export const CARS = ["old", "high", "low"];
+export const loadCars = () => Promise.all([loadHigh("starter"), loadLow("starter")]);
 
 export function makeRenderer(canvas, extra = {}) {
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, ...extra });
@@ -39,12 +42,11 @@ export class Stage {
     this.floor = floor;
     this.material = sculptMaterial(glossEnvironment(renderer));
     this.cars = new Map();
-    this.palette = null;
   }
   car(id) {
-    const key = id === "old" ? id : id + JSON.stringify(this.palette || 0);
+    const key = id;
     if (!this.cars.has(key)) {
-      const m = id === "old" ? this.gfx.vehicle("starter") : buildStarter(id, { material: this.material, palette: this.palette });
+      const m = id === "old" ? this.gfx.vehicle("starter") : id === "low" ? buildLow("starter", { env: this.gfx.env }) : buildHigh("starter", { material: this.material });
       this.cars.set(key, m);
     }
     return this.cars.get(key);

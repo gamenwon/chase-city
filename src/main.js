@@ -344,8 +344,10 @@ try {
     // G key switches it at any time (before/after in the same frame).
     // (Evaluation test build: on by default, ?gfx=off starts without.)
     gfx: params.get("gfx") !== "off",
-    // Vehicle polish review: a proposed STARTER look (render/starter).
+    // Vehicle polish review: a proposed STARTER look (render/vehicles).
     starter: params.get("starter"),
+    // Car size / camera review: A, B or C (render/view-test.js).
+    viewTest: params.get("viewtest"),
   });
   sim.cameraRig = renderer.cameraRig;
   // The facility locations and their destruction (render/scene.js).

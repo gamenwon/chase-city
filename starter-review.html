@@ -3,27 +3,48 @@
   <head>
     <meta charset="UTF-8" />
     <title>STARTER 디자인 검수</title>
-    <meta name="claude:search" content="CHASE CITY STARTER 차량 신규 시안 1종 3D 검수: 기존 차량 비교, 정면·측면·후면, 실제 인게임 카메라" />
+    <meta name="claude:search" content="CHASE CITY STARTER 차량 HIGH 전시용과 LOW 인게임용 모델 검수: 기존 차량 비교, 투명 배경 이미지, 실제 인게임 카메라, 성능 측정" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="stylesheet" href="/src/preview/starter/review.css" />
   </head>
   <body>
     <header>
       <h1>STARTER 디자인 검수</h1>
-      <p id="status">신규 시안 1종, 승인 전</p>
+      <p id="status">HIGH / LOW, 승인 전</p>
     </header>
     <nav id="modes" class="seg" aria-label="보기 방식">
-      <button type="button" data-mode="one" aria-pressed="true">신규</button>
-      <button type="button" data-mode="pair" aria-pressed="false">기존과 비교</button>
+      <button type="button" data-mode="high" aria-pressed="true">HIGH</button>
+      <button type="button" data-mode="low" aria-pressed="false">LOW</button>
+      <button type="button" data-mode="pair" aria-pressed="false">비교</button>
+      <button type="button" data-mode="images" aria-pressed="false">이미지</button>
       <button type="button" data-mode="game" aria-pressed="false">인게임</button>
+      <button type="button" data-mode="size" aria-pressed="false">크기</button>
     </nav>
     <main>
       <section id="studio" aria-label="3D 모델">
         <canvas id="stage" tabindex="0" role="img" aria-label="STARTER 3D 모델. 끌거나 방향키로 돌리고, 휠이나 + − 키로 확대합니다."></canvas>
-        <div id="names" aria-hidden="true"><span>기존</span><span>신규</span></div>
+        <div id="names" aria-hidden="true"><span>기존</span><span>HIGH</span><span>LOW</span></div>
         <p id="loading">모델을 불러오는 중입니다</p>
       </section>
-      <section id="game" hidden aria-label="인게임 화면"><div id="fit"></div></section>
+      <section id="images" hidden aria-label="전시용 이미지" data-back="dark" tabindex="0"></section>
+      <section id="game" hidden aria-label="인게임 화면">
+        <div id="fit"></div>
+        <div id="stills" hidden role="region" aria-label="같은 순간의 세 시안">
+          <h2>차량 주변</h2>
+          <div id="stills-near"></div>
+          <h2>전체 화면</h2>
+          <div id="stills-row"></div>
+          <button type="button" id="stills-close">닫기</button>
+        </div>
+        <div id="result" hidden role="region" aria-label="측정 결과">
+          <table>
+            <thead><tr><td></td><th scope="col">기존</th><th scope="col">HIGH</th><th scope="col">LOW</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p id="result-note"></p>
+          <button type="button" id="result-close">닫기</button>
+        </div>
+      </section>
     </main>
     <footer>
       <div id="studio-tools">
@@ -36,7 +57,13 @@
           <button type="button" data-view="top">위</button>
         </div>
         <button type="button" class="tog" id="spin" aria-pressed="false">자동 회전</button>
-        <div class="paints" role="group" aria-label="신규 차량 색상" id="paints"></div>
+      </div>
+      <div id="image-tools" hidden>
+        <div class="seg" role="group" aria-label="배경">
+          <button type="button" data-back="dark" aria-pressed="true">어둡게</button>
+          <button type="button" data-back="light" aria-pressed="false">밝게</button>
+          <button type="button" data-back="check" aria-pressed="false">투명</button>
+        </div>
       </div>
       <div id="game-tools" hidden>
         <div class="seg" id="screens" role="group" aria-label="화면 크기">
@@ -45,13 +72,33 @@
         </div>
         <div class="seg" id="which" role="group" aria-label="차량">
           <button type="button" data-car="both">나란히</button>
-          <button type="button" data-car="retro">신규</button>
           <button type="button" data-car="old">기존</button>
+          <button type="button" data-car="retro-high">HIGH</button>
+          <button type="button" data-car="retro">LOW</button>
         </div>
         <button type="button" class="tog" id="zoom" aria-pressed="false">확대</button>
         <button type="button" class="tog" id="night" aria-pressed="false">밤</button>
         <button type="button" class="tog" id="turn">차 돌리기</button>
         <button type="button" class="tog" id="drive" aria-pressed="false">주행</button>
+        <button type="button" class="tog" id="measure">이 기기에서 측정</button>
+      </div>
+      <div id="size-tools" hidden>
+        <div class="seg" role="group" aria-label="크기 시안">
+          <button type="button" data-size="A" aria-label="A 기존">A</button>
+          <button type="button" data-size="B" aria-label="B 차량 125%">B</button>
+          <button type="button" data-size="C" aria-label="C 차량 115%, 카메라 110%">C</button>
+        </div>
+        <button type="button" class="tog" id="size-drive" aria-pressed="false">주행</button>
+        <button type="button" class="tog" id="still">세 장 비교</button>
+        <button type="button" class="tog" id="hull" aria-pressed="false">충돌 판정</button>
+        <div class="seg" role="group" aria-label="화면 크기">
+          <button type="button" data-screen="pc">PC</button>
+          <button type="button" data-screen="phone">모바일</button>
+        </div>
+        <div class="seg" role="group" aria-label="차량 모델">
+          <button type="button" data-sizecar="retro">신규</button>
+          <button type="button" data-sizecar="old">기존</button>
+        </div>
       </div>
       <p id="note"></p>
     </footer>
