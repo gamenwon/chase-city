@@ -85,8 +85,9 @@ test("modes: every standard mode and CHAOS MODE runs on DOWNTOWN and PORT (map-a
           assert.ok(zones.length >= 2, "two or more destinations");
           for (const q of [...s.pickups.filter((q) => q.cargo), ...zones]) assert.ok(s.navigation.findPath(s.player, q).length > 0, `${map} ${seed}: route to ${q.x},${q.z}`);
         }
-        // (9th round: no sub-mission - the chase from the start, a 90 s clock.)
-        if (m === CHAOS_MISSION) assert.ok(!s.chaosRun.current && s.chaosRun.length === 90, "CHAOS MODE: the chase at once, no sub-mission");
+        // (9th round: no sub-mission - the chase from the start. 11th round,
+        // rewritten: no clock - the open run.)
+        if (m === CHAOS_MISSION) assert.ok(!s.chaosRun.current && s.chaosRun.length === 0 && s.chaosRun.open, "CHAOS MODE: the chase at once, no sub-mission, no clock");
       }
     }
   // The mine keeps its own mission (the standard modes go to the mission's own map there).

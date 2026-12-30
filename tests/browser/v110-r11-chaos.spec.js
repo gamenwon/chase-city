@@ -36,11 +36,13 @@ test("open run: no clock, WANTED card; the gate opens at the score; ESCAPED pays
   await hold(page);
   await page.evaluate(() => {
     const { sim } = window.__CHASE__;
-    sim.chaos.score += 20000;
+    // (Never before GATE.minTime = 40 s: the run's clock moved past it.)
+    sim.elapsed = Math.max(sim.elapsed, 41);
+    sim.chaos.score += 40000;
     sim.runCoins = Math.max(sim.runCoins, 120);
   });
   await page.waitForFunction(() => window.__CHASE__.sim.chaosRun.gate && window.__CHASE__.sim.escape.phase === "open", null, { timeout: 30000 });
-  await expect(page.locator("#obj-note")).toHaveText(/탈출 게이트 열림/);
+  await expect(page.locator("#obj-note")).toHaveText(/^게이트 열림 · ×[\d.]+ · /);
   await expect(page.locator("#chaos-pop")).toHaveText(/ESCAPE GATE OPEN|WANTED/);
   // The run goes on with the gate open.
   await hold(page);
@@ -114,7 +116,7 @@ test("developer mode: WANTED level and 'open the gate now' in the panel; every c
   await page.evaluate(() => (document.getElementById("opt-dev").open = true));
   await page.locator('select[aria-label="WANTED"]').selectOption("4");
   await page.getByRole("button", { name: "탈출 게이트 지금 열기" }).click();
-  await expect(page.locator(".dev-status")).toHaveText("탈출 게이트 열림");
+  await expect(page.locator(".dev-status", { hasText: "탈출 게이트 열림" })).toHaveCount(1);
   await page.locator("#opt-resume").click();
   await page.waitForFunction(() => window.__CHASE__.sim.chaosRun.wanted.level === 4 && window.__CHASE__.sim.escape.phase === "open", null, { timeout: 30000 });
   await expect(page.locator("#obj-label")).toHaveText("WANTED ★★★★☆");

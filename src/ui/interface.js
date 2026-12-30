@@ -649,6 +649,10 @@ export class Interface {
       set("cr-survival-coins", `+${ko(cs.survival)}`);
       const cap = destructionCap(sim);
       set("cr-destruction-coins", `+${ko(cs.destruction)}${(cs.destruction || 0) >= cap ? " (최대)" : ""}`);
+      // (The two are parts of the base reward, shown in its own row: left
+      // out so the screen keeps its 10th-round height on a 375 x 667 phone.)
+      document.getElementById("cr-survival-coins").parentElement.hidden = true;
+      document.getElementById("cr-destruction-coins").parentElement.hidden = true;
       document.getElementById("cr-targets").parentElement.hidden = true;
     } else if (run) {
       set("cr-wanted", `LV ${run.stage.index + 1}`);

@@ -100,8 +100,10 @@ test("police / boss overrides: the stage's fleet and boss replaced while set, ba
   assert.ok(s.police.length > chaosStage(0).fleet, `more police than stage 1 (${s.police.length})`);
   Object.assign(CHAOS_DEV, { police: null, boss: null });
   updateChaosRun(s);
-  assert.equal(s.chaos.stage.fleet, chaosStage(s.elapsed).fleet, "back to the stage");
-  assert.equal(s.pressure.boss, chaosStage(s.elapsed).boss || !!s.chaosRun.bossCalled);
+  // (11th round, rewritten: the open run's stage is its WANTED level's -
+  // with the light cars' smaller fleet - not the 9th round's time stage.)
+  assert.equal(s.chaos.stage.fleet, s.chaosRun.stage.fleet, "back to the stage");
+  assert.equal(s.pressure.boss, s.chaosRun.stage.boss || !!s.chaosRun.bossCalled);
   clean();
 });
 

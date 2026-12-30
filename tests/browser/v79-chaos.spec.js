@@ -5,10 +5,11 @@ import { test, expect } from "@playwright/test";
 //    (0/4, then 3/4); the four mode cards start their own mission;
 //  - the fourth standard clear (a real COIN RUSH run: ten BIG COINS, then
 //    out through the gate) shows the GOLD trophy popup and unlocks CHAOS;
-//  - CHAOS MODE (9th round): a 90 s survival run - the card shows the time
-//    left and the police level, no sub-mission, no mission banner;
-//  - wrecked: the results (buildings, map / car bests), RETRY; then the
-//    clock run out: CHAOS CLEAR (a success, recorded), RETRY.
+//  - CHAOS MODE (11th round, rewritten from the 9th round's 90 s run): the
+//    open run - the card shows WANTED and the score toward the escape
+//    gate, no clock, no sub-mission, no mission banner;
+//  - wrecked: the results (buildings, map / car bests), RETRY; then out
+//    through the escape gate: ESCAPED! (a success, recorded), RETRY.
 const OUT = "test-results/v79";
 
 const home = async (page) => {
@@ -16,7 +17,7 @@ const home = async (page) => {
 };
 const card = (page, map, mission) => page.locator(`#home-missions .hm-card[data-mission="${mission}"][data-map="${map}"], #home-missions .hm-card[data-id="${map}:${mission}"]`).first();
 
-test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a 90 s CHAOS run -> WRECKED / CHAOS CLEAR results", async ({ page }, info) => {
+test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> the open CHAOS run -> WRECKED / ESCAPED results", async ({ page }, info) => {
   test.setTimeout(600000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -81,8 +82,8 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a 90 s CHAO
   expect(ch.disabled).toBe(false);
   await page.screenshot({ path: `${OUT}/${info.project.name}-home-unlocked.png` });
 
-  // CHAOS MODE (9th round: a 90 s survival run - no sub-missions, the
-  // clock and the police level on the card, CHAOS CLEAR at the end).
+  // CHAOS MODE (11th round: the open run - no sub-missions, no clock;
+  // WANTED and the score toward the gate on the card).
   await page.evaluate(() => window.__CHASE__.chooseMapMission("downtown", "chaosMode"));
   await page.evaluate(() => document.querySelector("#start").click());
   await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.started && window.__CHASE__.sim.chaosRun, null, { timeout: 120000 });
@@ -92,13 +93,12 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a 90 s CHAO
       return { t: s.elapsed, length: r.length, id: r.current?.id ?? null, done: r.completed, heli: !!s.heli, items: s.slots.map((k) => s.items[k].count), label: document.querySelector("#obj-label")?.textContent, value: document.querySelector("#obj-value")?.textContent, note: document.querySelector("#obj-note")?.textContent, timeBar: !document.querySelector("#obj-time")?.hidden, banner: document.querySelector("#mission-banner")?.className || "" };
     });
   let v = await view();
-  expect(v.length).toBe(90);
+  expect(v.length).toBe(0);
   expect(v.id).toBeNull();
   expect(v.items).toEqual([3, 3, 3]);
-  await expect(page.locator("#obj-label")).toHaveText("CHAOS · 생존");
-  await expect(page.locator("#obj-value")).toHaveText(/^\d\d:\d\d$/);
-  await expect(page.locator("#obj-note")).toHaveText(/^POLICE LV \d · /);
-  await expect(page.locator("#obj-time")).toBeVisible();
+  await expect(page.locator("#obj-label")).toHaveText(/^WANTED [★☆]{5}$/);
+  await expect(page.locator("#obj-value")).toHaveText(/^\d[\d,]* \/ [\d,]+$/);
+  await expect(page.locator("#obj-note")).toHaveText(/^파괴로 게이트 열기 · /);
   await page.screenshot({ path: `${OUT}/${info.project.name}-chaos-hud.png` });
   // (No sub-mission ever: no mission banner, no guide arrow.)
   v = await view();
@@ -126,10 +126,12 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a 90 s CHAO
   await page.locator("#restart").click();
   await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.chaosRun && window.__CHASE__.sim.elapsed < 30, null, { timeout: 120000 });
   expect(await page.evaluate(() => window.__CHASE__.sim.mapId)).toBe("downtown");
-  // To the last seconds (the car kept whole and free): CHAOS CLEAR.
+  // The score opens the gate; out through it (the car kept whole and
+  // free): ESCAPED!
   await page.evaluate(() => {
     const s = window.__CHASE__.sim;
-    s.elapsed = 88;
+    s.elapsed = Math.max(s.elapsed, 41);
+    s.chaos.score += 40000;
     window.__v79keep = setInterval(() => {
       if (!s.result) {
         s.health = 100;
@@ -137,10 +139,20 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a 90 s CHAO
       }
     }, 30);
   });
+  await page.waitForFunction(() => window.__CHASE__.sim.escape.phase === "open", null, { timeout: 30000 });
+  await page.evaluate(() => {
+    const s = window.__CHASE__.sim, e = s.escape.exit, f = (e.gate ?? 140) - 4, p = s.player;
+    p.x = e.dx ? e.dx * f : e.x;
+    p.z = e.dz ? e.dz * f : e.z;
+    p.angle = Math.atan2(-e.dx, -e.dz);
+    p.vx = e.dx * 22;
+    p.vz = e.dz * 22;
+    p.speed = 22;
+  });
   await expect(page.locator("#chaos-result")).toBeVisible({ timeout: 120000 });
   await page.evaluate(() => clearInterval(window.__v79keep));
   expect(await page.evaluate(() => window.__CHASE__.sim.result)).toBe("success");
-  await expect(page.locator("#eyebrow")).toHaveText("CHAOS CLEAR!");
+  await expect(page.locator("#eyebrow")).toHaveText("ESCAPED!");
   await expect(page.locator("#restart")).toBeVisible();
   await page.screenshot({ path: `${OUT}/${info.project.name}-chaos-clear.png` });
   best = await page.evaluate(() => window.__CHASE__.progress.chaosRecord("downtown"));
