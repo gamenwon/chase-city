@@ -772,6 +772,8 @@ gfxButton?.addEventListener("click", () => renderer && toggleGfx());
 showGfx();
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && state === "running") pause();
+  // (10th round: and no sound while off screen, in a run or on a menu.)
+  audio.setBackground(document.hidden);
 });
 window.addEventListener("blur", () => {
   if (state === "running") pause();

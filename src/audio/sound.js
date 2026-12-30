@@ -342,6 +342,31 @@ export class SoundSystem {
   parameter(param, value, time = 0.04) {
     param.setTargetAtTime(value, this.context.currentTime, time);
   }
+  // 10th round: the page in the background (another app on top, the
+  // screen locked, another tab): the audio clock stops, so nothing plays
+  // while the game is not on screen. (The run was already paused there,
+  // but the music went on at its idle level: Android Chrome keeps a
+  // page's Web Audio playing in the background.) Back on screen it
+  // carries on where it was; only a context stopped here is restarted -
+  // one never unlocked stays for the first tap, as before. (A browser
+  // that refuses to restart it without a tap - iOS - is restarted by the
+  // RESUME / START tap's unlock(), as after any interruption.)
+  setBackground(hidden) {
+    const c = this.context;
+    if (!c) return;
+    if (hidden) {
+      if (c.state !== "running" || typeof c.suspend !== "function") return;
+      this.backgrounded = true;
+      try {
+        Promise.resolve(c.suspend()).catch(() => {});
+      } catch {}
+    } else if (this.backgrounded) {
+      this.backgrounded = false;
+      try {
+        Promise.resolve(c.resume()).catch(() => {});
+      } catch {}
+    }
+  }
   // Sound effects on/off (the music is not touched).
   setMuted(value) {
     this.muted = value;
