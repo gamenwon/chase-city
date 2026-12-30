@@ -201,8 +201,6 @@ function dense() {
   const fr = (z) => z + 1.2, rr = (z) => 1.16 - z;
   shell(s, blade(0.062, 0.435, 0.052, fr, 0.014), { x1: 0.98, y0: 0.36, y1: 0.51, z0: -1.6, z1: -1.14 }, KIT, S.satin);
   shell(s, blade(0.058, 0.545, 0.056, rr, 0.014), { x1: 0.98, y0: 0.46, y1: 0.63, z0: 1.1, z1: 1.56 }, KIT, S.satin);
-  // Bonnet panel, raised, with a chamfered rim.
-  shell(s, (x, y, z) => { const t = y - hoodY(z); return Math.max(rmax(poly2([[-1.39, 0.24], [-1.09, 0.3], [-1.09, -0.3], [-1.39, -0.24]], 0.02)(z, x) + Math.max(0, t) * 0.9, t - 0.03, 0.008), -t - 0.02); }, { x1: 0.37, y0: 0.72, y1: 0.93, z0: -1.46, z1: -1.02 }, KIT, S.satin);
   return s;
 }
 function details(lite) {
@@ -280,9 +278,7 @@ function details(lite) {
   const sp = [[0, -1.61], [0.64, -1.61], [0.82, -1.45], [0.86, -1.32], [0, -1.32]];
   s.add(at(plate([...sp, ...sp.slice(1, 4).reverse().map(([x, z]) => [-x, z])].filter((_, i) => i !== 0 && i !== 4), 0.028, "y", 0.008), 0, 0.185, 0), BLACK, S.kit);
   for (const g of s.parts.slice(n0)) g.translate(0, 0, NOSE);
-  // Bonnet: slats at the panel's rear, pins, wipers.
-  const hp = -Math.atan(0.11);
-  for (let i = 0; i < 4; i++) { const z = -1.29 + i * 0.048; s.add(box(0.38 + i * 0.015, 0.012, 0.03, 0, hoodY(z) + 0.036, z, 0.004, hp + 0.45), BLACK, S.kit); }
+  // Bonnet: pins, wipers.
   s.add(at(lathe([[0.022, 0], [0.022, 0.008], [0.008, 0.01], [0.008, 0.024], [0.001, 0.024]], 12, "y"), 0.46, hoodY(-1.36), -1.36), CHROME, S.chrome, M);
   for (const x of [-0.06, 0.5]) {
     const p = (dx, y, up) => V3(x + dx, y, screenZ(y) - up);
@@ -324,8 +320,6 @@ function details(lite) {
   rimW.deleteAttribute("uv");
   s.add(at(rimW, -0.34, 0.95, -0.47, -0.45), BLACK, S.satin), s.add(box(0.23, 0.02, 0.012, -0.34, 0.95, -0.47, 0.004, -0.45), STEEL, S.steel), s.add(box(0.02, 0.12, 0.012, -0.34, 0.9, -0.448, 0.004, -0.45), STEEL, S.steel);
   s.add(box(1.2, 0.05, 0.4, 0, 0.9, 0.82, 0.02), BLACK, S.kit);
-  s.add(tube([V3(0.62, 0.5, 0.47), V3(0.62, 1.3, 0.47), V3(0.53, 1.96, 0.47), V3(0, 2.04, 0.47)], 0.02, 8, 20), 0xeceae4, S.paint, M);
-  s.add(tube([V3(0.52, 1.92, 0.49), V3(0, 1.31, 0.49), V3(-0.55, 0.7, 0.49)], 0.016, 6, 8), 0xeceae4, S.paint);
   s.add(box(0.2, 0.05, 0.02, 0, 2.0, -0.56, 0.008), BLACK, S.kit);
   return s;
 }
@@ -342,7 +336,7 @@ function glass() {
 // ------------------------------------------------------------------ public
 export const STARTER_DESIGNS = Object.freeze({ retro: { id: "retro" } });
 // The raw parts, for the bake: `dense` is to be thinned out, `exact` kept.
-// lite: for phones, no seats and cage behind the glass (it is made darker).
+// lite: for phones, no seats behind the glass (it is made darker).
 export function sculptStarter(id, { lite = false } = {}) {
   if (!STARTER_DESIGNS[id]) throw new Error(`no such design: ${id}`);
   const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));
