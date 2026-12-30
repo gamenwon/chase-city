@@ -18,6 +18,20 @@ const SLOT_ICONS = {
 };
 export { formatTime };
 const credits = (n) => `${Math.round(n).toLocaleString("ko-KR")} 코인`;
+// 10th round (mobile): the HUD is written every frame, and a DOM write of
+// the value already there is not free - `hidden` or a data-* attribute set
+// again is an attribute change (the element's style is recalculated), and
+// textContent set again replaces the text node (the line is laid out
+// again). These write only a change; what is shown is the same.
+const setHidden = (el, v) => {
+  if (el.hidden !== v) el.hidden = v;
+};
+const setData = (el, key, v) => {
+  if (el.dataset[key] !== v) el.dataset[key] = v;
+};
+const setText = (el, v) => {
+  if (el.textContent !== v) el.textContent = v;
+};
 // The CHAOS callout's place: under the objective card at the left, moved
 // down past any of the centred panels its line would cross.
 const POP_CLEAR = ["#objective", "#escape-guidance", "#notice", "#mission-banner"];
@@ -220,9 +234,9 @@ export class Interface {
       const left = Math.max(1, Math.ceil(CONFIG.arrestSeconds - sim.arrest - 1e-9));
       const count = document.getElementById("arrest-count");
       if (count.textContent !== String(left)) count.textContent = left;
-      document.getElementById("arrest-why").textContent = sim.pin?.trapped
+      setText(document.getElementById("arrest-why"), sim.pin?.trapped
         ? "경찰차에 막혔습니다 · 빠져나가세요"
-        : "포위됐습니다 · 열린 쪽으로 빠져나가세요";
+        : "포위됐습니다 · 열린 쪽으로 빠져나가세요");
       document.getElementById("arrest-count-bar").style.width =
         `${(1 - sim.arrest / CONFIG.arrestSeconds) * 100}%`;
     }
@@ -240,7 +254,7 @@ export class Interface {
     const guidance = document.querySelector("#escape-guidance");
     // (Not over the result screen.)
     const wasHidden = guidance.hidden;
-    guidance.hidden = !escapeView || !!sim.result;
+    setHidden(guidance, !escapeView || !!sim.result);
     if (escapeView && !sim.result) {
       // (CHAOS HIDDEN OBJECT: "?" in place of the arrow, the proximity
       // hint - or "탐색 중" - in place of the distance.)
@@ -250,10 +264,10 @@ export class Interface {
       const glyph = hidden ? "?" : "↑";
       if (arrowEl.textContent !== glyph) arrowEl.textContent = glyph;
       arrowEl.style.transform = hidden ? "" : `rotate(${escapeView.angle}deg)`;
-      document.querySelector("#escape-distance").textContent = hidden
+      setText(document.querySelector("#escape-distance"), hidden
         ? escapeView.hint || "탐색 중"
-        : `${Math.ceil(escapeView.distance)} m`;
-      document.querySelector("#escape-name").textContent = escapeView.name;
+        : `${Math.ceil(escapeView.distance)} m`);
+      setText(document.querySelector("#escape-name"), String(escapeView.name ?? ""));
       // (Right under the mission card, whatever height it has in this
       // layout: never over it.)
       const now = performance.now();
@@ -297,9 +311,9 @@ export class Interface {
     if ((e.objective.dataset.time || "") !== level) e.objective.dataset.time = level;
     e.objective.classList.toggle("urgent", !!v.urgent || level === "red");
     e.objective.classList.toggle("chaos-run", !!v.chaos);
-    e["obj-bar"].hidden = !v.bar;
+    setHidden(e["obj-bar"], !v.bar);
     if (v.bar) {
-      e["obj-bar"].dataset.kind = v.bar.kind;
+      setData(e["obj-bar"], "kind", String(v.bar.kind));
       e["obj-fill"].style.width = `${(v.bar.share * 100).toFixed(1)}%`;
       if (v.bar.kind === "target" && v.bar.hits !== this.lastTargetHits) {
         if (this.lastTargetHits != null && v.bar.hits > this.lastTargetHits) {
@@ -310,9 +324,9 @@ export class Interface {
         this.lastTargetHits = v.bar.hits;
       }
     }
-    e["obj-time"].hidden = !v.time;
+    setHidden(e["obj-time"], !v.time);
     if (v.time) {
-      e["obj-time-text"].hidden = !v.time.text;
+      setHidden(e["obj-time-text"], !v.time.text);
       if (v.time.text) set(e["obj-time-text"], v.time.text);
       e["obj-time-fill"].style.width = `${(v.time.share * 100).toFixed(1)}%`;
       // (Red: a small pop on each new second, so the end is felt coming.)
@@ -324,7 +338,7 @@ export class Interface {
         e["obj-time"].classList.add("tick");
       } else if (level !== "red") this.redSecond = null;
     }
-    e["obj-note"].hidden = !v.note;
+    setHidden(e["obj-note"], !v.note);
     if (v.note) set(e["obj-note"], v.note);
     // (CARGO RUN: the note in the carried package's ship colour.)
     const nc = v.noteColor != null ? "#" + v.noteColor.toString(16).padStart(6, "0") : "";
@@ -370,7 +384,7 @@ export class Interface {
       this.decoyEl = m;
     }
     const m = this.decoyEl;
-    m.hidden = !mark;
+    setHidden(m, !mark);
     if (!mark) return;
     // (Shared edge markers: off the HUD, and off the chaos markers placed
     // this frame.)
@@ -414,13 +428,13 @@ export class Interface {
     if (sim.chaosRun || this.banner)
       (this.banner ||= new MissionBanner((kind) => this.onMissionCue?.(kind), (s, card) => this.onMissionPortrait?.(s, card))).update(sim, this.frameDt || 0);
     if (!c) {
-      E.pop.hidden = true;
-      E.box.hidden = true;
+      setHidden(E.pop, true);
+      setHidden(E.box, true);
       return;
     }
     const now = sim.elapsed;
     const { text, kind } = chaosLine(sim);
-    E.pop.hidden = !text || !!sim.result;
+    setHidden(E.pop, !text || !!sim.result);
     if (text && E.popKey !== text) {
       E.popKey = text;
       E.pop.textContent = text;
@@ -439,24 +453,24 @@ export class Interface {
       E.popPlacedAt = now;
       placePop(E.pop);
     }
-    E.box.hidden = !!sim.result;
+    setHidden(E.box, !!sim.result);
     // Edge arrows (ui/edge-markers.js: kept off the HUD and apart, aimed
     // true), and name tags over targets in view.
     const W = innerWidth, H = innerHeight, placed = [], rects = hudRects();
     const edge = marks.filter((q) => !q.tag), tagged = marks.filter((q) => q.tag);
     E.chips.forEach((m, i) => {
       const q = edge[i];
-      m.hidden = !q;
+      setHidden(m, !q);
       if (!q) return;
       m.style.setProperty("--c", q.color);
-      m.dataset.kind = q.kind;
+      setData(m, "kind", String(q.kind));
       drawMarker(m, placeMarker(q, rects, placed, W, H), q.distance);
     });
     // (Tags of targets close together stack instead of covering each other.)
     const tagBoxes = [];
     E.tags.forEach((t, i) => {
       const q = tagged[i];
-      t.hidden = !q;
+      setHidden(t, !q);
       if (!q) return;
       t.style.setProperty("--c", q.color);
       const x = q.sx * W;

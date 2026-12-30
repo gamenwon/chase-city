@@ -153,3 +153,56 @@ test("background: the music stops while the page is hidden and goes on when it i
   expect(errors).toEqual([]);
   await ctx.close();
 });
+
+// 10th round (mobile): the HUD writes only what changed. Every frame used
+// to set `hidden`, data-* and some texts again to the values already there
+// (about 5-12 DOM mutations a frame, each one a style recalculation or a
+// text re-layout); now a frame with nothing new changes nothing, and a
+// playing frame only what moved. (What the HUD shows is checked by
+// v71-hud.spec.js and v80-screens.spec.js.)
+test("HUD: a frame writes only what changed (CHAOS, ESCAPE)", async ({ browser }, info) => {
+  test.skip(info.project.name !== "desktop-chromium", "opens its own phone context once");
+  test.setTimeout(400000);
+  const ctx = await browser.newContext(phone("iPhone 13", { width: 390, height: 844 }));
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  for (const mission of ["chaosMode", "survival60"]) {
+    await page.goto("/?debug&limited&seed=3");
+    await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
+    await page.evaluate((id) => window.__CHASE__.chooseMapMission("downtown", id), mission);
+    await page.evaluate(() => document.querySelector("#start").click());
+    await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.elapsed > 0.5, null, { timeout: 120000 });
+    const r = await page.evaluate(async () => {
+      const C = window.__CHASE__, s = C.sim, R = C.renderer, ui = C.ui;
+      window.requestAnimationFrame = () => 0; // (the game's own loop stops: frames by hand)
+      await new Promise((ok) => setTimeout(ok, 200));
+      const hud = () => {
+        ui.update(s, R.guidanceView);
+        ui.chaosHud(s, R.chaosMarks);
+        ui.decoyHud(R.decoyMark);
+      };
+      hud();
+      let n = 0;
+      const mo = new MutationObserver((l) => (n += l.length));
+      mo.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true });
+      for (let i = 0; i < 30; i++) hud(); // the same state again
+      n += mo.takeRecords().length;
+      const same = n / 30;
+      n = 0;
+      for (let i = 0; i < 60; i++) {
+        s.health = 100;
+        s.arrest = 0;
+        s.update(1 / 60, C.input);
+        hud();
+      }
+      n += mo.takeRecords().length;
+      mo.disconnect();
+      return { same, playing: n / 60 };
+    });
+    expect(r.same, `${mission}: DOM changes in a frame with nothing new`).toBe(0);
+    expect(r.playing, `${mission}: DOM changes per playing frame`).toBeLessThan(2.5);
+  }
+  expect(errors).toEqual([]);
+  await ctx.close();
+});
