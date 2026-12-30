@@ -52,8 +52,24 @@
 //   basic  the RC1 test driver's plain logic (scripts/missionbot.js as of
 //          RC1, frozen here so it is the same in every tree): straight
 //          route to the goal, random wander, no items, no leading.
+//   Variant flags for bot-artifact checks (10th round): "smart+wall" lets
+//   the game's own wall turn-out work (it needs the steering released)
+//   before the bot's random unstick; "smart+look" switches to the next
+//   waypoint earlier at speed (a fast car starts its turn before the
+//   corner). Both still press only left / right.
 // Bot results are not human fun: they show time, pressure and economy
 // trends, not whether a person enjoys the run.
+//
+// --diag (10th round, vehicle gap analysis): adds a `diag` field per run -
+// arrest countdowns (start pose, police within 5 / 10 / 20 m, how it ended),
+// the final arrest's snapshot, slow-downs below the cordon start speed and
+// what touched the car just before (wall / police / post / traffic),
+// cordons formed, wall hits and the speed before each, time stuck, damage
+// by source. Read-only: the run plays exactly as without it.
+// --probe-tree DIR (with --diag): when an arrest countdown nears its end,
+// also run DIR's own src/game/pin.js escape probe (a patched copy) on the
+// same moment and record both answers (the run itself is not changed).
+// scripts/vehicle-gap-report.mjs summarises diag runs per car (Wilson CIs).
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -107,7 +123,8 @@ async function loadTree(root) {
   const { angleDelta } = await imp("src/game/config.js");
   const modes = await imp("src/game/modes.js");
   const missions = await imp("src/game/missions.js");
-  return { R, THREE, Simulation, mapGenerator, LocationsRuntime, setLocations, angleDelta, modes, missions };
+  const pinA = await imp("src/game/pin.js");
+  return { pinA, R, THREE, Simulation, mapGenerator, LocationsRuntime, setLocations, angleDelta, modes, missions };
 }
 
 function missionIdOf(T, mode) {
@@ -196,9 +213,12 @@ function policeAround(sim) {
   return { n15, n20, n40, cx: k ? cx / k : null, cz: k ? cz / k : null };
 }
 
-function makeBot(kind, seed, T) {
+function makeBot(kindFull, seed, T) {
+  const [kind, ...flags] = String(kindFull).split("+");
+  const LOOK = flags.includes("look"), WALL = flags.includes("wall");
   const rand = rng(seed * 7 + 1);
   const smart = kind === "smart";
+  let unstickN = 0;
   const mem = { lastUse: -9 };
   let route = [], replanAt = 0, wander = null, lastMoveAt = 0, lastPos = null, unstickUntil = -1, unstickDir = 1, sinceT = 0;
   const tried = {};
@@ -233,13 +253,17 @@ function makeBot(kind, seed, T) {
       }
     }
   };
-  return (sim) => {
+  const step = (sim) => {
     const p = sim.player;
     if (sim.elapsed < sinceT) (lastMoveAt = 0), (unstickUntil = -1), (lastPos = null);
     sinceT = sim.elapsed;
     if (smart) useItems(sim);
     if (!lastPos || Math.hypot(p.x - lastPos.x, p.z - lastPos.z) > 3) (lastPos = { x: p.x, z: p.z }), (lastMoveAt = sim.elapsed);
+    // (+wall: leave a car pressed on a wall to the game's own turn-out - it
+    // needs the steering released - before the bot's random unstick.)
+    if (WALL && (p.wallStuck || p.postEscape) && sim.elapsed - lastMoveAt > 0.4 && sim.elapsed - lastMoveAt < 3.2) return {};
     if (sim.elapsed - lastMoveAt > 2.2 && sim.elapsed > unstickUntil + 1.5) {
+      unstickN++;
       unstickUntil = sim.elapsed + 1.1;
       unstickDir = rand() < 0.5 ? 1 : -1;
       route = [];
@@ -271,11 +295,16 @@ function makeBot(kind, seed, T) {
       route = [...(sim.navigation.findPath({ x: p.x, z: p.z, level: p.level }, goal) || []), goal];
       replanAt = sim.elapsed + 0.8;
     }
-    while (route.length > 1 && Math.hypot(route[0].x - p.x, route[0].z - p.z) < 6) route.shift();
+    // (+look: switch to the next waypoint earlier at speed - turning radius
+    // grows with speed - so a fast car starts its turn before the corner.)
+    const reach = LOOK ? Math.max(6, Math.hypot(p.vx || 0, p.vz || 0) * 0.45) : 6;
+    while (route.length > 1 && Math.hypot(route[0].x - p.x, route[0].z - p.z) < reach) route.shift();
     const tg = route[0] || goal;
     const d = T.angleDelta(Math.atan2(-(tg.x - p.x), -(tg.z - p.z)), p.angle);
     return { left: d > 0.05, right: d < -0.05 };
   };
+  step.unstick = () => unstickN;
+  return step;
 }
 
 // ------------------------------------------------------------- one run ----
@@ -307,7 +336,7 @@ const END = { success: "clear", timeout: "timeout", destroyed: "wrecked", arrest
 const PROP_KINDS = new Set(["trash", "sign", "lamp", "tree"]);
 
 // Play one run on `s` (already reset, not started) to its end or the cap.
-function playRun(T, s, { mode, map, car, seed, bot: botKind, cap }) {
+function playRun(T, s, { mode, map, car, seed, bot: botKind, cap, diag = false, probeTree = null }) {
   s.start();
   const rt = attachRuntime(T, s);
   const bot = makeBot(botKind, seed, T);
@@ -326,6 +355,15 @@ function playRun(T, s, { mode, map, car, seed, bot: botKind, cap }) {
   let moved = 0, px = s.player.x, pz = s.player.z, hpLost = 0, lastHp = s.health;
   let aliveAt90 = null;
   let frames = 0;
+  // ---- --diag (vehicle gap analysis; read-only) ----
+  const D = { probeCheck: [], slowEps: 0, slowCause: {}, slowToArrest: {}, slowDur: [], cordons: 0, stuckS: 0, slowS: 0, wallHits: 0, wallHitSpeeds: [], policeTouches: 0, episodes: [], pinStarts: { pinned: 0, standoff: 0, cordon: 0 }, botUnstick: 0, near5S: 0 };
+  let probed = false, slow = null, lastCordon = s.cordonId || 0, lastTrafficAt = null, lastCiv = 0, lastWallAt = null, ep = null, prevWallFrame = -9, prevArrest = 0, prevWall = s.player.wallContacts || 0, prevGS = 0, prevContact = s.player.policeContactAt, gsHist = [];
+  const nearN = (r) => { let n = 0; for (const c of s.police || []) if (c.state === "active" && Math.hypot(c.x - s.player.x, c.z - s.player.z) < r) n++; return n; };
+  const wreckN = (r) => { let n = 0; for (const b of s.solids || []) if (b.kind === "wreck" && Math.hypot(b.x - s.player.x, b.z - s.player.z) < r) n++; return n; };
+  const snap = () => {
+    const p = s.player, bd = s.destroyer && s.destroyer.state !== "wrecked" ? Math.hypot(s.destroyer.x - p.x, s.destroyer.z - p.z) : null;
+    return { t: r2(s.elapsed), x: r1(p.x), z: r1(p.z), n5: nearN(5), n10: nearN(10), n20: nearN(20), wrecks6: wreckN(6), sp: r1(p.speed || 0), gs: r1(gsHist.length ? gsHist.reduce((a, b) => a + b, 0) / gsHist.length : 0), pin: s.pin?.reason, standoff: !!s.pin?.standoff, pinTrapped: !!s.pin?.trapped, encl: s.enclosure?.reason, boss: bd == null ? null : r1(bd), hp: Math.round(s.health), sinceWall: lastWallAt != null ? r1(s.elapsed - lastWallAt) : null, sinceTouch: p.policeContactAt != null ? r1(s.elapsed - p.policeContactAt) : null, phase: s.escape?.phase ?? null, level: p.level || 0 };
+  };
   // Running totals at the end of each 10 s bin (any cutoff - 60 / 90 / 120 s
   // - can be read back from them): coins earned so far (run coins; the
   // mission reward only comes with a clear), hits, objects destroyed, chain
@@ -348,6 +386,50 @@ function playRun(T, s, { mode, map, car, seed, bot: botKind, cap }) {
     const st = Math.hypot(p.x - px, p.z - pz);
     if (st < 12) moved += st;
     px = p.x; pz = p.z;
+    if (diag) {
+      const gs = p.groundSpeed || 0;
+      gsHist.push(gs); if (gsHist.length > 60) gsHist.shift();
+      if (t > 1.5 && gs < 1.5) D.stuckS += dt;
+      if (t > 1.5 && gs < 6) D.slowS += dt;
+      if ((p.wallContacts || 0) > prevWall && prevWallFrame !== frames - 1) { D.wallHits++; D.wallHitSpeeds.push(r1(prevGS)); lastWallAt = t; }
+      if ((p.wallContacts || 0) > prevWall) { prevWallFrame = frames; lastWallAt = t; }
+      prevWall = p.wallContacts || 0; prevGS = gs;
+      if (p.policeContactAt !== prevContact && p.policeContactAt != null) { if (prevContact == null || p.policeContactAt - prevContact > 0.3) D.policeTouches++; prevContact = p.policeContactAt; }
+      if (nearN(5) >= 1) D.near5S += dt;
+      const a = s.arrest || 0;
+      if (a > 0 && prevArrest === 0) {
+        const kind = s.pin?.standoff ? "standoff" : s.pin?.trapped ? "pinned" : "cordon";
+        D.pinStarts[kind]++;
+        ep = { start: snap(), kind };
+      }
+      if (ep && a === 0 && prevArrest > 0) { ep.escapedAfter = r2(t - ep.start.t); ep.max = r2(ep.maxA || prevArrest); ep.how = s.pin?.reason; D.episodes.push({ kind: ep.kind, start: ep.start, escapedAfter: ep.escapedAfter, how: ep.how }); ep = null; }
+      if (ep) ep.maxA = Math.max(ep.maxA || 0, a);
+      prevArrest = a;
+      // slowdown episodes (netSpeed <= 8, the cordon start speed) and their cause
+      const ns = p.netSpeed ?? 24;
+      if (ns <= 8 && !slow && t > 3) {
+        slow = { t };
+        const recent = (x) => x != null && t - x < 1.0;
+        const kinds = [];
+        if (recent(lastWallAt)) kinds.push("wall:" + (p.lastObstacleKind || "wall"));
+        if (recent(p.policeContactAt)) kinds.push("police");
+        if (p.propContact && recent(p.propContact.at)) kinds.push("post");
+        if (recent(lastTrafficAt)) kinds.push("traffic");
+        const k = kinds.length ? kinds.join("+") : "other";
+        D.slowCause[k] = (D.slowCause[k] || 0) + 1;
+        D.slowEps++;
+        slow.cause = k;
+      } else if (slow && ns > 12) { D.slowDur.push(r1(t - slow.t)); slow = null; }
+      if (slow && a > 0 && !slow.arr) { slow.arr = true; D.slowToArrest[slow.cause] = (D.slowToArrest[slow.cause] || 0) + 1; }
+      if (probeTree && a >= 2.75 && !probed) {
+        probed = true;
+        const A = T.pinA.probeEscape(s), B = probeTree.probeEscape(s);
+        D.probeCheck.push({ t: r2(t), kind: s.pin?.trapped ? (s.pin.standoff ? "standoff" : "pinned") : "cordon", orig: A.escaped, origBest: r1(A.best), fixed: B.escaped, fixedBest: r1(B.best) });
+      }
+      if (a === 0) probed = false;
+      if ((s.cordonId || 0) > lastCordon) { D.cordons += (s.cordonId || 0) - lastCordon; lastCordon = s.cordonId || 0; }
+      { const cv = s.damageStats?.byKind?.civilian || 0; if (cv > lastCiv) { lastTrafficAt = t; lastCiv = cv; } }
+    }
     if (s.health < lastHp) hpLost += lastHp - s.health;
     lastHp = s.health;
     // Items: a slot count going up is a pickup / reward; `used` counts uses.
@@ -437,6 +519,7 @@ function playRun(T, s, { mode, map, car, seed, bot: botKind, cap }) {
     perMin: min > 0 ? { coins: r1((run + reward) / min), collisions: r2(s.collisions / min), destroyed: r2(destroyed / min), chains: r2(chainLinks / min), police: r2((keysBy.police || 0) / min) } : null,
     timeline,
     wallS: r1((performance.now() - wall0) / 1000), frames,
+    ...(diag ? { diag: { ...D, stuckS: r1(D.stuckS), slowS: r1(D.slowS), near5S: r1(D.near5S), final: result === "arrested" ? { ...snap(), kind: ep?.kind ?? null, epStart: ep?.start ?? null } : null, openEpisode: ep ? ep.kind : null, damage: { ...(s.damageStats?.byKind || {}) }, shielded: s.damageStats?.shielded || 0, botUnstick: bot.unstick?.() ?? null } } : {}),
   };
 }
 
@@ -446,9 +529,11 @@ async function cmdRun(o) {
   const mode = modeAlias(T, missionId);
   const extra = o.opts ? JSON.parse(o.opts) : {};
   const cap = +(o.cap || 900);
+  const diag = o.diag === "1" || !!o["probe-tree"];
+  const probeTree = o["probe-tree"] ? await import(path.resolve(o["probe-tree"]) + "/src/game/pin.js") : null;
   for (const seed of String(o.seeds || "1").split(",").map(Number)) {
     const s = prepareRun(T, missionId, o.map, o.car, seed, extra);
-    const res = playRun(T, s, { mode, map: o.map, car: o.car, seed, bot: o.bot || "smart", cap });
+    const res = playRun(T, s, { mode, map: o.map, car: o.car, seed, bot: o.bot || "smart", cap, diag, probeTree });
     if (o.opts) res.opts = extra;
     process.stdout.write(JSON.stringify(res) + "\n");
   }
@@ -546,6 +631,8 @@ async function cmdMatrix(o) {
   const runOne = (c) => new Promise((res) => {
     const args = [self, "run", "--root", o.root, "--mode", c.mode, "--map", c.map, "--car", c.car, "--seeds", c.seeds.join(","), "--bot", c.bot, "--cap", cap];
     if (o.opts) args.push("--opts", o.opts);
+    if (o.diag) args.push("--diag");
+    if (o["probe-tree"]) args.push("--probe-tree", o["probe-tree"]);
     const out = fs.openSync(c.file, "a"), err = fs.openSync(path.join(outDir, "err.log"), "a");
     const p = spawn(process.execPath, args, { stdio: ["ignore", out, err] });
     p.on("close", (code) => {
