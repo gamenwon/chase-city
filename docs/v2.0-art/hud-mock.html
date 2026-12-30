@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>CHASE CITY V2.0 HUD mock-up</title>
+<!-- A picture of the proposed HUD only: static, not used by the game.
+     Open through the dev server: /docs/v2.0-art/hud-mock.html#land -->
+<link rel="stylesheet" href="../../src/ui/art-v20.css" />
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; }
+.hud { position: fixed; inset: 0; background: url(scene-portrait.webp) 50% 50% / cover; }
+.land .hud { background-image: url(scene-landscape.webp); }
+.top { position: absolute; left: 12px; top: 12px; display: grid; gap: 5px; justify-items: start; }
+.slab { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 26px 0 14px; background: #0c151be8; clip-path: polygon(8px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); font: 900 23px/1 var(--disp); }
+.slab.s { height: 36px; font-size: 20px; }
+.slab .ic { font-size: 24px; }
+.slab time { font: italic 900 35px/1 var(--disp); color: var(--lime); }
+.slab hr { width: 2px; height: 22px; margin: 0; border: 0; background: #ffffff55; }
+.slab b { color: var(--lime); font-weight: 900; }
+.slab small { font: 700 12px/1 var(--text); color: var(--mute); }
+.stars { display: flex; gap: 3px; color: var(--red); }
+.stars .ic { font-size: 21px; } .stars .off { color: #4b5a63; }
+.bar { width: 262px; height: 7px; margin-left: 3px; background: #0c151bcc; transform: skewX(-20deg); }
+.bar i { display: block; height: 100%; background: var(--cyan); }
+.pause { position: absolute; right: 12px; top: 12px; width: 48px; height: 48px; display: flex; gap: 6px; align-items: center; justify-content: center; background: #0c151be8; border: 2px solid var(--cream); border-radius: 9px; }
+.pause i { width: 6px; height: 20px; background: var(--cream); }
+.dock { position: absolute; left: 12px; right: 12px; bottom: 18px; display: grid; grid-template-columns: 84px minmax(0, 1fr) 84px; gap: 10px 6px; align-items: center; }
+.hp { grid-column: 1 / -1; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 11px; background: #0c151be8; border: 2px solid var(--cream); border-radius: 8px; font: 900 19px/1 var(--disp); }
+.hp .ic { font-size: 20px; color: var(--red); }
+.hp span { flex: 1; height: 14px; background: #33424b; transform: skewX(-20deg); } .hp span i { display: block; width: 78%; height: 100%; background: var(--lime); }
+.steer { height: 84px; padding: 3px; background: var(--cream); clip-path: polygon(28% 0, 72% 0, 100% 28%, 100% 72%, 72% 100%, 28% 100%, 0 72%, 0 28%); }
+.steer div { height: 100%; display: grid; place-items: center; background: #26343dee; clip-path: inherit; font-size: 42px; }
+.items { display: flex; justify-content: center; gap: 6px; }
+.item { position: relative; width: 56px; height: 70px; display: grid; place-items: center; align-content: center; gap: 5px; background: #0c151be8; border: 2px solid var(--cream); border-radius: 8px; font: 900 14px/1 var(--disp); }
+.item .ic { font-size: 30px; color: var(--c); }
+.item b { position: absolute; right: -5px; top: -7px; min-width: 22px; height: 22px; padding: 2px 5px 0; text-align: center; background: var(--c); color: #0c151b; font-size: 18px; transform: skewX(-10deg); }
+.item.on { border-color: var(--c); } .item u { position: absolute; left: 5px; right: 5px; bottom: 4px; height: 4px; background: #33424b; } .item u i { display: block; width: 60%; height: 100%; background: var(--c); }
+.land .dock { bottom: 12px; grid-template-columns: 84px 1fr 84px; }
+.land .hp { grid-area: 1 / 2; width: 230px; justify-self: center; } .land .steer { grid-row: 1 / 3; } .land .items { grid-area: 2 / 2; } .land .steer.r { grid-column: 3; }
+</style>
+</head>
+<body>
+<div class="hud v2">
+  <div class="top">
+    <div class="slab"><span data-ic="clock"></span><time>00:48</time><hr /><span>SURVIVE</span><b>42/45</b></div>
+    <div class="bar"><i style="width:62%"></i></div>
+    <div class="slab s"><span class="stars" id="stars"></span><hr /><span>SCORE</span><b>1,420</b><i class="coin-icon"></i><span>38</span></div>
+    <div class="slab s"><small>45초 버티면 탈출 게이트 개방</small></div>
+  </div>
+  <div class="pause"><i></i><i></i></div>
+  <div class="dock">
+    <div class="hp"><span style="all:unset" data-ic="heart"></span><span><i></i></span>78%</div>
+    <div class="steer"><div data-ic="left"></div></div>
+    <div class="items">
+      <div class="item" style="--c:#5de08a" data-ic="wrench">REPAIR<b>3</b></div>
+      <div class="item on" style="--c:#62e4ec" data-ic="shield">SHIELD<b>2</b><u><i></i></u></div>
+      <div class="item" style="--c:#ffc62b" data-ic="target">CLEAR<b>3</b></div>
+    </div>
+    <div class="steer r"><div data-ic="right"></div></div>
+  </div>
+</div>
+<script type="module">
+import { icon, fillIcons } from "../../src/ui/icons.js";
+document.body.classList.toggle("land", location.hash === "#land");
+const own = { clock: "M12 4.500a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 2.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM9 1h6v2.300H9zM11 9h2v4l2.600 1.700-1 1.700L11 14.200z", heart: "M12 21.500L2.500 12V6L6 2.800h3.500L12 5.300l2.500-2.500H18L21.500 6v6z" };
+for (const [k, d] of Object.entries(own)) for (const e of document.querySelectorAll(`[data-ic=${k}]`)) e.innerHTML = `<svg class="ic" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="${d}"/></svg>`;
+document.querySelector("#stars").innerHTML = icon("star").repeat(3) + icon("star").replace('class="', 'class="off ').repeat(2);
+fillIcons();
+</script>
+</body>
+</html>

@@ -213,10 +213,12 @@
 #home .home-right { flex: none; }
 .ms-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .ms-list { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-.ms-map { flex: none; display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 10px; row-gap: 6px; }
-.ms-map h2 { margin: 0; font: 900 clamp(32px, 5vh, 46px)/1 var(--disp); }
-.ms-map h2 { white-space: nowrap; }
-.ms-map small { white-space: nowrap; font: 700 14px/1 var(--text); color: var(--mute); }
+.ms-map { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 6px; }
+.ms-map h2 { margin: 0; font: 900 clamp(30px, 4.8vh, 46px)/1 var(--disp); }
+.ms-map h2, .ms-map small { white-space: nowrap; }
+.ms-map small { overflow: hidden; }
+.v2 .ms-trophies .trophy { width: 22px; height: 22px; font-size: 14px; }
+.ms-map small { font: 700 14px/1 var(--text); color: var(--mute); }
 .ms-trophies { display: flex; gap: 4px; }
 .ms-map img { grid-column: 1 / -1; width: 100%; height: clamp(64px, 12.4vh, 170px); object-fit: cover; object-position: 50% 55%; border-radius: 7px; }
 .ms-prog { grid-column: 1 / -1; display: flex; align-items: center; font: 900 21px/1 var(--disp); }
