@@ -23,7 +23,7 @@ import { STANDARD_MODES, CHAOS_MISSION, hasModes } from "./game/modes.js";
 import { showTrophies } from "./ui/trophy.js";
 import { cityBudget } from "./game/city.js";
 import { HIDDEN_HINT, HIDDEN_HINT_MODES } from "./game/chaos-missions.js";
-import { CHAOS_DEV, CHAOS_RUN, devStartMission } from "./game/chaos-run.js";
+import { CHAOS_DEV, CHAOS_RUN, devStartMission, settleChaosRun } from "./game/chaos-run.js";
 import { PAYOUT } from "./game/chaos-open.js";
 import { mountDevPanel } from "./ui/dev-test-panel.js";
 import { MAPS as MAP_TABLE } from "./world/maps.js";
@@ -712,6 +712,10 @@ function payCoins() {
 }
 // A run just ended: pay the reward once, record it, show the result.
 function finishRun() {
+  // (11th round: a CHAOS run whose result was set outside a game step - so
+  // never settled by missions.js - is settled here, before anything reads
+  // its payout: the result screen, the wallet and the statistics row.)
+  if (sim.chaosRun && sim.result && !sim.chaosRun.payout) settleChaosRun(sim);
   const success = sim.result === "success";
   // (Training: the lesson's reward is paid on its first clear only; it
   // stays replayable, coins picked up are paid every time.)

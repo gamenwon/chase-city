@@ -106,6 +106,31 @@ test("open run: BUSTED loses the bonus and pays only the kept share of the base"
   expect(errors).toEqual([]);
 });
 
+test("a result set outside a game step is still settled: payout on the result screen, the wallet and the stats row", async ({ page }) => {
+  test.setTimeout(300000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await start(page);
+  await hold(page);
+  await page.evaluate(() => (window.__CHASE__.sim.runCoins = 150));
+  const wallet0 = await page.evaluate(() => window.__CHASE__.progress.credits);
+  // (Not through the arrest: the result itself, between two steps.)
+  await page.evaluate(() => (window.__CHASE__.sim.result = "arrested"));
+  await expect(page.locator("#overlay")).toBeVisible({ timeout: 30000 });
+  const r = await page.evaluate(() => {
+    const { sim, progress, stats } = window.__CHASE__;
+    const rows = stats.load ? stats.load().runs : stats.data?.runs;
+    return { pay: sim.chaosRun.payout, credits: progress.credits, row: rows ? rows[rows.length - 1] : null };
+  });
+  expect(r.pay).not.toBe(null);
+  expect(r.pay.outcome).toBe("busted");
+  expect(r.pay.total).toBe(Math.round(r.pay.base * r.pay.share));
+  expect(r.credits - wallet0).toBe(r.pay.total);
+  if (r.row) expect(r.row.payout).toBe(r.pay.total);
+  await expect(page.locator("#message")).toHaveText(/기본 보상의 \d+%만 지급/);
+  expect(errors).toEqual([]);
+});
+
 test("developer mode: WANTED level and 'open the gate now' in the panel; every car and map start at once", async ({ page }) => {
   test.setTimeout(300000);
   const errors = [];
