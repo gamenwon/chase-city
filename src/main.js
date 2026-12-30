@@ -26,7 +26,9 @@ import { HIDDEN_HINT, HIDDEN_HINT_MODES } from "./game/chaos-missions.js";
 import { CHAOS_DEV, CHAOS_RUN, devStartMission } from "./game/chaos-run.js";
 import { mountDevPanel } from "./ui/dev-test-panel.js";
 import { MAPS as MAP_TABLE } from "./world/maps.js";
-import { MODE_MAPS } from "./game/modes.js";
+import { MODE_MAPS, modeOfMission } from "./game/modes.js";
+import { PlayStats, runRow, resultOf } from "./game/play-stats.js";
+import { mountStatsSection } from "./ui/dev-stats-panel.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
 // the mobile budget (fewer pedestrians/cars, lighter rendering).
 const mobile =
@@ -184,6 +186,28 @@ const showAdPlaceholders =
   import.meta.env.DEV || new URLSearchParams(location.search).has("adtest");
 const session = Math.random().toString(36).slice(2, 8);
 const runKey = () => `${session}:${sim.runNumber}`;
+// 10th round: local play statistics (game/play-stats.js): one row per run
+// that was started, written once when it ends (or is left), on this device
+// only - no network, nothing shown to a normal player; the developer panel
+// (?dev) views and exports them. Developer-mode runs are flagged dev.
+const buildCommit = typeof __BUILD_COMMIT__ !== "undefined" ? __BUILD_COMMIT__ : "dev";
+const stats = new PlayStats();
+stats.beginSession(session, { dev: devMode, device: profile, build: buildCommit });
+// `how`: "quit" / "restart" / "closed" for a run left before its end;
+// none: the run's own result. (Never throws: statistics must not stop
+// the game.)
+function recordStats(how) {
+  try {
+    if (!sim.started) return;
+    const result = how || resultOf(sim.result);
+    if (!result) return;
+    const score = sim.chaos ? Math.round(sim.chaos.score || 0) : sim.rush ? rushScore(sim) : null;
+    const mode = sim.chaosRun ? "chaos" : modeOfMission(sim.missionId) || sim.missionId;
+    stats.record(runRow(sim, { id: runKey(), result, score, mode }));
+  } catch (error) {
+    console.warn("[CHASE CITY] stats", error);
+  }
+}
 let result = null; // { earned, base, doubled } for the run on screen
 let recordedRun = null;
 let renderer,
@@ -376,6 +400,7 @@ function newRun(id, seed) {
 function restartRun() {
   if (state !== "paused" || !renderer) return;
   menus.hideOptions();
+  recordStats("restart");
   newRun(sim.missionId);
   ui.setMissionHud(sim, missionNumber());
   startGame();
@@ -538,6 +563,7 @@ document.querySelector("#result-vehicle")?.addEventListener("click", openGarage)
 function exitToMain() {
   if (state !== "paused") return;
   menus.hideOptions();
+  recordStats("quit");
   audio.setRunning(false);
   menus.page = "missions";
   chooseMission(sim.missionId);
@@ -597,6 +623,27 @@ function refreshAds() {
   });
 }
 ads.onChange(refreshAds);
+// (10th round, for a real ad system: an ad that gets ready after the
+// result screen is up enables its button - re-checked about once a second
+// while a result with ad buttons is shown; nothing happens without a
+// provider - and the game's sound is suspended while an ad is on screen.)
+setInterval(() => {
+  if (state === "over" && result && ads.provider && !ads.busy) refreshAds();
+}, 1000);
+let adMuted = false;
+ads.onShow((on) => {
+  const ctx = audio.context;
+  if (!ctx) return;
+  try {
+    if (on && ctx.state === "running") {
+      adMuted = true;
+      Promise.resolve(ctx.suspend()).catch(() => {});
+    } else if (!on && adMuted) {
+      adMuted = false;
+      Promise.resolve(ctx.resume()).catch(() => {});
+    }
+  } catch {}
+});
 document.querySelector("#ad-continue").addEventListener("click", async () => {
   if (state !== "over") return;
   const run = sim.runNumber;
@@ -694,6 +741,7 @@ function finishRun() {
     chaosBest = { map: better(before.map), vehicle: better(before.vehicle), previous: before };
   }
   recordedRun = runKey();
+  recordStats();
   result = { base, earned, doubled: false, previousBest: sim.chaosRun ? chaosBest.previous.map?.score || 0 : previousBest, rush, trophies, chaosBest };
   if (trophies.length) showTrophies(sim.mapId, trophies);
   ui.setWallet(progress.credits);
@@ -772,6 +820,13 @@ gfxButton?.addEventListener("click", () => renderer && toggleGfx());
 showGfx();
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && state === "running") pause();
+  // (Statistics: a run in play when the page goes to the background is
+  // written as "closed" - a phone may never come back to it; if it does,
+  // the run's real end replaces that row.)
+  if (document.hidden && state === "paused") recordStats("closed");
+});
+window.addEventListener("pagehide", () => {
+  if (state === "running" || state === "paused") recordStats("closed");
 });
 window.addEventListener("blur", () => {
   if (state === "running") pause();
@@ -1051,6 +1106,7 @@ function frame(ms) {
 function devNewRun({ map, vehicle, seed, first, mode }) {
   if (!renderer) return;
   menus.hideOptions();
+  if (state === "running" || state === "paused") recordStats("restart");
   if (isStageMap(map)) {
     sim.stageMap = map;
     progress.setLastMap(map);
@@ -1099,6 +1155,8 @@ const devPanel =
         build: `${typeof __BUILD_COMMIT__ !== "undefined" ? __BUILD_COMMIT__ : "dev"} ${location.host}`,
       })
     : null;
+// (Developer panel: the local play statistics, view / export / reset.)
+if (devPanel) mountStatsSection(devPanel.section, stats);
 if (renderer) briefing();
 requestAnimationFrame(frame);
 // Opt-in diagnostics for automated local tests; never enabled by normal play.
@@ -1113,6 +1171,7 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has("debug"))
     audio,
     perf,
     progress,
+    stats,
     ads,
     ui,
     menus,
