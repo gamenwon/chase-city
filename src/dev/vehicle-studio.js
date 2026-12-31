@@ -109,14 +109,14 @@ export async function atlas(id, bounds, size, type = "image/webp") {
       const f = new THREE.Vector3(...v.f), c = new THREE.Vector3(...v.c);
       cam.up.set(...v.u), cam.position.copy(c).addScaledVector(f, -8), cam.lookAt(c);
       for (const w of wheels) w.visible = wheel && w === spare;
-      for (const o of inner.children) if (o.isMesh) o.visible = kit ? o.material === mats.car : !wheel;
+      for (const o of inner.children) if (o.isMesh) o.visible = kit ? o.material === mats.car || (bounds.beside && o.material !== mats.glass && o !== beyond) : !wheel;
       mats.kit.value = kit ? 1 : 0;
-      const at = spare.position.clone();
+      const at = spare?.position.clone();
       if (wheel) spare.position.set(0, 0, 0);
       const box = [v.x * S, S - (v.y + v.h * v.s) * S, v.w * v.s * S, v.h * v.s * S];
       renderer.setViewport(...box), renderer.setScissor(...box);
       renderer.render(scene, cam);
-      spare.position.copy(at);
+      spare?.position.copy(at);
     }
     const out = canvas(size, size), g = out.getContext("2d", { willReadFrequently: true });
     g.imageSmoothingQuality = "high";
@@ -125,7 +125,7 @@ export async function atlas(id, bounds, size, type = "image/webp") {
   };
   const colour = shoot(false), gloss = shoot(true), d = colour.data, k = gloss.data;
   // Plain swatches (the paint one is the car's own middling colour).
-  const paint = median(d, size, views.left), fill = { dark: [16, 15, 17, 0], paint: [...paint, 90], chrome: [150, 149, 146, 170], tyre: [30, 28, 29, 0] };
+  const paint = median(d, size, views.left), fill = { dark: [16, 15, 17, 0], paint: [...paint, 90], chrome: [150, 149, 146, 170], tyre: [30, 28, 29, 0], ...bounds.swatches };
   for (const [name, s] of Object.entries(swatches)) for (let y = Math.floor(s.y * size); y < (s.y + s.w) * size; y++) for (let x = Math.floor(s.x * size); x < (s.x + s.w) * size; x++) {
     const o = (y * size + x) * 4;
     d.set([...fill[name].slice(0, 3), 255], o), (k[o] = fill[name][3]), (k[o + 3] = 255);
@@ -162,7 +162,7 @@ export async function normals(id, bounds, size, type = "image/webp") {
   await loadHigh(id);
   const renderer = gl({ antialias: true });
   renderer.setSize(S, S, false), renderer.setScissorTest(true);
-  const material = new THREE.ShaderMaterial({ uniforms: { uKit: { value: 0 } }, vertexShader: "varying vec3 n; varying vec3 p; void main() { n = normal; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }", fragmentShader: `uniform float uKit; varying vec3 n; varying vec3 p; void main() { ${uncut(bounds, "p")} gl_FragColor = vec4(normalize(n) * .5 + .5, 1.); }` });
+  const material = new THREE.ShaderMaterial({ uniforms: { uKit: { value: 0 } }, vertexShader: "varying vec3 n; varying vec3 p;\nvoid main() { mat4 M = modelMatrix;\n#ifdef USE_INSTANCING\n M = M * instanceMatrix;\n#endif\n vec4 w = M * vec4(position, 1.); n = mat3(M) * normal; p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }", fragmentShader: `uniform float uKit; varying vec3 n; varying vec3 p; void main() { ${uncut(bounds, "p")} gl_FragColor = vec4(normalize(n) * .5 + .5, 1.); }` });
   const scene = new THREE.Scene(), car = buildHigh(id, { material: sculptMaterial(null) }), inner = car.children[0];
   scene.add(car);
   for (const w of car.userData.wheels) w.visible = false;

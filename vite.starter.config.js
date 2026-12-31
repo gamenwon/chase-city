@@ -6,7 +6,7 @@
 import { cpSync, renameSync } from "node:fs";
 import { defineConfig } from "vite";
 // (The display pictures, at the path the game serves them from.)
-const pictures = { name: "pictures", closeBundle: () => (["starter", "super", "mini", "monster"].forEach((id) => cpSync(`public/vehicles/${id}`, `dist/starter-review/vehicles/${id}`, { recursive: true })), renameSync("dist/starter-review/review-index.html", "dist/starter-review/index.html")) };
+const pictures = { name: "pictures", closeBundle: () => (["starter", "super", "mini", "monster", "armored", "boss"].forEach((id) => cpSync(`public/vehicles/${id}`, `dist/starter-review/vehicles/${id}`, { recursive: true })), renameSync("dist/starter-review/review-index.html", "dist/starter-review/index.html")) };
 export default defineConfig({
   base: "./",
   publicDir: false,

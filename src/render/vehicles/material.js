@@ -65,6 +65,8 @@ export function bakeMaterials(bounds) {
   const make = car.onBeforeCompile;
   car.onBeforeCompile = (s) => {
     make(s);
+    // (Where on the car, for pieces with a place of their own too.)
+    s.vertexShader = s.vertexShader.replace("vCarP = position;", "vCarP = position;\n#ifdef USE_INSTANCING\n  vCarP = (instanceMatrix * vec4(vCarP, 1.)).xyz;\n#endif\n  vCarP = (modelMatrix * vec4(vCarP, 1.)).xyz;");
     s.uniforms.uGloss = gloss, (s.uniforms.uKit = kit);
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform float uGloss;\nuniform float uKit;")

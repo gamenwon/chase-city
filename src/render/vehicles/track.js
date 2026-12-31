@@ -38,3 +38,9 @@ export function linkAt(points, i, phase, out = []) {
   out[0] = a[0] + (b[0] - a[0]) * f, out[1] = a[1] + (b[1] - a[1]) * f, out[2] = a[2] + Math.atan2(Math.sin(d), Math.cos(d)) * f;
   return out;
 }
+// The loop's inside as a plain outline [z, y], a few points round each end.
+export const outlineOf = (circles, steps = 5) => loopOf(circles, 0.02, 0.02).filter((p, i, all) => {
+  // (Kept where it turns; reaches under the links, so no slit.)
+  const bend = Math.PI / 2 / steps, q = all[(i + all.length - 1) % all.length];
+  return Math.floor(p[2] / bend) !== Math.floor(q[2] / bend);
+}).map(([z, y]) => [z, y]);

@@ -3,12 +3,15 @@
 // the game itself loads (the display models are high.js).
 import * as THREE from "three";
 import { bytes, head, tail, attribute, mirrored, assemble } from "./unpack.js";
+import { addBelt } from "./rig.js";
 
 const LOAD = {
   starter: () => import("./starter/low.js"),
   super: () => import("./super/low.js"),
   mini: () => import("./mini/low.js"),
   monster: () => import("./monster/low.js"),
+  armored: () => import("./armored/low.js"),
+  boss: () => import("./boss/low.js"),
 };
 export const LOW_VEHICLES = Object.freeze(Object.keys(LOAD));
 const models = new Map();
@@ -41,8 +44,8 @@ export async function loadLow(id) {
   if (!models.has(id)) models.set(id, LOAD[id]().then(async ({ default: d }) => {
     const map = await new THREE.TextureLoader().loadAsync(d.texture);
     map.colorSpace = THREE.SRGBColorSpace, map.anisotropy = 4;
-    const wheel = decode(d.wheel);
-    return { ...d, map, geometry: { body: decode(d.body), wheel: [wheel, mirrored(wheel)] } };
+    const wheel = d.wheel && decode(d.wheel);
+    return { ...d, map, geometry: { body: decode(d.body), wheel: wheel && [wheel, mirrored(wheel)], link: d.track && decode(d.track), moving: (d.moving || []).map(decode) } };
   }));
   try {
     const m = await models.get(id);
@@ -63,7 +66,8 @@ export function buildLow(id, { env = null, night = false } = {}) {
     m.castShadow = m.receiveShadow = true;
     return m;
   };
-  const car = assemble({ body: [mesh(d.geometry.body)], wheel: (i, s) => mesh(d.geometry.wheel[s > 0 ? 0 : 1]), axles: d.axles, lamps: d.lamps, sizes: d.sizes, scale: d.scale });
+  const car = assemble({ body: [mesh(d.geometry.body)], wheel: (i, s) => (d.track ? new THREE.Group() : mesh(d.geometry.wheel[s > 0 ? 0 : 1])), axles: d.axles, lamps: d.lamps, sizes: d.sizes, scale: d.scale });
+  if (d.track) addBelt(car, car.children[0], { pieces: d.moving, mesh: (i) => mesh(d.geometry.moving[i]), track: d.track, link: d.geometry.link, material });
   car.userData.level = "low";
   return car;
 }

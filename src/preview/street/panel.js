@@ -86,7 +86,7 @@ export function panel(T) {
     const row = (name, control) => el("div", { className: "row" }, el("span", { textContent: name }), control), onoff = [[true, "켬"], [false, "끔"]];
     const off = !state.on;
     const box = el("div", {},
-      row("차량", seg("차량", [["starter", "STARTER"], ["super", "SUPER"], ["mini", "MINI"], ["monster", "MONSTER"], ["armored", "ARMORED 시안"], ["boss", "보스 시안"]], () => state.vehicle, (v) => set({ vehicle: v }))),
+      row("차량", seg("차량", [["starter", "STARTER"], ["super", "SUPER"], ["mini", "MINI"], ["monster", "MONSTER"], ["armored", "ARMORED"], ["boss", "보스"]], () => state.vehicle, (v) => set({ vehicle: v }))),
       row("차량 모델", seg("차량 모델", [["old", "기존"], ["low", "LOW"], ["mid", "MID"], ["high", "HIGH"]], () => state.car, (v) => set({ car: v }))),
       row("차량 크기", seg("차량 크기", [[1, "100%"], [1.1, "110"], [1.15, "115"], [1.25, "125"]], () => state.size, (v) => set({ size: v }))),
       row("맵 밖 배경", seg("맵 밖 배경", Object.entries(OUTER), () => state.outer, (v) => set({ outer: v }))),

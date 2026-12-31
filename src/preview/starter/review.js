@@ -9,7 +9,7 @@ import { IMAGE_VIEWS, vehicleImage } from "../../render/vehicles/images.js";
 
 const $ = (s) => document.querySelector(s), press = (b, on) => b.setAttribute("aria-pressed", String(on));
 // (?car=super, ?car=mini: the other vehicles, on the same stage.)
-const ID = new URLSearchParams(location.search).get("car"), CAR = { super: { name: "SUPER", back: 2.1 }, mini: { name: "MINI", back: 0.6 }, monster: { name: "MONSTER", back: 4.4, middle: 1.45 }, boss: { name: "보스", back: 5.4, middle: 1.5, beside: "ARMORED" }, armored: { name: "ARMORED", back: 4.2, middle: 1.4, beside: "보스 시안" } }[ID], CARS = CAR ? carSet(ID) : STARTER_CARS;
+const ID = new URLSearchParams(location.search).get("car"), CAR = { super: { name: "SUPER", back: 2.1 }, mini: { name: "MINI", back: 0.6 }, monster: { name: "MONSTER", back: 4.4, middle: 1.45 }, boss: { name: "보스", back: 5.4, middle: 1.5 }, armored: { name: "ARMORED", back: 4.2, middle: 1.4 } }[ID], CARS = CAR ? carSet(ID) : STARTER_CARS;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const NOTE = {
   high: "전시용 모델입니다. 끌어서 돌리고, 휠이나 두 손가락으로 확대합니다.",
@@ -88,7 +88,7 @@ function frame(ms) {
 let rigged = null, clock = 0;
 function pose(t) {
   const u = (t % 12) / 12, ease = (a, b) => { const k = clamp((u - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
-  poseRig(rigged, {
+  for (const car of rigged) poseRig(car, {
     aim: 0.95 * (ease(0.08, 0.2) - 2 * ease(0.36, 0.56) + ease(0.74, 0.88)),
     pitch: 0.04 + 0.26 * (ease(0.2, 0.27) - ease(0.31, 0.37) + ease(0.56, 0.63) - ease(0.68, 0.75)),
     beacon: t * 5, left: t * 0.8, right: t * 0.8,
@@ -271,8 +271,7 @@ try {
   renderer = makeRenderer(canvas);
   stage = new Stage(renderer);
   await (CAR ? loadCar(ID) : loadCars());
-  if (ID === "armored") NOTE.pair += " 오른쪽은 구분을 확인하기 위한 보스 시안입니다.";
-  if (ID === "boss" || ID === "armored") (rigged = stage.car(`${ID}-high`)), ($("#move").hidden = false), press($("#move"), move);
+  if (ID === "boss" || ID === "armored") (rigged = [stage.car(`${ID}-high`), stage.car(`${ID}-low`)]), ($("#move").hidden = false), press($("#move"), move);
   const n = (id) => Math.round(triangles(stage.car(id)).triangles).toLocaleString("ko-KR");
   document.querySelectorAll("#names span").forEach((s, i) => (s.textContent += ` · ${n(CARS[i])}`));
   $("#loading").hidden = true;

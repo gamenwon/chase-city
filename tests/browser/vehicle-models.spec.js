@@ -16,12 +16,12 @@ const look = (page) => page.evaluate(() => {
   return { level: P.userData.level ?? null, scale: P.userData.baseScale, wheels: P.userData.wheels.length };
 });
 
-for (const [id, scale] of [["super", 1], ["mini", 0.66], ["monster", 1]]) test(`${id}: its own model with ?starter=retro`, async ({ page }) => {
+for (const [id, scale] of [["super", 1], ["mini", 0.66], ["monster", 1], ["armored", 1]]) test(`${id}: its own model with ?starter=retro`, async ({ page }) => {
   test.setTimeout(240000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await start(page, id, "&starter=retro");
-  expect(await look(page)).toEqual({ level: "low", scale, wheels: 4 });
+  expect(await look(page)).toEqual({ level: "low", scale, wheels: id === "armored" ? 12 : 4 });
   if (id === "mini") {
     await page.keyboard.press("3");
     await page.waitForFunction(() => window.__CHASE__.renderer.abilityFx.decoyModel, null, { timeout: 60000 });

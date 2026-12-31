@@ -1,4 +1,4 @@
-// ARMORED proposal (in review, not approved): a boxy cab-over expedition van
+// ARMORED (approved): a boxy cab-over expedition van
 // on two crawler tracks. The family's look: no bonnet to speak of, tall
 // windows, every one of them behind a black wire guard. Two spare tyres and
 // two big caged lamps ride on top. Matt black, with yellow as its second colour. CHASE CITY's own design, number and stripes:
@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { Sculpture, meshField, rmax, rmin, sdBox, mix, projector, strip, cut, softBox, plate, lathe, tube, ball, at } from "../sculpt.js";
 import { BLACK, KIT, WELL, TYRE, CHROME, STEEL, S as SHINY, V3, prof, sect, plan, plane, solid, poly2, run, swell, swellRound, flat, box, M } from "../planes.js";
-import { loopOf } from "../track.js";
+import { loopOf, outlineOf } from "../track.js";
 
 // Matt all over (asked for), yellow included: only glass and lamps shine.
 const S = { ...SHINY, satin: [0.86, 0, 0, 0], kit: [0.92, 0, 0, 0], steel: [0.7, 0.35, 0, 0], chrome: [0.55, 0.6, 0, 0], rim: [0.7, 0.35, 0, 0] };
@@ -196,9 +196,35 @@ export default {
   palette: { paint: 0x1c1d20, accent: 0xffb400, rim: 0x8b8e95, cap: 0x1c1d20 },
   age: 0, // (bought with coins: clean)
   budget: { panels: [9000, 0.002], parts: [16000, 0.003], wheel: [620, 0.002], link: [90, 0.002] },
-  bounds: { x: 1.36, y: [0, 3.3], z: [-1.9, 1.7] },
+  tracked: true,
+  bounds: {
+    x: 1.14, y: [0, 2.96], z: [-1.8, 1.68], wheel: 0, skip: [1.13, 1.6],
+    apart: [{ x: 1, y: [2.98, 3.5], z: [1, 1.5] }], // (the aerial)
+    swatches: { paint: [28, 29, 32, 0], coal: [42, 43, 47, 0], tread: [58, 58, 62, 0] },
+  },
   high() {
     const wheels = ROLLERS.map((w) => ({ x: TRACK.x, y: w.y, z: w.z, r: w.r, geometry: roller(w) })), loop = loopOf(LOOP, 0.03, 0.17);
     return { dense: dense().occlude(full).parts, exact: details().occlude(full).geometry(), glass: glass(), wheels, lamps: LAMPS, plate: { rear: [0, 0.79, 1.647] }, track: { x: TRACK.x, links: loop, geometry: link(loop.long) } };
+  },
+  low(fine) {
+    const disc = (r, d, n, x, y, z) => at(at(lathe([[0.001, -d], [r, 0], [r * 0.98, d * 0.4], [0.001, d * 0.4]], n, "z"), 0, 0, 0, Math.PI), x, y, z);
+    // The track's side, closed, with the rollers drawn on it.
+    const side = flat(outlineOf(LOOP), (z, y) => [TRACK.x + TRACK.width / 2 - (fine ? 0.02 : 0.012), y, z], [1, 0, 0]);
+    const round = (l) => lathe(l, fine ? 24 : 9).rotateZ(Math.PI / 2), tyre = (x, z) => [{ mesh: round([[0.43, -0.11], [0.43, 0.085]]).translate(x, 2.69, z), color: "tyre" }, { mesh: round([[0.43, 0.085], [0.4, 0.115], [0.3, 0.115], [0.24, 0.085], [0.001, 0.09]]).translate(x, 2.69, z) }];
+    return {
+      body: {
+        shell: meshField(van, { x1: 1.12, y0: 0.86, y1: 2.6, z0: -1.62, z1: 1.56, cell: [0.02, 0.02, 0.02] }), triangles: fine ? 4200 : 1060,
+        parts: [
+          { at: [0, 0.54, 0], size: [1.14, 0.74, 2.5], color: "dark" },
+          { at: [0, 0.79, -1.67], size: [2.12, 0.24, 0.2] }, { at: [0, 0.79, 1.56], size: [2.1, 0.22, 0.16] }, { at: [0.85, 0.52, 1.6], size: [0.5, 0.42, 0.03] },
+          { at: [1.27, 1.84, -1.46], size: [0.15, 0.34, 0.1], color: "coal" }, { at: [1.14, 1.84, -1.42], size: [0.2, 0.04, 0.03], color: "dark" },
+          { mesh: side, both: true }, { mesh: disc(0.17, 0.12, fine ? 22 : 8, 0.6, 2.77, -1.04), both: true }, ...tyre(-0.3, -0.4), ...tyre(0.3, 0.72),
+          ...(fine ? ROLLERS.map((w) => ({ mesh: lathe([[w.r, 0.18], [w.r * 0.97, 0.21], [w.r * 0.72, 0.21], [w.r * 0.66, 0.14], [w.r * 0.4, 0.14], [w.r * 0.3, 0.2], [0.001, 0.2]], 18).translate(TRACK.x + 0.025, w.y, w.z), both: true })) : []),
+          ...(fine ? [{ at: [0, 0.77, -1.83], size: [0.05, 0.14, 0.12], color: "coal" }, { mesh: tube([V3(-0.86, 2.5, 1.2), V3(-0.87, 2.9, 1.22), V3(-0.9, 3.25, 1.28)], 0.012, 4, 3), color: "dark" }] : []),
+        ],
+      },
+      track: { x: TRACK.x, width: TRACK.width, loop: LOOP, thick: 0.03, pitch: fine ? 0.17 : 0.25 },
+      axles: ROLLERS.map((w) => ({ x: TRACK.x, y: w.y, z: w.z, r: w.r })), lamps: LAMPS,
+    };
   },
 };

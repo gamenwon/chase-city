@@ -11,6 +11,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import { MeshoptSimplifier } from "meshoptimizer";
 import { atlasLayout, viewUV, facing } from "../src/render/vehicles/atlas.js";
+import { loopOf } from "../src/render/vehicles/track.js";
 import { IMAGE_VIEWS } from "../src/render/vehicles/images.js";
 
 // (Weights are in metres here: 0.004 = a full turn of the normal counts as 4 mm.)
@@ -167,22 +168,50 @@ function packLow({ pos, nor, uv, idx }) {
   for (const i of idx) o = buf.writeUInt16LE(i, o);
   return { v: n, i: idx.length, scale, data: buf.toString("base64") };
 }
-function lowModel(design, budget = LOW) {
-  const d = design.low(!!budget.wheel), extra = { ...(design.scale && { scale: design.scale }), ...(d.sizes && { sizes: d.sizes }) }, layout = atlasLayout(design.bounds), body = new LowMesh(layout, d.hidden);
-  // (Its two halves joined along the middle: no slit to see through. Only
-  // the points in use may be left, or the simplifier holds the join fixed.)
-  const from = d.shell.attributes.position.array, points = [], first = new Map();
-  const I = Uint32Array.from(d.shell.index.array, (v) => {
+// The shell's two halves joined along the middle: no slit to see through.
+// (Only the points in use may be left, or the simplifier holds the join fixed.)
+function addShell(to, shell, room, limit, set = "") {
+  const from = shell.attributes.position.array, points = [], first = new Map();
+  const I = Uint32Array.from(shell.index.array, (v) => {
     const p = [from[v * 3] || 0, from[v * 3 + 1], from[v * 3 + 2]], k = p.join();
     if (!first.has(k)) first.set(k, points.length / 3), points.push(...p);
     return first.get(k);
   });
+  const P = new Float32Array(points), [idx, error] = MeshoptSimplifier.simplify(I, P, 3, room * 3, limit, ["ErrorAbsolute"]), at = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+  for (let i = 0; i < idx.length; i += 3) to.tri(at(idx[i]), at(idx[i + 1]), at(idx[i + 2]), null, null, set);
+  return error;
+}
+// A vehicle on tracks: its body, the pieces that move by themselves (told in
+// the car's own place, stored from their own middles) and one link.
+function trackedModel(design, budget) {
+  const fine = !!budget.wheel, d = design.low(fine), layout = atlasLayout(design.bounds), links = loopOf(d.track.loop, d.track.thick, d.track.pitch), w = d.track.width / 2, l = links.long / 2;
+  // A link: a flat pad between two slopes that meet the next one's, so no
+  // gap; its outer end (+x) closed.
+  const link = new LowMesh(layout), t = 0.05, p = l * 0.6, quad = (a, b, c, e, s) => (link.tri(a, b, c, s), link.tri(a, c, e, s));
+  quad([-w, 0.012, -p], [-w, 0.012, p], [w, 0.012, p], [w, 0.012, -p], "tread");
+  quad([-w, 0.012, p], [-w, 0.012 - t, l], [w, 0.012 - t, l], [w, 0.012, p], "dark"), quad([w, 0.012, -p], [w, 0.012 - t, -l], [-w, 0.012 - t, -l], [-w, 0.012, -p], "dark");
+  quad([w, 0.012, -p], [w, 0.012, p], [w, 0.012 - t, l], [w, 0.012 - t, -l], "dark");
+  const belts = link.faces.length * links.length * 2;
+  let error = 0, count = belts;
+  const make = ({ shell, set, parts = [], triangles, hidden }) => {
+    const m = new LowMesh(layout, hidden);
+    for (const q of parts) m.part({ set, ...q });
+    if (shell) error = Math.max(error, addShell(m, shell, triangles - m.faces.length, budget.error, set));
+    return (count += m.faces.length), m.mesh();
+  };
+  const body = make(d.body), moving = (d.moving || []).map(({ name, on, at, middle, ...m }) => {
+    const g = make(m);
+    for (let i = 0; i < g.pos.length; i++) g.pos[i] -= middle[i % 3];
+    return { name, ...(on && { on }), at, ...packLow(g) };
+  });
+  const model = { id: design.id, body: packLow(body), ...(fine && { glass: pack(thin(design.high().glass, Infinity, 0)) }), axles: d.axles, lamps: d.lamps, ...(moving.length && { moving }), track: { x: d.track.x, links: [...links], long: +links.long.toFixed(5), ...packLow(link.mesh(20)) } };
+  return { model, error, count };
+}
+function lowModel(design, budget = LOW) {
+  const d = design.low(!!budget.wheel), extra = { ...(design.scale && { scale: design.scale }), ...(d.sizes && { sizes: d.sizes }) }, layout = atlasLayout(design.bounds), body = new LowMesh(layout, d.hidden);
   for (const p of d.parts) body.part(p);
   // (The shell gets what the parts leave of the budget.)
-  const P = new Float32Array(points), room = Math.min(budget.triangles, (budget.total ?? Infinity) - body.faces.length);
-  const [idx, error] = MeshoptSimplifier.simplify(I, P, 3, room * 3, budget.error, ["ErrorAbsolute"]);
-  const at = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
-  for (let i = 0; i < idx.length; i += 3) body.tri(at(idx[i]), at(idx[i + 1]), at(idx[i + 2]));
+  const error = addShell(body, d.shell, Math.min(budget.triangles, (budget.total ?? Infinity) - body.faces.length), budget.error);
   // The wheel: a tread, a rounded shoulder, a flat face with everything
   // drawn on it (its hub a little proud), a plain back.
   const wheel = new LowMesh(layout), { r, width, front } = d.wheel, h = width / 2, N = 14, ring = (x, q) => Array.from({ length: N }, (_, i) => [x, Math.cos((i / N) * 2 * Math.PI) * q, Math.sin((i / N) * 2 * Math.PI) * q]);
@@ -232,13 +261,18 @@ if (does("high")) {
   console.log("(wheel", n(wheels[0]), "parts", n(exact), ")");
   console.log("HIGH", panels.reduce((a, m) => a + n(m), 0) + n(exact) + wheels.reduce((a, w) => a + n(w) * 2, 0) + more, "triangles,", kb(text));
 }
-if (does("low")) {
+if (design.tracked) for (const [level, budget] of [["low", LOW], ["mid", MID]]) if (level === "low" ? does("low") : only.includes("mid")) {
+  const { model, error, count } = trackedModel(design, budget), text = `${NOTE}import texture from "./${level}.webp";\n${level === "mid" ? 'import normals from "./mid-n.webp";\n' : ""}export default { texture, ${level === "mid" ? "normals, " : ""}...${JSON.stringify(model)} };\n`;
+  fs.writeFileSync(new URL(`${level}.js`, DIR(id)), text);
+  console.log(level.toUpperCase(), `${count} triangles, tracks and moving pieces included (surface moved ${(error * 1000).toFixed(0)} mm at most), ${kb(text)}`);
+}
+if (does("low") && !design.tracked) {
   const { body, wheel, error, model } = lowModel(design);
   const text = `${NOTE}import texture from "./low.webp";\nexport default { texture, ...${JSON.stringify(model)} };\n`;
   fs.writeFileSync(new URL("low.js", DIR(id)), text);
   console.log("LOW", `body ${n(body)} + wheels 4 x ${n(wheel)} = ${n(body) + n(wheel) * 4} triangles (surface moved ${(error * 1000).toFixed(0)} mm at most), ${kb(text)}`);
 }
-if (only.includes("mid")) {
+if (only.includes("mid") && !design.tracked) {
   const { body, wheel, error, model } = lowModel(design, MID);
   const text = `${NOTE}import texture from "./mid.webp";\nimport normals from "./mid-n.webp";\nexport default { texture, normals, ...${JSON.stringify(model)} };\n`;
   fs.writeFileSync(new URL("mid.js", DIR(id)), text);

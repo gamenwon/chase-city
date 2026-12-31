@@ -212,7 +212,7 @@ export function draw(d, running = true) {
   view.locations?.render(d, sim), hulls(), runRig(d), R.info.reset();
   view.render(sim, d, running);
 }
-// The boss proposal stands in for the player's car here (its look on the
+// The boss stands in for the player's car here (its look on the
 // road only): tracks turn with the speed, the launcher sweeps slowly.
 const rig = { t: 0, left: 0, right: 0 };
 function runRig(d) {

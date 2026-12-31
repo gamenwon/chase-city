@@ -1,4 +1,4 @@
-// BOSS proposal (in review, not approved): the special police unit's siege
+// BOSS (approved): the special police unit's siege
 // vehicle, a stubby toy of one: a cube of armour with its edges cut off, on
 // two thick side pods that hide the tracks. The whole cube turns; one heavy
 // launch tube comes out of a shield on its front. All matt black, no windows.
@@ -8,7 +8,7 @@
 import * as THREE from "three";
 import { Sculpture, meshField, rmax, rmin, sdBox, mix, projector, strip, cut, softBox, plate, lathe, tube, ball, at } from "../sculpt.js";
 import { BLACK, WELL, CHROME, STEEL, S as SHINY, V3, prof, sect, plan, plane, solid, run, swellRound, flat, box, M } from "../planes.js";
-import { loopOf } from "../track.js";
+import { loopOf, outlineOf } from "../track.js";
 
 // Matt black all over (asked for): no clear coat, no polished metal.
 const S = { ...SHINY, satin: [0.86, 0, 0, 0], kit: [0.92, 0, 0, 0], steel: [0.7, 0.35, 0, 0], chrome: [0.6, 0.5, 0, 0] };
@@ -192,7 +192,13 @@ export default {
   palette: { paint: 0x1c1d20, accent: COAL, rim: GUN, cap: 0x1c1d20 },
   age: 0,
   budget: { panels: [3600, 0.002], parts: [8500, 0.002], wheel: [560, 0.002], moving: [13000, 0.002], skin: [10000, 0.001], link: [130, 0.002] },
-  bounds: { x: 1.66, y: [0, 3.35], z: [-2.9, 1.7] },
+  tracked: true,
+  // (Two cars to draw: the turning cube, and as its "kit" the base below.)
+  bounds: {
+    x: 1.6, y: [1.28, 3.12], z: [-1.68, 1.62], wheel: 0, beside: true, kit: { x: 1.66, y: [0, 1.29], z: [-1.6, 1.74] },
+    apart: [{ x: 0.36, y: [1.8, 2.6], z: [-3.2, -1.64] }, { x: 1.4, y: [3.115, 3.6], z: [-2, 2] }], // (the tube; beacons and rail)
+    swatches: { paint: [28, 29, 32, 0], coal: [42, 43, 47, 0], tread: [58, 58, 62, 0], gun: [116, 119, 126, 40], red: [255, 58, 34, 120], blue: [80, 150, 255, 120] },
+  },
   high() {
     const wheels = ROLLERS.map((w) => ({ x: TRACK.x, y: w.y, z: w.z, r: w.r, geometry: roller(w) })), loop = loopOf(LOOP, 0.03);
     const skin = skinOf(full, { x1: 1.6, y0: 1.24, y1: 3.18, z0: -1.7, z1: 1.58 }, darkIn(CARVE));
@@ -208,6 +214,41 @@ export default {
         { name: "beaconL", on: "launcher", at: minus([-0.86, 3.02, -0.62], PIVOT), geometry: beacon(0xff1a14).geometry() },
       ],
       track: { x: TRACK.x, links: loop, geometry: link(loop.long) },
+    };
+  },
+  low(fine) {
+    const N = fine ? 24 : 8, side = flat(outlineOf(LOOP), (z, y) => [TRACK.x + TRACK.width / 2 - 0.012, y, z], [1, 0, 0]);
+    const ahead = (l, color, n = N) => ({ mesh: at(at(lathe(l, n, "z"), 0, 0, 0, Math.PI), ...TILT), color });
+    const bar = (a, b) => ({ mesh: tube([V3(...a), V3(...a).lerp(V3(...b), 0.5), V3(...b)], 0.04, fine ? 7 : 3, 1), color: "coal" });
+    const lamp = (x, z, color) => {
+      const up = (l, from, long, seg) => { const g = new THREE.LatheGeometry(l.map((p) => new THREE.Vector2(...p)), seg, from, long); g.deleteAttribute("uv"); return g.translate(x, 3.02, z); }, k = fine ? 8 : 4;
+      return [{ mesh: up([[0.17, 0], [0.17, 0.09]], 0, Math.PI * 2, k * 2), color: "coal" }, { mesh: up([[0.165, 0.09], [0.165, 0.23]], 0, Math.PI, k), color: "coal" }, { mesh: up([[0.165, 0.09], [0.165, 0.23]], Math.PI, Math.PI, k), color }, { mesh: up([[0.17, 0.23], [0.14, 0.33], [0.001, 0.34]], 0, Math.PI * 2, k * 2), color: "coal" }];
+    };
+    return {
+      body: {
+        set: "kit-", shell: meshField(under, { x1: 1.66, y0: 0.18, y1: 1.32, z0: -1.4, z1: 1.58, cell: [0.02, 0.02, 0.02] }), triangles: fine ? 2600 : 430,
+        parts: [
+          { mesh: side, both: true }, { at: [0, 0.94, -1.3], size: [1.4, 0.46, 0.28] }, { at: [0, 0.5, -1.18], size: [1.6, 0.42, 0.36] }, { at: [0, 0.62, 1.42], size: [1.2, 0.2, 0.16] },
+          ...(fine ? [{ at: [1.605, 0.75, 0.11], size: [0.04, 0.38, 2.18] }, { mesh: at(lathe([[1.28, 0], [1.28, 0.05], [0.001, 0.055]], 32).rotateZ(Math.PI / 2), 0, 1.24, 0), color: "dark" }, { mesh: at(lathe([[0.075, -0.16], [0.09, 0.08], [0.001, 0.02]], 12, "z"), 1.1, 0.8, 1.56), both: true, color: "gun" }] : []),
+        ],
+      },
+      moving: [
+        {
+          name: "launcher", at: PIVOT, middle: PIVOT, shell: meshField(body, { x1: 1.6, y0: 1.24, y1: 3.18, z0: -1.7, z1: 1.58, cell: [0.02, 0.02, 0.02] }), triangles: fine ? 2600 : 362,
+          parts: [
+            bar([-1.06, 3.12, 0.55], [-1.06, 3.12, 1.55]), bar([1.06, 3.12, 1.05], [1.06, 3.12, 1.55]), bar([-1.09, 3.12, 1.56], [1.09, 3.12, 1.56]),
+            ...(fine ? [{ mesh: at(lathe([[0.32, 0], [0.32, 0.08], [0.27, 0.13], [0.001, 0.14]], 22).rotateZ(Math.PI / 2), 0.8, 2.95, -0.36), color: "coal" }, { at: [0.77, 2.46, -1.45], size: [0.42, 0.05, 0.12], color: "coal" }, { at: [1.535, 2.05, 0.1], size: [0.05, 0.72, 0.24] }, bar([-0.5, 2.85, 1.36], [-0.5, 3.12, 1.56]), bar([0.5, 2.85, 1.36], [0.5, 3.12, 1.56])] : []),
+          ],
+        },
+        {
+          name: "tube", on: "launcher", at: minus(TILT, PIVOT), middle: TILT,
+          parts: [ahead([[0.33, 0.1], [0.33, 0.5], [0.285, 0.54]], "coal"), ahead([[0.285, 0.54], [0.3, 1.1], [0.24, 1.11]], "paint"), ahead([[0.24, 1.11], [0.235, 1.39], [0.31, 1.4], [0.32, 1.62], [0.3, 1.66], [0.215, 1.66]], "coal"), ahead([[0.215, 1.66], [0.21, 1.42], [0.15, 1.42]], "dark"), ahead([[0.15, 1.42], [0.001, 1.625]], "gun")],
+        },
+        { name: "beaconR", on: "launcher", at: minus([0.86, 3.02, 0.72], PIVOT), middle: [0.86, 3.02, 0.72], parts: lamp(0.86, 0.72, "blue") },
+        { name: "beaconL", on: "launcher", at: minus([-0.86, 3.02, -0.62], PIVOT), middle: [-0.86, 3.02, -0.62], parts: lamp(-0.86, -0.62, "red") },
+      ],
+      track: { x: TRACK.x, width: TRACK.width, loop: LOOP, thick: 0.03, pitch: fine ? 0.2 : 0.27 },
+      axles: ROLLERS.map((w) => ({ x: TRACK.x, y: w.y, z: w.z, r: w.r })), lamps: LAMPS,
     };
   },
 };

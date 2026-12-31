@@ -1,6 +1,6 @@
 # 차량 에셋 제작 기준 (HIGH / LOW / 이미지)
 
-상태: STARTER, SUPER, MINI에 적용했다. SUPER와 MINI는 사용자가 디자인을 승인했고(2026-12-31), 두 차량은 이 폴더의 모델로 통일한다. 기본 게임은 기존 차량을 그대로 쓴다. 새 모델을 기본값으로 바꾸는 일은 실제 휴대폰 측정 뒤에 정한다.
+상태: STARTER, SUPER, MINI, MONSTER, ARMORED, 보스에 적용했다. SUPER와 MINI는 사용자가 디자인을 승인했고(2026-12-31), 두 차량은 이 폴더의 모델로 통일한다. 기본 게임은 기존 차량을 그대로 쓴다. 새 모델을 기본값으로 바꾸는 일은 실제 휴대폰 측정 뒤에 정한다.
 
 ## 외관 규칙 (사용자 결정)
 
@@ -59,7 +59,7 @@ img.src = vehicleImage("starter", "front34");
 
 ## 확인용 옵션 (기본값은 모두 꺼짐)
 
-- `?starter=retro`: 게임에서 STARTER, SUPER, MINI, MONSTER가 LOW를 사용 (MINI의 미끼 차량 포함). `?starter=retro-high`: 비교용 HIGH.
+- `?starter=retro`: 게임에서 STARTER, SUPER, MINI, MONSTER, ARMORED가 LOW를 사용 (MINI의 미끼 차량 포함). `?starter=retro-high`: 비교용 HIGH.
 - `?viewtest=A|B|C`: 모든 차량(플레이어, 경찰, 일반, 주차, 타깃, 보스, 잔해)의 크기와 카메라 시안 (`src/render/view-test.js`). A 기존, B 모든 차량 125%, C 모든 차량 115%와 화면 확대 110%. 그리기만 바뀐다. 충돌, 속도, 경찰 등장 계산은 원래 카메라와 크기를 쓴다.
 
 ## SUPER, MINI
@@ -84,18 +84,18 @@ img.src = vehicleImage("starter", "front34");
 - 크기와 바퀴 위치는 기존 MONSTER에 맞췄다 (폭 약 2.7 m).
 - 큰 바퀴는 `bounds.wheel`로 텍스처의 바퀴 그림 크기를 정하고, MID 바퀴는 `low(fine)`의 `wheel.mesh`로 따로 만든다.
 
-## 보스 시안 (검수 전)
+## ARMORED, 보스 (디자인 승인: 2026-12-31)
 
-- 코드: `src/render/vehicles/boss/design.js`, 생성물 `boss/high.js`. 다시 만들기: `node scripts/vehicle-assets.mjs boss high`
-- 사용자 기준: 레퍼런스의 형태(모서리를 깎은 큐브, 궤도를 덮는 옆 장갑, 정면의 굵은 포 하나)를 지키고, 위장 무늬 없이 무광 올블랙(형태는 확인됨, 최종 승인 전). 장난감 같은 짧고 통통한 비율. 창문은 없다. 큐브 몸체 전체가 돈다.
-- 문양은 자체 디자인이다 (육각 방패 위의 장수풍뎅이). 실제 경찰, 군, 브랜드의 표식을 쓰지 않는다.
-- 움직이는 부품은 `design.js`의 `moving`(`launcher` 큐브 몸체, `tube` 발사관, `beaconR`, `beaconL`)과 `track`(궤도 한 칸과 놓이는 자리)으로 나눈다. `rig.js`의 `poseRig(car, { aim, pitch, beacon, left, right })`가 자세를 정한다. 그림만 바꾸며, 언제 돌고 쏘는지는 게임 쪽(Claude A)이 정한다.
-- 전시용(HIGH)만 있다. 인게임 모델은 디자인 승인 뒤에 만든다. 게임의 보스는 아직 기존 모델이다.
+| | ARMORED | 보스 |
+|---|---|---|
+| 디자인 | 무광 블랙에 옐로우 줄무늬와 번호 07, 박스형 밴, 긴 창문마다 검은 창살, 지붕의 스페어타이어와 원형 램프 | 무광 올블랙, 모서리를 깎은 큐브, 궤도를 덮는 옆 장갑, 정면의 굵은 발사관 하나, 장수풍뎅이 문양과 번호 09 |
+| LOW (궤도 포함) | 1,476 안팎, 메시 2 | 1,500 이하, 메시 6 |
+| MID (STANDARD용) | 약 4,800 | 약 6,600 |
+| 움직이는 부품 | 궤도 | 궤도, `launcher`(큐브 몸체), `tube`(발사관), `beaconR`, `beaconL` |
 
-## ARMORED 시안 (검수 전)
-
-- 코드: `src/render/vehicles/armored/design.js`, 생성물 `armored/high.js`. 다시 만들기: `node scripts/vehicle-assets.mjs armored high`
-- 사용자 기준: 박스형 탐험 밴 차체에 무한궤도, 무광 블랙 메인에 옐로우 서브. 보닛은 거의 없고 창문은 길다.
-- 창문마다 검은 창살을 둔다 (사용자 요청, 바깥 튜브 프레임은 제거). 지붕에 스페어타이어 2개와 큰 원형 램프 2개. 번호 07과 줄무늬는 자체 디자인이며 실제 브랜드, 후원사, 대회 표식은 쓰지 않는다.
-- 움직이는 부품은 궤도뿐이다. 보스와 같은 `track.js`, `rig.js`를 쓴다 (`poseRig(car, { left, right })`).
-- 전시용(HIGH)만 있다. 게임의 ARMORED는 아직 기존 모델이다. 성능과 충돌 크기는 바꾸지 않는다.
+- 다시 만들기: `CHROMIUM=... node scripts/vehicle-assets.mjs armored` (또는 `boss`), MID는 뒤에 `mid`. 설계에 `tracked: true`가 있으면 바퀴 대신 궤도로 만든다.
+- 번호, 줄무늬, 문양은 자체 디자인이다. 실제 브랜드, 후원사, 경찰, 군의 표식을 쓰지 않는다.
+- HIGH, LOW, MID 모두 부품 이름과 회전 중심이 같다. `rig.js`의 `poseRig(car, { aim, pitch, beacon, left, right })`로 자세를 정한다 (각도는 라디안, `left`, `right`는 궤도가 굴러간 거리 m).
+- LOW와 MID의 궤도는 메시 하나다. `poseRig`를 부르지 않으면 게임이 돌리는 `userData.wheels`(빈 그룹)를 따라 저절로 돈다. 그래서 ARMORED는 게임 코드를 바꾸지 않아도 된다.
+- 보스는 차대와 큐브의 그림을 따로 받는다 (`bounds.beside`). 큐브가 돌면 차대 윗면이 드러나기 때문이다.
+- 게임의 보스는 아직 기존 모델이다 (`src/render/destroyer.js`). 언제 돌고 쏘는지, 언제 새 모델로 바꾸는지는 게임 쪽(Claude A)이 정한다. 성능과 충돌 크기는 바꾸지 않았다.

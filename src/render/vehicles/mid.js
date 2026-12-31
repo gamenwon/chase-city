@@ -4,12 +4,15 @@
 import * as THREE from "three";
 import { bytes, head, tail, attribute, mirrored, assemble } from "./unpack.js";
 import { glassMaterial } from "./material.js";
+import { addBelt } from "./rig.js";
 
 const LOAD = {
   starter: () => import("./starter/mid.js"),
   super: () => import("./super/mid.js"),
   mini: () => import("./mini/mid.js"),
   monster: () => import("./monster/mid.js"),
+  armored: () => import("./armored/mid.js"),
+  boss: () => import("./boss/mid.js"),
 };
 const ready = new Map();
 function decode(part, uvs = true) {
@@ -47,8 +50,8 @@ export async function loadMid(id) {
   if (!ready.has(id)) {
     const d = (await LOAD[id]()).default, load = (u) => new THREE.TextureLoader().loadAsync(u), [map, normals] = await Promise.all([load(d.texture), load(d.normals)]);
     map.colorSpace = THREE.SRGBColorSpace, (map.anisotropy = normals.anisotropy = 4);
-    const wheel = decode(d.wheel);
-    ready.set(id, { ...d, map, normals, geometry: { body: decode(d.body), glass: decode(d.glass, false), wheel: [wheel, mirrored(wheel)] } });
+    const wheel = d.wheel && decode(d.wheel);
+    ready.set(id, { ...d, map, normals, geometry: { body: decode(d.body), glass: decode(d.glass, false), wheel: wheel && [wheel, mirrored(wheel)], link: d.track && decode(d.track), moving: (d.moving || []).map((p) => decode(p)) } });
   }
   return ready.get(id);
 }
@@ -57,7 +60,8 @@ export function buildMid(id, { env = null, material = null, glass = null } = {})
   const mesh = (g) => Object.assign(new THREE.Mesh(g, m), { castShadow: true, receiveShadow: true });
   const panes = new THREE.Mesh(d.geometry.glass, glass || glassMaterial(env, 0.18));
   panes.renderOrder = 1, (panes.scale.setScalar(1.004));
-  const car = assemble({ body: [mesh(d.geometry.body), panes], wheel: (i, s) => mesh(d.geometry.wheel[s > 0 ? 0 : 1]), axles: d.axles, lamps: d.lamps, sizes: d.sizes, scale: d.scale });
+  const car = assemble({ body: [mesh(d.geometry.body), panes], wheel: (i, s) => (d.track ? new THREE.Group() : mesh(d.geometry.wheel[s > 0 ? 0 : 1])), axles: d.axles, lamps: d.lamps, sizes: d.sizes, scale: d.scale });
+  if (d.track) addBelt(car, car.children[0], { pieces: d.moving, mesh: (i) => mesh(d.geometry.moving[i]), track: d.track, link: d.geometry.link, material: m });
   car.userData.level = "mid";
   return car;
 }

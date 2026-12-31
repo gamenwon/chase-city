@@ -22,7 +22,7 @@ function webp(path) {
 
 // Design proposals: only the display model until the design is approved. Once
 // it is, take the name off this list and the checks below apply to it too.
-const PROPOSALS = ["boss", "armored"];
+const PROPOSALS = [];
 for (const id of PROPOSALS) test(`${id} (proposal): display model only`, () => {
   const high = model(id, "high");
   const moving = (high.moving || []).reduce((n, p) => n + p.i, 0) + (high.track ? high.track.i * high.track.links.length * 2 : 0);
@@ -32,12 +32,15 @@ for (const id of PROPOSALS) test(`${id} (proposal): display model only`, () => {
 for (const id of VEHICLES.filter((v) => !PROPOSALS.includes(v))) {
   test(`${id}: the LOW model stays within its budget and HIGH's size`, () => {
     const low = model(id, "low"), high = model(id, "high");
-    assert.ok((low.body.i + low.wheel.i * 4) / 3 <= 1500, "at most 1,500 triangles");
+    // (Tracks: one link, drawn as often as it lies round both of them.)
+    const moving = (m) => (m.moving || []).reduce((n, p) => n + p.i, 0) + (m.track ? m.track.i * m.track.links.length * 2 : 0);
+    assert.ok((low.body.i + (low.wheel?.i ?? 0) * 4 + moving(low)) / 3 <= 1500, "at most 1,500 triangles");
+    assert.deepEqual((low.moving || []).map((p) => [p.name, p.on, p.at]), (high.moving || []).map((p) => [p.name, p.on, p.at]), "the same moving pieces");
     const t = webp(`src/render/vehicles/${id}/low.webp`);
     assert.ok(t.w === t.h && t.w <= 320, `texture ${t.w}x${t.h}`);
     assert.deepEqual(low.axles, high.axles, "wheels in the same places");
     assert.deepEqual(low.lamps, high.lamps, "lamps in the same places");
-    assert.ok((high.body.i + high.glass.i + high.wheels.reduce((n, w) => n + w.i * 2, 0)) / 3 <= 50000, "display: at most 50,000 triangles");
+    assert.ok((high.body.i + high.glass.i + high.wheels.reduce((n, w) => n + w.i * 2, 0) + moving(high)) / 3 <= 50000, "display: at most 50,000 triangles");
     assert.equal(low.scale || 1, { mini: 0.66 }[id] || 1, "the approved size in the game");
     const bytes = (f) => fs.statSync(new URL(`src/render/vehicles/${id}/${f}`, root)).size;
     assert.ok(bytes("low.js") + bytes("low.webp") < bytes("high.js") / 6, "a small download");
