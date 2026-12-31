@@ -1,11 +1,11 @@
 // How far ahead the driver sees, in seconds at the speed driven: real steps
 // of the rules on straight roads, phone screen, each way, at 100 % and 120 %.
 //   npx vite --port 5175 --host 127.0.0.1     (in another terminal)
-//   node scripts/sight-check.mjs [port]
+//   PW_CHROMIUM_PATH=<a chromium> node scripts/sight-check.mjs [port]
 // avg / min: seconds until the edge of the screen; px: where the car stands.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url), { chromium } = require("playwright");
-(async()=>{const b=await chromium.launch({args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+(async()=>{const b=await chromium.launch({executablePath:process.env.PW_CHROMIUM_PATH||undefined,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const p=await b.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:.25});p.on("pageerror",e=>console.log("PE",e.message.slice(0,200)));await p.addInitScript(()=>{window.requestAnimationFrame=()=>0});await p.goto(`http://127.0.0.1:${process.argv[2] || 5175}/street.html?preset=old`);await p.waitForFunction(()=>window.__STREET__,null,{timeout:40000,polling:200});await p.waitForTimeout(1500);
 for(const car of ["starter","super"])for(const z of [1,1.2]){const r=await p.evaluate(async([z,car])=>{const T=__STREET__,V=T.view.camera.position.constructor;await T.apply({preset:"old",zoom:z});const out={};
 for(const [k,dx,dz,x,z0] of [["N",0,-1,57.5,75],["S",0,1,57.5,-75],["W",-1,0,75,19.5],["E",1,0,-75,19.5]]){T.restart();T.sim.reset(T.sim.missionId,car);T.sim.start();const P=T.sim.player;Object.assign(P,{x,z:z0,angle:Math.atan2(-dx,-dz),vx:0,vz:0});T.view.cameraRig.reset();T.view.cameraRig.update(P,5);
