@@ -38,7 +38,8 @@ if (testing) {
   const s = [12345, 54321];
   let t = 0, who = 0;
   Math.random = () => ((s[who] = (Math.imul(s[who] ^ (s[who] >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
-  window.__dice = (k) => (who = k);
+  // (again: from the first throw, so what loading used up does not count.)
+  window.__dice = (k, again) => (again && ((s[0] = 12345), (s[1] = 54321)), (who = k));
   performance.now = () => t, (Date.now = () => 1.7e12 + t), (window.__tick = (ms) => (t += ms));
 }
 const sim = new Simulation(layout, { city: true, cityProfile: phone ? "mobile" : "desktop", mission: "cityChaos", stageMap: map.id, vehicle: "starter", timeOfDay: "day", cityGenerator: () => layout, seed: 3, helicopter: false });
@@ -165,6 +166,7 @@ function resizeLook() {
 const length = hard ? STRESS.seconds : REPLAY.seconds;
 let script = null, elapsed = 0;
 export function restart(scripted = false) {
+  window.__dice?.(0, true);
   sim.reset(sim.missionId, "starter");
   sim.fixedTimeOfDay = sim.timeOfDay = state.night ? "night" : "day";
   view.reset(), sim.start(), fx?.reset(), set?.reset();
@@ -172,6 +174,7 @@ export function restart(scripted = false) {
   Object.assign(sim.player, { x: START.x, z: START.z, angle: START.angle, vx: 0, vz: 0 });
   (script = scripted ? (hard ? stress(sim) : replay(sim)) : null), (elapsed = 0);
   view.cameraRig.reset(), view.cameraRig.update(sim.player, 5);
+  window.__dice?.(1, true);
 }
 const keys = { left: false, right: false };
 for (const t of ["keydown", "keyup"]) addEventListener(t, (e) => {
