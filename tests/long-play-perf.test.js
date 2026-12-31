@@ -174,9 +174,12 @@ test("a long CHAOS run: wrecks pile up, the bookkeeping stays bounded", () => {
     const s = new Simulation(mapGenerator(3, "downtown"), { mission: "chaosMode", city: true, cityProfile: "pc", cityGenerator: mapGenerator, random: random(3), seed: 3, stageMap: "downtown", vehicle: "starter" });
     s.start();
     let mi = 0;
-    // 150 s of game time: two police cars blown up every 3 s, a mission
+    // 170 s of game time: two police cars blown up every 3 s, a mission
     // forced every 20 s, the car kept alive and driving.
-    for (let i = 1; i <= 9000; i++) {
+    // (12th round: 150 s before - WANTED 1 now calls a car every 5 s, not
+    // every 4, and blasts the player did not make raise less heat, so the
+    // same pile of 60 wrecks takes a little longer.)
+    for (let i = 1; i <= 10200; i++) {
       const p = s.player;
       if (i % 180 === 0) for (const c of s.police.filter((q) => q.state === "active").slice(0, 2)) s.explodePolice(c);
       if (i % 1200 === 0) {
