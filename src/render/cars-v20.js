@@ -243,46 +243,39 @@ export function patrolV20() {
   return out;
 }
 
-// SUPER: a red wedge, cab forward, wide hips, big rear wing.
+// SUPER: a red wedge, cab forward, full wings over the wheels, big rear
+// wing. Each side is one closed piece from nose to tail: clean panels, no
+// open gaps around the wheels.
 export function supercarV20() {
   const g = new THREE.Group(), RED = PAINT.red, BLK = 0x1c1d23;
-  const W = 1.05, zf = -2.08, zb = 1.98, r = 0.41, rr = 0.45, wf = -1.27, wr = 1.2, sill = 0.17, belt = 0.86;
+  const W = 1.09, zf = -2.08, zb = 1.98, r = 0.41, rr = 0.43, wf = -1.27, wr = 1.2, sill = 0.17, belt = 0.86;
   // Centre body: a single wedge line from the nose to the tail.
-  // (The nose is lower than the front wheels: only the outer thirds are
-  // cut by the wheel openings, the centre stays whole.)
-  const wedge = [[zf, 0.24], [zf + 0.02, 0.36], [-0.95, 0.72], [0.9, belt + 0.02], [zb - 0.04, belt], [zb, 0.7], [zb - 0.1, 0.3], [zb - 0.3, sill]];
-  prism(g, [...wedge, [zf + 0.1, sill]], -0.62, 0.62, RED, { bevel: 0.03 });
+  prism(g, [[zf, 0.24], [zf + 0.02, 0.38], [-0.95, 0.74], [0.9, belt + 0.02], [zb - 0.04, belt], [zb, 0.7], [zb - 0.1, 0.3], [zb - 0.3, sill], [zf + 0.1, sill]], -0.64, 0.64, RED, { bevel: 0.03 });
+  const nose = [zf + 0.1, 0.42], brow = [wf - 0.4, 0.86]; // the lamp slope
   for (const s of [-1, 1]) {
-    const X = s < 0 ? [-W + 0.12, -0.55] : [0.55, W - 0.12];
-    prism(g, [[wf + r + 0.06, 0.66], [0.9, belt], [wr - rr - 0.07, belt], ...arch(wr, rr, rr + 0.07, sill).slice(5), ...arch(wf, r, r + 0.06, sill).slice(0, 3)], X[0], X[1], RED, { bevel: 0.03 });
-    box(g, 0.36, 0.2, 0.3, RED, s * 0.74, sill + 0.02, zf + 0.26);
+    const X = s < 0 ? [-W, -0.58] : [0.58, W];
+    const top = [[zf + 0.08, 0.24], nose, brow, [wf - 0.08, 0.99], [wf + 0.12, 0.99], [-0.66, 0.87], [0.3, 0.85], [0.8, 1.0], [wr + 0.1, 1.03], [zb - 0.08, 0.95], [zb, 0.86], [zb - 0.02, 0.36], [zb - 0.12, sill + 0.06]];
+    prism(g, [...top, ...arch(wr, rr, rr + 0.06, sill), ...arch(wf, r, r + 0.06, sill), [zf + 0.16, sill]], X[0], X[1], RED, { bevel: 0.03 });
+    for (const z of [wf, wr]) box(g, 0.06, 0.56, 0.7, 0x101116, s * 0.67, 0.2, z); // dark wheel wells
+    prism(g, [...top, [zf + 0.16, sill]], s < 0 ? -0.65 : 0.565, s < 0 ? -0.565 : 0.65, RED, { bevel: 0.01 }); // inner wall
+    box(g, 0.1, 0.1, 1.4, BLK, s * (W - 0.03), 0.14, -0.02); // side skirt
+    // One intake ahead of the rear wheel.
+    const x0 = s * (W - 0.05), x1 = s * (W + 0.008);
+    hexa(g, [v3(x0, 0.4, 0.34), v3(x1, 0.4, 0.34), v3(x1, 0.4, 0.56), v3(x0, 0.4, 0.56), v3(x0, 0.7, 0.5), v3(x1, 0.7, 0.5), v3(x1, 0.7, 0.72), v3(x0, 0.7, 0.72)], BLK);
+    // Slim lamps set in the slope of the wings.
+    const at = (x, u) => v3(s * x, nose[1] + (brow[1] - nose[1]) * u, nose[0] + (brow[0] - nose[0]) * u);
+    const back = v3(s * 0.8, 0, 0);
+    panel(g, [at(0.66, 0.2), at(1.02, 0.42), at(1.02, 0.74), at(0.66, 0.46)], 0.015, BLK, back);
+    panel(g, [at(0.69, 0.27), at(0.99, 0.46), at(0.99, 0.67), at(0.69, 0.42)], 0.03, 0xfff3cf, back, { emissive: 0xffe2a0, emissiveIntensity: 1.2 });
+    box(g, 0.46, 0.13, 0.12, BLK, s * 0.66, 0.2, zf + 0.06); // front intakes
+    for (let i = 0; i < 2; i++) glow(g, 0.3, 0.055, s * 0.72, 0.6 + i * 0.085, zb + 0.03, 0xff2430, { emissive: 0xe0101c, emissiveIntensity: 0.9 });
   }
-  box(g, 1.7, 0.5, 2.6, 0x101116, 0, 0.18, 0.4);
-  for (const s of [-1, 1]) {
-    // Front wing: a blade rising over the wheel; rear haunch, wider.
-    hexa(g, [v3(s * 0.5, 0.3, zf + 0.04), v3(s * 0.9, 0.28, zf + 0.22), v3(s * W, 0.6, -0.72), v3(s * 0.5, 0.6, -0.72), v3(s * 0.52, 0.42, zf + 0.12), v3(s * 0.88, 0.45, zf + 0.34), v3(s * (W - 0.1), 0.85, -0.86), v3(s * 0.6, 0.8, -0.72)].map((q) => q), RED);
-    const X = s < 0 ? [-W - 0.05, -W + 0.2] : [W - 0.2, W + 0.05];
-    prism(g, [[0.36, 0.74], [0.86, belt + 0.06], [1.5, belt + 0.08], [zb - 0.02, belt], [zb - 0.02, 0.42], ...arch(wr, rr, rr + 0.07, sill + 0.1), [0.52, 0.34]], X[0], X[1], RED, { bevel: 0.05 });
-    flare(g, wf, r, r + 0.055, 0.07, W - 0.09, 0.08, RED, sill + 0.08);
-    // Door blade and the black intake ahead of the rear wheel.
-    hexa(g, [v3(s * (W - 0.13), 0.3, -0.78), v3(s * (W - 0.02), 0.3, -0.78), v3(s * (W + 0.0), 0.3, 0.56), v3(s * (W - 0.13), 0.3, 0.56), v3(s * (W - 0.16), 0.76, -0.8), v3(s * (W - 0.12), 0.76, -0.8), v3(s * (W - 0.16), 0.84, 0.4), v3(s * (W - 0.2), 0.84, 0.4)], RED);
-    hexa(g, [v3(s * (W - 0.1), 0.36, 0.26), v3(s * (W + 0.02), 0.36, 0.26), v3(s * (W + 0.03), 0.36, 0.62), v3(s * (W - 0.1), 0.36, 0.62), v3(s * (W - 0.12), 0.8, 0.44), v3(s * (W - 0.02), 0.74, 0.44), v3(s * (W + 0.03), 0.78, 0.66), v3(s * (W - 0.12), 0.8, 0.66)], BLK);
-    box(g, 0.14, 0.1, 1.5, BLK, s * (W - 0.03), 0.16, -0.0); // side skirt
-    // Slanted slit lamps on the nose.
-    const q = [v3(s * 0.46, 0.44, zf + 0.12), v3(s * 0.88, 0.47, zf + 0.34), v3(s * 0.86, 0.565, zf + 0.62), v3(s * 0.62, 0.52, zf + 0.4)];
-    panel(g, q, 0.03, BLK, v3(0, 0, -1));
-    const c = q.reduce((a, b) => a.add(b), v3(0, 0, 0)).multiplyScalar(0.25);
-    panel(g, q.map((a) => a.clone().lerp(c, 0.2).add(v3(0, 0.012, 0))), 0.04, 0xfff3cf, v3(0, 0, -1), { emissive: 0xffe2a0, emissiveIntensity: 1.2 });
-    box(g, 0.46, 0.13, 0.12, BLK, s * 0.56, 0.2, zf + 0.06); // front intakes
-    for (let i = 0; i < 2; i++) glow(g, 0.3, 0.055, s * 0.62, 0.6 + i * 0.085, zb + 0.0, 0xff2430, { emissive: 0xe0101c, emissiveIntensity: 0.9 });
-  }
+  doors(g, W - 0.004, sill + 0.12, 0.8, [-0.62, 0.26], 0.1, 0.7);
   // Splitter, rear black panel, diffuser, exhausts.
   hexa(g, [v3(-1.0, 0.1, zf + 0.28), v3(1.0, 0.1, zf + 0.28), v3(0.8, 0.1, zf - 0.12), v3(-0.8, 0.1, zf - 0.12), v3(-1.0, 0.16, zf + 0.28), v3(1.0, 0.16, zf + 0.28), v3(0.8, 0.16, zf - 0.12), v3(-0.8, 0.16, zf - 0.12)], BLK);
-  box(g, 1.7, 0.26, 0.06, BLK, 0, 0.55, zb - 0.02);
+  box(g, 1.94, 0.26, 0.06, BLK, 0, 0.55, zb);
   box(g, 1.7, 0.2, 0.24, BLK, 0, 0.2, zb - 0.12);
   for (const x of [-0.16, 0.16]) add(g, flat(new THREE.CylinderGeometry(0.08, 0.08, 0.16, 10)), STEEL, x, 0.38, zb + 0.02).rotation.x = Math.PI / 2;
-  // Hood creases and vents.
-  for (const s of [-1, 1]) hexa(g, [v3(s * 0.2, 0.47, -1.7), v3(s * 0.24, 0.47, -1.7), v3(s * 0.42, 0.7, -1.0), v3(s * 0.14, 0.7, -1.0), v3(s * 0.2, 0.485, -1.7), v3(s * 0.24, 0.485, -1.7), v3(s * 0.42, 0.735, -1.0), v3(s * 0.14, 0.735, -1.0)], BLK);
   house(g, { y0: 0.76, y1: 1.24, f0: -1.0, f1: -0.08, b0: 1.5, b1: 0.5, w0: 0.84, w1: 0.56, paint: RED, posts: [[0.5, 0.58]], cPost: 0.34, aPost: 0.05, back: 0.2, rail: 0.1, slab: 0.045 });
   // Engine louvres on the sloping back.
   for (let i = 0; i < 4; i++) box(g, 0.74, 0.03, 0.11, BLK, 0, 1.18 - i * 0.095, 0.72 + i * 0.2);
@@ -294,10 +287,10 @@ export function supercarV20() {
   }
   hexa(g, [v3(-1.07, 1.18, zb - 0.34), v3(1.07, 1.18, zb - 0.34), v3(1.07, 1.22, zb + 0.12), v3(-1.07, 1.22, zb + 0.12), v3(-1.07, 1.22, zb - 0.32), v3(1.07, 1.22, zb - 0.32), v3(1.07, 1.3, zb + 0.14), v3(-1.07, 1.3, zb + 0.14)], RED);
   for (const s of [-1, 1]) {
-    rim(g, s * (W - 0.15), wf, r, 0.34, { color: 0x7d838d, spokes: 5, face: 0.72 });
-    rim(g, s * (W - 0.15), wr, rr, 0.44, { color: 0x7d838d, spokes: 5, face: 0.72 });
+    rim(g, s * (W - 0.19), wf, r, 0.34, { color: 0x7d838d, spokes: 5, face: 0.72 });
+    rim(g, s * (W - 0.23), wr, rr, 0.42, { color: 0x7d838d, spokes: 5, face: 0.72 });
   }
-  g.userData.lamps = { head: [0.7, 0.52, zf + 0.2], tail: [0.62, 0.68, zb + 0.04] };
+  g.userData.lamps = { head: [0.84, 0.63, zf + 0.22], tail: [0.72, 0.68, zb + 0.06] };
   g.userData.belt = 0.8;
   bake(g);
   return scaled(g);
