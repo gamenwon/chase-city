@@ -206,7 +206,7 @@ if (does("high")) {
   const d = design.high(), total = d.dense.reduce((a, g) => a + g.index.count, 0) / 3;
   const panels = d.dense.map((g) => crisp(thin(g, Math.round((HIGH.panels[0] * g.index.count) / 3 / total), HIGH.panels[1])));
   const exact = thin(d.exact, ...HIGH.parts), wheels = d.wheels.map((w) => thin(w.geometry, ...HIGH.wheel));
-  const model = { id, ...(design.palette && { palette: design.palette }), ...(design.age && { age: design.age }), body: pack(join([...panels, exact])), glass: pack(thin(d.glass, Infinity, 0)), wheels: wheels.map(pack), axles: d.wheels.map((w) => ({ x: w.x, y: w.y, z: w.z })), lamps: d.lamps, plate: d.plate.rear };
+  const model = { id, ...(design.palette && { palette: design.palette }), ...(design.age != null && { age: design.age }), body: pack(join([...panels, exact])), glass: pack(thin(d.glass, Infinity, 0)), wheels: wheels.map(pack), axles: d.wheels.map((w) => ({ x: w.x, y: w.y, z: w.z })), lamps: d.lamps, plate: d.plate.rear };
   const text = `${NOTE}export default ${JSON.stringify(model)};\n`;
   fs.writeFileSync(new URL("high.js", DIR(id)), text);
   console.log("HIGH", panels.reduce((a, m) => a + n(m), 0) + n(exact) + wheels.reduce((a, w) => a + n(w) * 2, 0), "triangles,", kb(text));

@@ -239,7 +239,7 @@ export default {
   id: "super",
   // Yellow all over (accent: the aprons, cap: the wing), warmer than STARTER's.
   palette: { paint: 0xf28c00, accent: 0xf28c00, rim: 0xb9bbc0, cap: 0xf28c00 },
-  age: 0.72, // (younger than STARTER: less rust, the same scratches and dust)
+  age: 0, // (clean: no rust, scratches or dirt)
   bounds: { x: 1.04, y: [0, 2.08], z: [-1.68, 1.68], skip: [0.86, 0.93] },
   high() {
     const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));

@@ -65,6 +65,6 @@ img.src = vehicleImage("starter", "front34");
 ## MINI 시안 (검수 전)
 
 - 코드: `src/render/vehicles/mini/design.js`, 생성물 `mini/high.js` (약 41,500 삼각형). 다시 만들기: `CHROMIUM=/opt/pw-browsers/chromium node scripts/vehicle-assets.mjs mini high`
-- 빨간 차체, 크림색 지붕과 휠, 둥근 전조등 2개. 지붕 위에는 아무것도 없다. 짧은 보닛과 높은 창은 STARTER, SUPER와 같은 공통 규칙이다. 문의 번호 20은 자체 번호다.
+- 빨간 차체, 크림색 지붕과 휠, 둥근 전조등 2개. 녹, 긁힘, 때가 없는 깨끗한 외관(`age: 0`, SUPER도 같음). 지붕 위에는 아무것도 없다. 짧은 보닛과 높은 창은 STARTER, SUPER와 같은 공통 규칙이다. 문의 번호 20은 자체 번호다.
 - 2.8 m 길이로 만들고 게임에서는 0.66배로 쓴다(기존에 승인된 크기 1.3 × 1.8 m).
 - 전시용(HIGH)만 있다. MID, LOW는 디자인 승인 뒤에 만든다.

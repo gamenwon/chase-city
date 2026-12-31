@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { Sculpture, meshField, rmax, rmin, sdBox, mix, projector, strip, patch, cut, softBox, plate, lathe, tube, ball, outline, at } from "../sculpt.js";
 import { BLACK, KIT, WELL, TYRE, CHROME, STEEL, HIDE, S, V3, prof, sect, plan, plane, solid, poly2, run, swellRound, swell, flat, box, M } from "../planes.js";
 
-const CREAM = 0xf0e8d4;
+const CREAM = 0xf0e8d4, GLOSS = [0.32, 0, 1, 0]; // (freshly polished)
 const WHEELS = [{ z: -0.83, r: 0.27, width: 0.23, x: 0.765 }, { z: 0.84, r: 0.27, width: 0.23, x: 0.765 }];
 const arch = (w, g = 0) => {
   const R = w.r + 0.055 + g, p = [[w.z - R, -0.3]];
@@ -90,7 +90,7 @@ const dark = (sx, y, z) => {
 function dense() {
   const s = new Sculpture(), g = meshField(full, { x1: 0.98, y0: 0.09, y1: 2.1, z0: -1.36, z1: 1.34, cell: [0.0125, 0.0125, 0.0125] });
   const [inside, outside] = cut(g, dark), [body, roof] = cut(outside, (x, y) => y - ROOF);
-  s.parts.push(new Sculpture().add(inside, WELL, S.well).add(body, "paint", S.paint).add(roof, "cap", S.paint).geometry());
+  s.parts.push(new Sculpture().add(inside, WELL, S.well).add(body, "paint", GLOSS).add(roof, "cap", GLOSS).geometry());
   return s;
 }
 // The start number: plain angular strokes, "20".
@@ -103,7 +103,7 @@ function details() {
   };
   ring(D, WIN.door, M), ring(D, WIN.quarter, M), ring(F, WIN.screen), ring(R, WIN.rear);
   const line = (proj, pts, w, color, surf, lift = 0.008, opt = M) => s.add(strip(proj, run(pts, 0.06), w, { lift, round: lift * 0.4 }), color, surf, opt);
-  const seam = (proj, pts, opt = M) => s.add(strip(proj, run(pts, 0.03), 0.011, { lift: 0.003 }), WELL, S.well, opt);
+  const seam = (proj, pts, opt = M) => s.add(strip(proj, run(pts, 0.03), 0.0075, { lift: 0.003 }), WELL, S.well, opt);
   // Belt line, the gutter under the roof.
   line(D, [[-0.6, 0.922], [1.08, 0.94]], 0.016, CHROME, S.chrome);
   line(D, [[-0.4, ROOF], [0.98, ROOF]], 0.022, CHROME, S.chrome, 0.014), line(F, [[-0.61, ROOF], [0.61, ROOF]], 0.018, CHROME, S.chrome, 0.01, {}), line(R, [[-0.61, ROOF], [0.61, ROOF]], 0.018, CHROME, S.chrome, 0.01, {});
@@ -176,7 +176,7 @@ function glass() {
 export default {
   id: "mini",
   palette: { paint: 0xc01a14, accent: CREAM, rim: 0xeae2cf, cap: CREAM },
-  age: 0.62, // (used, not worn out)
+  age: 0, // (clean: no rust, scratches or dirt)
   bounds: { x: 1.04, y: [0, 2.08], z: [-1.46, 1.46], skip: [0.86, 0.98] },
   high() {
     const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));

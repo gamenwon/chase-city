@@ -26,7 +26,7 @@ function decode(part, palette, age = 1) {
   let o = at;
   for (let i = 0; i < n; i++, o += 4) {
     const s = raw[o], c = slots[s - 1];
-    if (s === 1) wear[i] = 2 - age;
+    if (s === 1 && age) wear[i] = 2 - age; // (age 0: a clean car, nothing on it)
     for (let j = 0; j < 3; j++) {
       const v = (raw[o + 1 + j] / 255) ** 2; // (stored as square roots: finer in the darks)
       col[i * 3 + j] = c ? [c.r, c.g, c.b][j] * v : v;
@@ -36,7 +36,7 @@ function decode(part, palette, age = 1) {
     const s = part.surfs[raw[o++]];
     surf.set(s, i * 4);
     // (What it is made of, for its age: wear.js.)
-    if (!wear[i] && !s[3] && s[0] < 1 && s[0] > 0.1) wear[i] = s[1] > 0.4 ? 2 : 3;
+    if (age && !wear[i] && !s[3] && s[0] < 1 && s[0] > 0.1) wear[i] = s[1] > 0.4 ? 2 : 3;
   }
   const g = new THREE.BufferGeometry();
   attribute(g, "position", pos, 3), attribute(g, "normal", nor, 3), attribute(g, "color", col, 3), attribute(g, "aSurf", surf, 4), attribute(g, "aWear", wear, 1);
@@ -48,7 +48,7 @@ function geometry(id, palette) {
   if (!geometries.has(key)) {
     const d = models.get(id), pal = { ...PALETTE, ...d.palette, ...palette };
     if (palette?.paint != null && palette.cap == null) pal.cap = palette.paint;
-    geometries.set(key, { body: decode(d.body, pal, d.age), glass: decode(d.glass, pal), wheels: d.wheels.map((w) => { const r = decode(w, pal); return [r, mirrored(r)]; }) });
+    geometries.set(key, { body: decode(d.body, pal, d.age), glass: decode(d.glass, pal), wheels: d.wheels.map((w) => { const r = decode(w, pal, d.age); return [r, mirrored(r)]; }) });
   }
   return geometries.get(key);
 }
