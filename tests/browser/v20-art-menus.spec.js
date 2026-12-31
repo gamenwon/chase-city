@@ -24,20 +24,22 @@ test("title -> CAR: buy, SELECT saves the car and comes back; no run starts", as
   await page.locator("#tp-car").click();
   await expect(page.locator("#garage")).toBeVisible();
   await expect(page.locator("#garage-ok")).toHaveText("SELECTED");
-  // Not enough coins: says so and offers the shop, whose back is this car.
+  // Not enough coins: says what it takes and what is missing; the page stays.
   await page.locator('#garage-cars [data-vehicle="armored"]').click();
   await expect(page.locator("#garage-ok")).toContainText("BUY 3,000");
   await page.locator("#garage-ok").click();
   await expect(page.locator("#shop-confirm-text")).toContainText("550");
   await expect(page.locator("#garage-license")).toBeDisabled();
+  await expect(page.locator("#shop-confirm-price")).toHaveText("3,000");
+  await expect(page.locator("#shop-confirm-balance")).toHaveText("2,450");
+  await expect(page.locator("#shop-confirm-ok")).toHaveText("OK");
+  await expect(page.locator("#shop-confirm-cancel")).toBeHidden();
   await page.locator("#shop-confirm-ok").click();
   await expect(page.locator("#shop-confirm")).toBeHidden();
-  await expect(page.locator("#shop-page")).toBeVisible();
-  await expect(page.locator("#shop-list .shop-card")).toHaveCount(4);
-  await expect(page.locator("#shop-list .shop-card").first()).toHaveAttribute("data-kind", "pass");
-  await page.locator("#shop-back").click();
   await expect(page.locator("#shop-page")).toBeHidden();
+  await expect(page.locator("#garage")).toBeVisible();
   await expect(page.locator("#gp-class")).toHaveText("ARMORED");
+  expect(await page.evaluate(() => [window.__CHASE__.progress.credits, window.__CHASE__.progress.data.vehicles?.owned.includes("armored") ?? false])).toEqual([2450, false]);
   // SUPER: the price and the balance, CANCEL, then BUY.
   await page.locator('#garage-cars [data-vehicle="super"]').click();
   await page.locator("#garage-ok").click();
@@ -97,6 +99,7 @@ test("PRACTICE: free driving at once, nothing saved; EXIT is the title", async (
   await page.locator("#tp-play").click();
   await page.locator("#map-ok").click();
   await expect(page.locator("#home-map h2")).toHaveText("DOWNTOWN");
+  expect(await page.evaluate(() => { const d = window.__CHASE__.sim.mission.definition; return !!(d.training || d.licence); })).toBe(false);
   await expect(page.locator("#home-missions .hm-card[aria-current]")).toHaveCount(1);
 });
 
@@ -143,11 +146,13 @@ for (const [w, h] of [[390, 844], [360, 640], [844, 390], [1100, 740], [1920, 10
     await page.locator("#opt-close").click();
     await page.locator("#tp-shop").click();
     await fits("#shop-page", ["#shop-back", '[data-buy="pass"]', '[data-buy="repair"]', '[data-buy="exclusive"]', '[data-ad="exclusive"]']);
+    await expect(page.locator("#shop-list .shop-card")).toHaveCount(4);
+    await expect(page.locator("#shop-list .shop-card").first()).toHaveAttribute("data-kind", "pass");
     expect(await page.evaluate(() => { const l = document.querySelector("#shop-list"); return l.scrollHeight - l.clientHeight; }), "one page").toBeLessThanOrEqual(1);
     await page.locator("#shop-back").click();
     await page.locator("#tp-play").click();
     await fits("#map-page", ["#map-back", "#map-ok", '#map-list [data-map="downtown"]']);
     await page.locator("#map-ok").click();
-    await fits("#home", ["#home-back", "#home-pause", "#home-prev", "#home-next", "#home-license", "#start"]);
+    await fits("#home", ["#home-back", "#home-pause", "#home-prev", "#home-next", "#home-vehicle", "#home-license", "#start"]);
     expect(errors).toEqual([]);
   });

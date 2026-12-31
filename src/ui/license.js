@@ -7,7 +7,7 @@
 //                 opened, and the next step
 //   updateCoach   during one: what to do now (top centre, in the place of
 //                 the mission card)
-import { AREAS, AREA_LABEL, COURSES, courseOpen, courseTitles, licenceView } from "../game/license.js";
+import { AREAS, AREA_LABEL, COURSES, courseTitles, licenceView } from "../game/license.js";
 import { icon } from "./icons.js";
 import { VEHICLE_CLASS, LICENSE_STATE } from "./menus.js";
 
@@ -49,7 +49,7 @@ export class LicencePage {
   }
   show(id) {
     this.car = id;
-    const s = this.state(id), open = courseOpen(id), earned = s.state === "earned";
+    const s = this.state(id), earned = s.state === "earned";
     $("license-img").src = thumb(id);
     $("license-class").textContent = VEHICLE_CLASS[id] || id;
     $("license-focus").textContent = COURSES[id]?.focus || "";
@@ -61,18 +61,16 @@ export class LicencePage {
         b.type = "button";
         b.className = `lp-area${s[a] ? " done" : ""}`;
         b.dataset.area = a;
-        b.disabled = !open;
-        b.innerHTML = `<span class="lp-ic">${icon(a === "driving" ? "drive" : "star")}</span><strong>${AREA_LABEL[a]}</strong><span class="lp-go">${s[a] ? icon("check") : open ? icon("play") : ""}</span><ol></ol>`;
+        b.innerHTML = `<span class="lp-ic">${icon(a === "driving" ? "drive" : "star")}</span><strong>${AREA_LABEL[a]}</strong><span class="lp-go">${icon(s[a] ? "check" : "play")}</span><ol></ol>`;
         b.querySelector("ol").append(...courseTitles(id, a).map((t) => Object.assign(document.createElement("li"), { textContent: t })));
         b.setAttribute("aria-label", `${AREA_LABEL[a]} 연습${s[a] ? " (완료)" : ""}`);
         b.addEventListener("click", () => this.onStart(id, [a]));
         return b;
       }),
     );
-    $("license-note").textContent = !open ? "이 차의 연습 코스는 준비 중입니다. 라이센스 없이도 바로 플레이할 수 있습니다." : earned ? "취득한 뒤에도 자유롭게 다시 연습할 수 있습니다." : "두 영역을 마치면 취득합니다. 라이센스 없이도 바로 플레이할 수 있습니다.";
+    $("license-note").textContent = earned ? "취득한 뒤에도 자유롭게 다시 연습할 수 있습니다." : "두 영역을 마치면 취득합니다. 라이센스 없이도 바로 플레이할 수 있습니다.";
     const go = $("license-start");
-    go.disabled = !open;
-    go.textContent = !open ? "준비 중" : earned ? "다시 연습" : s.driving || s.item ? "이어서 연습" : "START";
+    go.textContent = earned ? "다시 연습" : s.driving || s.item ? "이어서 연습" : "START";
     this.page.hidden = false;
     document.body.classList.add("in-menu");
   }
@@ -105,7 +103,7 @@ export function updateCoach(sim, onMood = null) {
   const box = $("coach");
   box.hidden = !v;
   document.body.classList.toggle("practicing", !!v);
-  if (v?.item) document.body.dataset.coachItem = v.item;
+  if (v?.item) document.body.dataset.coachItem = v.item === "repair" || v.item === "shield" ? v.item : "clear"; // (the third slot's button, whatever the car's own item)
   else delete document.body.dataset.coachItem;
   if (!v) return;
   $("coach-kicker").textContent = v.kicker;

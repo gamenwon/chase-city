@@ -1,95 +1,15 @@
-// Licences (game/license.js): the car licence's short tasks, the four
-// mission exams with every car, what is saved, and older saves.
+// Licences (game/license.js): PRACTICE, the four mission exams with every
+// car, what is saved, and older saves. (The courses: license-courses.)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Simulation } from "../src/game/simulation.js";
 import { MISSIONS, getMission } from "../src/game/missions.js";
 import { PLAYER_LINEUP } from "../src/game/vehicles.js";
 import { MODE_IDS } from "../src/game/modes.js";
-import { Progress, PROGRESS_KEY } from "../src/game/progress.js";
+import { Progress } from "../src/game/progress.js";
 import { Economy } from "../src/game/economy.js";
-import { mapGenerator } from "../src/world/maps.js";
-import { generateTraining } from "../src/world/training.js";
-import { angleDelta } from "../src/game/config.js";
 import { DEV_CONFIG } from "../src/game/dev-config.js";
-import { random } from "../scripts/autoplay.js";
-import { AREAS, COURSES, EXAMS, CAR_LICENSE, PRACTICE, examId, examReward, licences, carLicence, recordCarAreas, modeLicence, modeOpen, recordExam, licenceView, courseTitles, courseOpen } from "../src/game/license.js";
-
-const make = (mission, vehicle = "starter", seed = 1, areas) => {
-  const s = new Simulation(generateTraining(), { mission: "trainDrive", vehicle, city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed) });
-  s.licenceAreas = areas;
-  s.reset(mission, vehicle);
-  s.start();
-  return s;
-};
-const store = (data) => {
-  const m = new Map(data ? [[PROGRESS_KEY, JSON.stringify(data)]] : []);
-  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) };
-};
-const steer = (s, t, slack = s.slack || 0.05) => {
-  const d = angleDelta(Math.atan2(-(t.x - s.player.x), -(t.z - s.player.z)), s.player.angle);
-  return { left: d > slack, right: d < -slack };
-};
-// A plain driver: to the next arrow; uses the item a task asks for.
-function driver(s) {
-  const L = s.licence, task = L.tasks?.[L.index], p = s.player;
-  if (task && L.phase === "run") {
-    if (task.item === "repair") s.useItem("repair");
-    if (task.item === "shield" && p.z < 12 && s.elapsed > s.shieldUntil) s.useItem("shield");
-    if (task.item === "clear" && p.x > -9 && p.x < 0 && s.items.clear.count === 3) s.useItem("clear");
-  }
-  const c = s.checkpoints.find((q) => !q.passed);
-  return c ? steer(s, c) : {};
-}
-function play(s, drive, max = 120) {
-  let f = 0;
-  for (; f < max * 60 && !s.result; f++) s.update(1 / 60, drive(s));
-  return f / 60;
-}
-
-test("the STARTER course: both areas in 30-60 s, every task first time, no coins, nothing hurt", () => {
-  const s = make(CAR_LICENSE);
-  const seen = new Set();
-  const t = play(s, (q) => (seen.add(licenceView(q).title), driver(q)));
-  assert.equal(s.result, "success", `${JSON.stringify(s.licence.done)} ${s.licence.note}`);
-  assert.equal(s.licence.retries, 0);
-  assert.equal(seen.size, 6);
-  assert.ok(t >= 25 && t <= 60, `${t.toFixed(1)} s`);
-  assert.equal(s.runCoins, 0);
-  assert.equal(s.credits, 0);
-  assert.equal(s.city.traffic.filter((c) => c.spot?.licence).length <= 4, true, "no cars of earlier tasks left");
-});
-
-test("one area alone; a failed task starts again at once, only that one", () => {
-  const s = make(CAR_LICENSE, "starter", 1, ["driving"]);
-  assert.equal(s.licence.tasks.length, 3);
-  // Straight ahead into the parked cars / past the arrows: the 2nd task fails.
-  play(s, (q) => (q.licence.index === 1 ? {} : driver(q)), 30);
-  assert.equal(s.result, null);
-  assert.equal(s.licence.index, 1, "still the same task");
-  assert.ok(s.licence.retries >= 2);
-  assert.deepEqual(s.licence.done, ["driving:steer"]);
-  play(s, driver, 60);
-  assert.equal(s.result, "success");
-});
-
-test("ITEM: hitting without SHIELD and CLEAR from too far do not pass", () => {
-  const s = make(CAR_LICENSE, "starter", 1, ["item"]);
-  play(s, (q) => { if (q.licence.index === 0) q.useItem("repair"); return q.checkpoints.length ? steer(q, q.checkpoints[0]) : {}; }, 14);
-  assert.equal(s.licence.index, 1);
-  assert.ok(s.licence.retries >= 1);
-  let early = false, hint = null;
-  play(s, (q) => {
-    if (q.licence.index === 2 && q.licence.phase === "run") {
-      if (!early) early = q.useItem("clear").ok;
-      hint ??= q.licence.note;
-      return driver(q);
-    }
-    return driver(q);
-  }, 60);
-  assert.ok(early && /가까이/.test(hint), "told to go closer");
-  assert.equal(s.result, "success");
-});
+import { AREAS, EXAMS, CAR_LICENSE, PRACTICE, examId, examReward, licences, carLicence, recordCarAreas, modeLicence, modeOpen, recordExam, licenceView } from "../src/game/license.js";
+import { make, store, steer, driver, play } from "./license-drive.mjs";
 
 test("PRACTICE never ends by itself and pays nothing", () => {
   const s = make(PRACTICE);
@@ -139,7 +59,7 @@ for (const mode of MODE_IDS)
     }
     times.sort((a, b) => a - b);
     t.diagnostic(`${mode}: ${times.map((x) => x.toFixed(0)).join(" ")}`);
-    assert.ok(times[7] <= 30 && times.at(-1) <= 40, `median ${times[7].toFixed(1)} s, longest ${times.at(-1).toFixed(1)} s`);
+    assert.ok(times[7] <= 30 && times.at(-1) <= 30, `median ${times[7].toFixed(1)} s, longest ${times.at(-1).toFixed(1)} s`);
   });
 
 test("the mission list itself is unchanged; exams and practice are found by id only", () => {
@@ -148,6 +68,8 @@ test("the mission list itself is unchanged; exams and practice are found by id o
     assert.equal(getMission(id).id, id);
   }
   assert.throws(() => getMission("nope"));
+  assert.equal(Object.keys(EXAMS).sort().join(), [...MODE_IDS].sort().join());
+  assert.equal(DEV_CONFIG.unlockModes, false);
 });
 
 test("a new save: four modes locked, an exam opens its own one, reward once", () => {
@@ -197,10 +119,15 @@ test("car licence: both areas, either order; per car; locked while not owned", (
   assert.equal(carLicence(p, "mini").state, "none");
 });
 
-test("every car has a course listed; only the STARTER's is open", () => {
-  for (const v of PLAYER_LINEUP) for (const a of AREAS) assert.equal(courseTitles(v, a).length, 3);
-  assert.deepEqual(PLAYER_LINEUP.filter(courseOpen), ["starter"]);
-  assert.equal(Object.keys(EXAMS).sort().join(), [...MODE_IDS].sort().join());
-  assert.equal(DEV_CONFIG.unlockModes, false);
-  assert.equal(Object.keys(COURSES).length, 5);
+test("a save with the 12th round's CHAOS records and the licences: each keeps the other's part", () => {
+  const chaos = { downtown: { plays: 2, clears: 0, escapes: 1, best: { score: 900 }, byVehicle: {}, records: { score: 900, combo: 7, escapeLevel: 3 }, vehicleRecords: { mini: { score: 900 } } } };
+  const p = new Progress(store({ version: 1, credits: 40, chaos, lastMission: "chaosMode" }));
+  recordCarAreas(p, "mini", AREAS, 3);
+  recordExam(p, "target", 4);
+  const q = new Progress(p.storage);
+  assert.deepEqual(q.data.chaos.downtown.records, chaos.downtown.records);
+  assert.deepEqual(q.data.chaos.downtown.vehicleRecords, chaos.downtown.vehicleRecords);
+  assert.equal(q.data.version, 1);
+  assert.equal(carLicence(q, "mini").state, "earned");
+  assert.equal(modeLicence(q, "coin"), "open", "played before licences");
 });

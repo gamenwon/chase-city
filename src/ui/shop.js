@@ -104,19 +104,19 @@ export class Shop {
   }
   // The confirmation. bill: { price, balance, vehicle?, title? } shows the
   // price and the balance (a car: its picture, "UNLOCK SUPER"); a balance
-  // that is too small says so and only closes, or (onShort, a car) offers
-  // the shop. cancel: the second button's word.
-  ask(title, text, ok, run, bill = null, { cancel = "CANCEL", onShort = null } = {}) {
+  // that is too small says how many are missing and only
+  // closes: no coins are sold, so nothing else is offered. cancel: the second button's word.
+  ask(title, text, ok, run, bill = null, { cancel = "CANCEL" } = {}) {
     const short = bill && bill.balance < bill.price;
-    this.pending = short ? onShort : run;
+    this.pending = short ? null : run;
     const t = $("shop-confirm-title");
     t.textContent = bill?.vehicle ? `UNLOCK ${CLASS[bill.vehicle] || getVehicle(bill.vehicle).name}` : title;
     t.classList.toggle("ko", !bill?.vehicle);
     $("shop-confirm-text").textContent = short ? `코인이 ${N(bill.price - bill.balance)}개 부족합니다.` : text;
     $("shop-confirm-text").classList.toggle("bad", !!short);
-    $("shop-confirm-ok").textContent = short ? (onShort ? "SHOP" : "OK") : ok;
+    $("shop-confirm-ok").textContent = short ? "OK" : ok;
     $("shop-confirm-cancel").textContent = cancel;
-    $("shop-confirm").classList.toggle("short", !!short && !onShort);
+    $("shop-confirm").classList.toggle("short", !!short);
     $("shop-confirm-img").hidden = !bill?.vehicle;
     if (bill?.vehicle) $("shop-confirm-img").src = thumb(bill.vehicle);
     $("shop-confirm-bill").hidden = !bill;

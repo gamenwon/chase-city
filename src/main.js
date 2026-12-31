@@ -146,11 +146,8 @@ const menus = new Menus({
 });
 function buyVehicle(id) {
   const price = economy.price(id) ?? 0, bill = { vehicle: id, price, balance: economy.points };
-  // (Short of coins: the shop - from the car's page, and back to it.)
-  if (economy.points < price) {
-    const onCarPage = !menus.garage.hidden;
-    return shop.ask("", "코인이 부족합니다.", "OK", () => {}, bill, { onShort: () => (onCarPage ? menus.openCarShop(id) : menus.go("shop")) });
-  }
+  // (Short of coins: ask() only says how many it takes and how many are
+  // missing; the page stays where it is.)
   shop.ask("", "구매한 차량은 계속 보유합니다.", "BUY", () => {
     if (!economy.buyVehicle(id).ok) return;
     ui.setWallet(progress.credits);
@@ -804,7 +801,6 @@ function payCoins() {
 }
 // A run just ended: pay the reward once, record it, show the result.
 function finishRun() {
-  if (practice) return finishPractice();
   const success = sim.result === "success";
   // (Training: the lesson's reward is paid on its first clear only; it
   // stays replayable, coins picked up are paid every time.)
@@ -1171,9 +1167,9 @@ function frame(ms) {
           document.body.classList.add("busted");
           setTimeout(() => {
             if (state === "over" && sim.runNumber === run && sim.result)
-              finishRun();
+              practice ? finishPractice() : finishRun();
           }, 900);
-        } else finishRun();
+        } else practice ? finishPractice() : finishRun();
         break;
       }
     }

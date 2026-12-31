@@ -81,8 +81,7 @@ export class Menus {
     $("tp-practice").addEventListener("click", () => this.cb.onPractice?.());
     $("map-ok").addEventListener("click", () => this.enterMap());
     fillIcons();
-    // (Back: the title, or the car it was opened from - short of coins.)
-    $("shop-back").addEventListener("click", () => (this.shopFrom ? this.closeCarShop() : this.go("title")));
+    $("shop-back").addEventListener("click", () => this.go("title"));
     $("tp-settings").addEventListener("click", () => this.showOptions(this.sound, "home"));
     $("map-back").addEventListener("click", () => this.go("title"));
     $("home-back").addEventListener("click", () => this.go("maps"));
@@ -149,8 +148,6 @@ export class Menus {
     // or null; whether the run in play is a practice (its EXIT's words).
     this.exam = null;
     this.practice = false;
-    // The car whose page opened the shop (short of coins), or null.
-    this.shopFrom = null;
     $("dev-close")?.addEventListener("click", () => this.toggleDev(false));
     $("dev-open")?.addEventListener("click", () => this.toggleDev(true));
   }
@@ -500,19 +497,6 @@ export class Menus {
     const lic = this.cb.carLicence?.(id) || "none", b = $("garage-license");
     b.innerHTML = licenseLabel(lic);
     b.disabled = lic === "locked";
-  }
-  // Short of coins on a car's page: the shop over it, and back to that car.
-  openCarShop(id) {
-    this.shopFrom = id;
-    this.garage.hidden = true;
-    this.shop.show();
-  }
-  closeCarShop() {
-    const id = this.shopFrom;
-    this.shopFrom = null;
-    this.shop.hide();
-    this.garage.hidden = false;
-    this.pickVehicle(id);
   }
   // A car just bought (main.js): the page it was bought on, up to date.
   bought(id) {

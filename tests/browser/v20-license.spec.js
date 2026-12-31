@@ -18,10 +18,10 @@ const drive = (page) =>
     const s = window.__CHASE__.sim, p = s.player;
     for (let f = 0; f < 60 * 120 && !s.result; f++) {
       const L = s.licence, t = L.tasks?.[L.index];
-      if (t && L.phase === "run") {
-        if (t.item === "repair") s.useItem("repair");
-        if (t.item === "shield" && p.z < 12 && s.elapsed > s.shieldUntil) s.useItem("shield");
-        if (t.item === "clear" && p.x > -9 && p.x < 0 && s.items.clear.count === 3) s.useItem("clear");
+      if (t?.item && L.phase === "run" && s.items[t.item].count === 3) {
+        const near = Math.min(...[...L.st.cars, ...L.st.blocks].map((c) => Math.hypot(c.x - p.x, c.z - p.z)));
+        const now = { repair: true, shield: near < 22, clear: near < 10, giant: near < 24, bulldozer: near < 28 }[t.item] ?? s.elapsed - L.st.from > 2.7;
+        if (now) s.useItem(t.item);
       }
       const c = s.checkpoints.find((x) => !x.passed) || s.mission.definition.guide?.(s) || s.target;
       let d = c ? Math.atan2(-(c.x - p.x), -(c.z - p.z)) - p.angle : 0;
@@ -108,6 +108,44 @@ test("CAR: the STARTER licence, one area then the other; back on that car's page
   await expect(page.locator("#garage")).toBeVisible();
 });
 
+test("the four other cars: bought, their own licence at once (its item's button marked), back on that car, PLAY with it", async ({ page }) => {
+  test.setTimeout(420000);
+  await title(page);
+  await page.evaluate(() => { const g = window.__CHASE__; g.progress.data.credits = 20000; g.progress.save(); });
+  await page.locator("#tp-car").click();
+  for (const [id, name, item] of [["super", "SUPER", "bomb"], ["mini", "MINI", "decoy"], ["monster", "MONSTER", "giant"], ["armored", "ARMORED", "bulldozer"]]) {
+    await page.locator(`#garage-cars [data-vehicle="${id}"]`).click();
+    await expect(page.locator("#garage-license")).toBeDisabled();
+    await page.locator("#garage-ok").click();
+    await page.locator("#shop-confirm-ok").click(); // BUY
+    await page.locator("#shop-confirm-ok").click(); // LICENSE
+    await expect(page.locator("#license-class")).toHaveText(name);
+    await page.locator("#license-start").click();
+    await running(page);
+    expect(await page.evaluate(() => [window.__CHASE__.sim.vehicleId, window.__CHASE__.sim.licence.tasks.length, window.__CHASE__.sim.licence.tasks.at(-1).item])).toEqual([id, 6, item]);
+    // (On to its own item: the third button is marked while it is asked for.)
+    await page.evaluate(() => { const L = window.__CHASE__.sim.licence; L.done = L.tasks.slice(0, 5).map((t) => `${t.area}:${t.id}`); L.index = 4; L.phase = "ok"; L.until = 0; });
+    await expect(page.locator("body")).toHaveAttribute("data-coach-item", "clear");
+    await expect(page.locator("#coach-title")).toHaveText(item.toUpperCase());
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#items [data-item="clear"]')).outlineStyle)).toBe("solid");
+    expect(await drive(page)).toBe("success");
+    await expect(page.locator("#license-done-title")).toHaveText("라이센스 취득!", { timeout: 60000 });
+    await page.locator("#license-done-ok").click();
+    await expect(page.locator("#gp-class")).toHaveText(name);
+    await expect(page.locator("#garage-license")).toContainText("취득 완료");
+  }
+  const d = await data(page);
+  expect(Object.keys(d.licenses.vehicles).sort()).toEqual(["armored", "mini", "monster", "super"]);
+  await page.locator("#garage-ok").click();
+  await page.locator("#tp-play").click();
+  await page.locator("#map-ok").click();
+  await expect(page.locator("#home-vehicle-class")).toHaveText("ARMORED");
+  await page.locator('#home-missions [data-mission="chaosMode"]').click();
+  await page.locator("#start").click();
+  await running(page);
+  expect(await page.evaluate(() => { const s = window.__CHASE__.sim; return [s.vehicleId, s.missionId, !!s.licence?.tasks && !!s.mission.definition.licence, s.items.bulldozer.count]; })).toEqual(["armored", "chaosMode", false, 3]);
+});
+
 test("a save from before licences: every mode open, everything kept; a car bought leads to its licence page", async ({ page }) => {
   test.setTimeout(240000);
   const old = { version: 1, credits: 2000, missions: { coinRush: { plays: 2, clears: 1, bestTime: 41 } }, vehicles: { owned: ["starter"], selected: "starter" }, lastMission: "trainDrive", lastMap: "downtown", paidRuns: [] };
@@ -127,7 +165,8 @@ test("a save from before licences: every mode open, everything kept; a car bough
   await page.locator("#shop-confirm-ok").click();
   await page.locator("#shop-confirm-ok").click(); // (LICENSE)
   await expect(page.locator("#license-page")).toBeVisible();
-  await expect(page.locator("#license-start")).toBeDisabled(); // (its course is not made yet)
+  await expect(page.locator("#license-start")).toHaveText("START");
+  await expect(page.locator("#license-areas li")).toHaveCount(6);
   await page.locator("#license-back").click();
   await expect(page.locator("#gp-class")).toHaveText("MINI");
   await page.locator("#garage-ok").click();
