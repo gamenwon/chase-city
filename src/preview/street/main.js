@@ -227,6 +227,6 @@ if (testing) bench(tools, testing, query).catch((e) => (console.error(e), parent
 else {
   sim.start(), restart();
   ui = panel(tools);
-  apply({ preset: PRESETS[query.get("preset")] ? query.get("preset") : "standard", zoom: 1.2, night: query.has("night"), ...(query.get("car") && { car: query.get("car") }) }).then(() => (ui.changed(), requestAnimationFrame(frame)));
+  tools.ready = apply({ preset: PRESETS[query.get("preset")] ? query.get("preset") : "standard", zoom: 1.2, night: query.has("night"), ...(query.get("car") && { car: query.get("car") }) }).then(() => (ui.changed(), requestAnimationFrame(frame)));
 }
 if (import.meta.env.DEV) window.__STREET__ = tools;

@@ -6,6 +6,7 @@ const open = async (page, query = "") => {
   await page.goto(`/street.html${query}`);
   await page.waitForFunction(() => window.__STREET__, null, { timeout: 90000 });
   await page.waitForSelector(".bar");
+  await page.evaluate(() => window.__STREET__.ready); // (its pictures loaded, the look in place)
 };
 
 test("the same drive ends the same in every look", async ({ page }) => {
