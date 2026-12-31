@@ -1,8 +1,8 @@
-// MINI proposal (in review, not approved): the small nimble one. STARTER's
+// MINI (approved): the small nimble one. STARTER's
 // family - tall exaggerated glasshouse, a stub of a bonnet, small wheels -
 // in a rounder two-box body: red with a cream roof, two big round lamps and
 // nothing on the roof. CHASE CITY's own design, no real car, brand or race.
-// Modelled at 2.76 m; the game's approved size is 0.66 of that (stage.js).
+// Modelled at 2.76 m; its size in the game is 0.66 of that (scale).
 // Metres, front is -z, wheels on y = 0. Visual only.
 import * as THREE from "three";
 import { Sculpture, meshField, rmax, rmin, sdBox, mix, projector, strip, patch, cut, softBox, plate, lathe, tube, ball, outline, at } from "../sculpt.js";
@@ -173,13 +173,34 @@ function glass() {
   s.add(flat(swell(WIN.screen, g), (x, y) => [x, y, screenZ(y) + in_], fn), c, S.glass), s.add(flat(swell(WIN.rear, g), (x, y) => [x, y, rearZ(y) - in_], rn), c, S.glass);
   return s.geometry();
 }
+const LAMPS = { head: [LAMP[0], LAMP[1], -1.36], tail: [0.7, 0.6, 1.34] };
 export default {
   id: "mini",
+  scale: 0.66,
   palette: { paint: 0xc01a14, accent: CREAM, rim: 0xeae2cf, cap: CREAM },
   age: 0, // (clean: no rust, scratches or dirt)
   bounds: { x: 1.04, y: [0, 2.08], z: [-1.46, 1.46], skip: [0.86, 0.98] },
   high() {
     const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));
-    return { dense: dense().occlude(full).parts, exact: details().occlude(full).geometry(), glass: glass(), wheels, lamps: { head: [LAMP[0], LAMP[1], -1.36], tail: [0.7, 0.6, 1.34] }, plate: { rear: [0, 0.6, 1.32] } };
+    return { dense: dense().occlude(full).parts, exact: details().occlude(full).geometry(), glass: glass(), wheels, lamps: LAMPS, plate: { rear: [0, 0.6, 1.32] } };
+  },
+  // The in-game models: STARTER's method, bumpers and mirrors as parts of
+  // their own. fine: for MID.
+  low(fine) {
+    const field = (x, y, z) => rmax(skin(x, y, z), -well(x, y, z), 0.004);
+    const ends = fine ? [[0.875, 1.21], [0.8, 1.315], [0.6, 1.385], [0.3, 1.412], [0, 1.42]] : [[0.875, 1.21], [0.62, 1.38], [0, 1.42]];
+    const bar = [...ends, ...ends.slice(0, -1).reverse().map(([x, z]) => [-x, z])], blade = [...bar, ...bar.slice().reverse().map(([x, z]) => [x, z - 0.075])];
+    const N = fine ? 14 : 8, disc = Array.from({ length: N }, (_, i) => [Math.cos(((i + 0.5) / N) * 2 * Math.PI) * 0.082, Math.sin(((i + 0.5) / N) * 2 * Math.PI) * 0.082]);
+    return {
+      shell: meshField(field, { x1: 0.98, y0: 0.09, y1: 2.1, z0: -1.36, z1: 1.34, cell: [0.02, 0.02, 0.02] }),
+      parts: [
+        ...[1, -1].flatMap((e) => [{ mesh: at(plate(blade.map(([x, z]) => [x, z * e]), 0.09, "y", fine ? 0.02 : 0), 0, 0.305, 0), color: "chrome" }, { at: [0.36, 0.325, 1.4 * e], size: [0.062, 0.17, 0.07], color: "chrome" }]),
+        { mesh: at(plate(disc, 0.055, "z", fine ? 0.014 : 0), 0.955, 1.045, -0.57), both: true, color: "chrome" }, { at: [0.88, 0.97, -0.57], size: [0.1, 0.03, 0.03], color: "chrome" },
+      ],
+      hidden: (x, y, z) => well(Math.abs(x), y, z) < 0.012 && Math.abs(x) < 0.86,
+      wheel: { r: WHEELS[0].r, width: WHEELS[0].width, front: 0.72 },
+      axles: WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z })),
+      lamps: LAMPS,
+    };
   },
 };

@@ -21,7 +21,7 @@ import { replay, REPLAY } from "./replay.js";
 import { bench } from "./bench.js";
 import { stress, weaken, STRESS } from "./stress.js";
 import { loadHigh } from "../../render/vehicles/high.js";
-import { MINI_SCALE } from "../starter/stage.js";
+import { GAME_SCALE } from "../starter/stage.js";
 import { panel } from "./panel.js";
 
 const query = new URLSearchParams(location.search), testing = query.get("bench");
@@ -48,7 +48,7 @@ sim.cameraRig = view.cameraRig;
 view.attachLocations(sim);
 const gameRatio = R.getPixelRatio();
 
-export const state = { preset: "old", night: false, drive: false, zoom: 1, size: 1, hull: false, outer: "low", tier: "auto", ...PRESETS.old };
+export const state = { preset: "old", night: false, drive: false, zoom: 1, size: 1, hull: false, outer: "low", vehicle: "starter", tier: "auto", ...PRESETS.old };
 const post = new Post(R), raw = R.render.bind(R);
 let look = null, hero = null, fx = null, set = null, dt = 0, tier = null, lamps = null;
 R.info.autoReset = false;
@@ -80,19 +80,20 @@ view.addPoliceCar = () => {
   const car = slimPolice(view, look.env);
   return view.scene.add(car), car;
 };
-// Display models in review, at the size they have in the game.
-const PROPOSALS = { super: 1, mini: MINI_SCALE };
+// (Every vehicle can be looked at on the road; the driving stays STARTER's,
+// so the scripted drives compare.)
 view.starterProposal = (design) => {
   const night = view.tod === "night", env = state.on && state.env ? look.env : view.gfx.env;
-  if (PROPOSALS[design]) {
-    // (The proposal, to see it on the road; its driving is STARTER's here.)
+  const id = state.vehicle;
+  if (design === "old") return view.gfx.vehicle(id);
+  if (design === "retro-high" && id !== "starter") {
     const H = view.starterHigh, M = (view.superMaterial ||= H.sculptMaterial(H.glossEnvironment(R)));
     (M.envMapIntensity = night ? 0.3 : 0.6);
-    const car = H.buildHigh(design, { material: M });
-    return car.scale.setScalar(PROPOSALS[design]), car;
+    const car = H.buildHigh(id, { material: M });
+    return car.scale.setScalar(GAME_SCALE[id] || 1), car;
   }
-  if (design === "mid") { const car = buildMid("starter", { env }); return car.traverse((o) => o.isMesh && o.material.userData.env && (o.material.envMapIntensity = night ? 0.8 : 0.85)), car; }
-  const car = proposal(design);
+  if (design === "mid") { const car = buildMid(id, { env }); return car.traverse((o) => o.isMesh && o.material.userData.env && (o.material.envMapIntensity = night ? 0.8 : 0.85)), car; }
+  const car = proposal(design, id);
   if (state.on && state.env) car.traverse((o) => { if (o.isMesh && o.material.envMap) (o.material.envMap = env), (o.material.envMapIntensity = design === "retro" ? 0.6 : 0.75), (o.material.needsUpdate = true); });
   return car;
 };
@@ -124,14 +125,13 @@ export async function apply(next) {
   if (next.preset && next.preset !== state.preset) next = { ...PRESETS[next.preset], tier: "auto", ...next };
   const now = { ...state, ...next };
   if (now.on) await prepare();
-  if (now.car === "high") await view.loadStarterDesign("retro-high");
-  if (PROPOSALS[now.car]) await view.loadStarterDesign("retro-high"), await loadHigh(now.car);
+  if (now.car === "high") await view.loadStarterDesign("retro-high"), await loadHigh(now.vehicle);
   if (now.car === "low") await view.loadStarterDesign("retro");
-  if (now.car === "mid") await loadMid("starter");
+  if (now.car === "mid") await loadMid(now.vehicle);
   if (me !== wanted && !("preset" in next)) return;
   const was = { ...state };
   Object.assign(state, now);
-  view.starterDesign = { old: null, high: "retro-high", low: "retro", mid: "mid", super: "super", mini: "mini" }[state.car], (view.playerModelId = null);
+  view.starterDesign = { old: state.vehicle === "starter" ? null : "old", high: "retro-high", low: "retro", mid: "mid" }[state.car], (view.playerModelId = null);
   if (state.night !== was.night) sim.fixedTimeOfDay = sim.timeOfDay = state.night ? "night" : "day";
   if (state.on !== was.on || state.police !== was.police) {
     for (const m of view.police) view.scene.remove(m);

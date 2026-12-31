@@ -18,7 +18,8 @@ const ATTR = [0.004, 0.004, 0.004, 0.001, 0.001, 0.001, 0.002, 0.01];
 // Triangles and the most a surface may move (m).
 const HIGH = { panels: [16000, 0.001], parts: [10000, 0.0005], wheel: [2200, 0.0012] };
 // (LOW_TRIANGLES / LOW_TEXTURE: to compare other budgets.)
-const LOW = { triangles: +process.env.LOW_TRIANGLES || 900, error: 0.045, texture: +process.env.LOW_TEXTURE || 320 };
+const LOW = { triangles: +process.env.LOW_TRIANGLES || 900, total: 1040, // (with its parts; the wheels add 448)
+  error: 0.045, texture: +process.env.LOW_TEXTURE || 320 };
 // MID: a finer shell with real wheels and panes; HIGH's relief comes from a picture of its normals.
 const MID = { triangles: 3600, error: 0.009, wheel: 420, texture: 512 };
 const ROOT = new URL("../", import.meta.url), DIR = (id) => new URL(`src/render/vehicles/${id}/`, ROOT);
@@ -114,12 +115,12 @@ class LowMesh {
     Object.assign(this, { layout, hidden, faces: [], round: new Map() });
   }
   static key = (p) => p.map((q) => Math.round(q * 1e4) || 0).join();
-  tri(a, b, c, swatch = null, uv = null) {
+  tri(a, b, c, swatch = null, uv = null, set = "") {
     const u = b.map((q, i) => q - a[i]), v = c.map((q, i) => q - a[i]);
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], w = Math.hypot(...n);
     if (w < 1e-9) return;
     const mid = [0, 1, 2].map((i) => (a[i] + b[i] + c[i]) / 3), f = { p: [a, b, c], n: n.map((q) => q / w), w, swatch, uv };
-    f.view = swatch || uv ? null : this.hidden(...mid) ? null : facing(this.layout.views, f.n);
+    f.view = swatch || uv ? null : !set && this.hidden(...mid) ? null : facing(this.layout.views, f.n, set);
     if (!uv && !f.view) f.swatch ||= "dark";
     this.faces.push(f);
     for (const p of f.p) { const k = LowMesh.key(p); this.round.has(k) ? this.round.get(k).push(f) : this.round.set(k, [f]); }
@@ -138,10 +139,20 @@ class LowMesh {
     });
     return out;
   }
-  box({ at: [x, y, z], size: [w, h, d], color }) {
-    for (const sx of [1, -1]) {
+  // A part: a box, or a mesh of the design's own. color: a plain swatch;
+  // none: drawn from the pictures (set "kit-": the kit's own).
+  part({ mesh, both, color, set, ...box }) {
+    if (!mesh) return this.box({ color, set, ...box });
+    const p = mesh.attributes.position, ix = mesh.index?.array || Array.from({ length: p.count }, (_, i) => i);
+    for (const s of both ? [1, -1] : [1]) for (let i = 0; i < ix.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => [p.getX(ix[i + k]) * s, p.getY(ix[i + k]), p.getZ(ix[i + k])]);
+      s > 0 ? this.tri(a, b, c, color, null, set) : this.tri(a, c, b, color, null, set);
+    }
+  }
+  box({ at: [x, y, z], size: [w, h, d], color, set }) {
+    for (const sx of x ? [1, -1] : [1]) {
       const P = (i) => [sx * x + ((i & 1 ? 1 : -1) * w) / 2, y + ((i & 2 ? 1 : -1) * h) / 2, z + ((i & 4 ? 1 : -1) * d) / 2];
-      for (const [a, b, c, e] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 4, 6, 2], [1, 3, 7, 5], [2, 6, 7, 3], [0, 1, 5, 4]]) this.tri(P(a), P(b), P(c), color), this.tri(P(a), P(c), P(e), color);
+      for (const [a, b, c, e] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 4, 6, 2], [1, 3, 7, 5], [2, 6, 7, 3], [0, 1, 5, 4]]) this.tri(P(a), P(b), P(c), color, null, set), this.tri(P(a), P(c), P(e), color, null, set);
     }
   }
 }
@@ -157,7 +168,7 @@ function packLow({ pos, nor, uv, idx }) {
   return { v: n, i: idx.length, scale, data: buf.toString("base64") };
 }
 function lowModel(design, budget = LOW) {
-  const d = design.low(), layout = atlasLayout(design.bounds), body = new LowMesh(layout, d.hidden);
+  const d = design.low(!!budget.wheel), extra = { ...(design.scale && { scale: design.scale }), ...(d.sizes && { sizes: d.sizes }) }, layout = atlasLayout(design.bounds), body = new LowMesh(layout, d.hidden);
   // (Its two halves joined along the middle: no slit to see through. Only
   // the points in use may be left, or the simplifier holds the join fixed.)
   const from = d.shell.attributes.position.array, points = [], first = new Map();
@@ -166,11 +177,12 @@ function lowModel(design, budget = LOW) {
     if (!first.has(k)) first.set(k, points.length / 3), points.push(...p);
     return first.get(k);
   });
-  const P = new Float32Array(points);
-  const [idx, error] = MeshoptSimplifier.simplify(I, P, 3, budget.triangles * 3, budget.error, ["ErrorAbsolute"]);
+  for (const p of d.parts) body.part(p);
+  // (The shell gets what the parts leave of the budget.)
+  const P = new Float32Array(points), room = Math.min(budget.triangles, (budget.total ?? Infinity) - body.faces.length);
+  const [idx, error] = MeshoptSimplifier.simplify(I, P, 3, room * 3, budget.error, ["ErrorAbsolute"]);
   const at = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
   for (let i = 0; i < idx.length; i += 3) body.tri(at(idx[i]), at(idx[i + 1]), at(idx[i + 2]));
-  for (const p of d.parts) body.box(p);
   // The wheel: a tread, a rounded shoulder, a flat face with everything
   // drawn on it (its hub a little proud), a plain back.
   const wheel = new LowMesh(layout), { r, width, front } = d.wheel, h = width / 2, N = 14, ring = (x, q) => Array.from({ length: N }, (_, i) => [x, Math.cos((i / N) * 2 * Math.PI) * q, Math.sin((i / N) * 2 * Math.PI) * q]);
@@ -191,10 +203,10 @@ function lowModel(design, budget = LOW) {
       wheel.tri(a, b, c, nx / l > 0.25 ? null : "tyre", nx / l > 0.25 ? [flat(a), flat(b), flat(c)] : null);
     }
     const panes = pack(thin(h.glass, Infinity, 0)), b = body.mesh(), w = wheel.mesh(40);
-    return { body: b, wheel: w, error, model: { id: design.id, body: packLow(b), wheel: packLow(w), glass: panes, axles: d.axles, lamps: d.lamps } };
+    return { body: b, wheel: w, error, model: { id: design.id, body: packLow(b), wheel: packLow(w), glass: panes, axles: d.axles, lamps: d.lamps, ...extra } };
   }
   const b = body.mesh(), w = wheel.mesh(50);
-  return { body: b, wheel: w, error, model: { id: design.id, body: packLow(b), wheel: packLow(w), axles: d.axles, lamps: d.lamps } };
+  return { body: b, wheel: w, error, model: { id: design.id, body: packLow(b), wheel: packLow(w), axles: d.axles, lamps: d.lamps, ...extra } };
 }
 
 // ------------------------------------------------------------------- main
@@ -225,7 +237,7 @@ if (only.includes("mid")) {
 }
 if (does("atlas") || does("images") || only.includes("mid")) {
   const { createServer } = await import("vite"), { chromium } = createRequire(import.meta.url)("@playwright/test");
-  const server = await createServer({ root: new URL(".", ROOT).pathname, configFile: false, logLevel: "error", define: { __BUILD_COMMIT__: '"tool"' }, server: { host: "127.0.0.1", port: 5290, hmr: false }, optimizeDeps: { include: ["three"] } });
+  const server = await createServer({ root: new URL(".", ROOT).pathname, configFile: false, logLevel: "error", define: { __BUILD_COMMIT__: '"tool"' }, server: { host: "127.0.0.1", port: +process.env.TOOL_PORT || 5290, hmr: false }, optimizeDeps: { include: ["three"] } });
   await server.listen();
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {

@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { loadHigh, buildHigh, sculptMaterial, glossEnvironment } from "../render/vehicles/high.js";
 import { bakeMaterials } from "../render/vehicles/material.js";
-import { atlasLayout } from "../render/vehicles/atlas.js";
+import { atlasLayout, uncut } from "../render/vehicles/atlas.js";
 import { IMAGE_VIEWS, FRAME } from "../render/vehicles/images.js";
 
 const gl = (extra) => new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, ...extra });
@@ -91,7 +91,7 @@ export async function atlas(id, bounds, size, type = "image/webp") {
   renderer.setSize(S, S, false);
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.setScissorTest(true);
-  const scene = new THREE.Scene(), mats = bakeMaterials(bounds.skip), car = buildHigh(id, { material: mats.car });
+  const scene = new THREE.Scene(), mats = bakeMaterials(bounds), car = buildHigh(id, { material: mats.car });
   scene.add(car);
   const inner = car.children[0], wheels = car.userData.wheels, spare = wheels.find((w) => w.position.x > 0);
   car.traverse((o) => { if (o.isMesh && o.material.map) o.material = mats.plate(o.material.map); });
@@ -105,11 +105,12 @@ export async function atlas(id, bounds, size, type = "image/webp") {
     renderer.setClearColor(0x000000, 0);
     renderer.setScissor(0, 0, S, S), renderer.clear();
     for (const [name, v] of Object.entries(views)) {
-      const wheel = name === "wheel", cam = new THREE.OrthographicCamera(-v.w / 2, v.w / 2, v.h / 2, -v.h / 2, 0.1, 20);
+      const wheel = name === "wheel", kit = name.startsWith("kit-"), cam = new THREE.OrthographicCamera(-v.w / 2, v.w / 2, v.h / 2, -v.h / 2, 0.1, 20);
       const f = new THREE.Vector3(...v.f), c = new THREE.Vector3(...v.c);
       cam.up.set(...v.u), cam.position.copy(c).addScaledVector(f, -8), cam.lookAt(c);
       for (const w of wheels) w.visible = wheel && w === spare;
-      for (const o of inner.children) if (o.isMesh) o.visible = !wheel;
+      for (const o of inner.children) if (o.isMesh) o.visible = kit ? o.material === mats.car : !wheel;
+      mats.kit.value = kit ? 1 : 0;
       const at = spare.position.clone();
       if (wheel) spare.position.set(0, 0, 0);
       const box = [v.x * S, S - (v.y + v.h * v.s) * S, v.w * v.s * S, v.h * v.s * S];
@@ -161,7 +162,7 @@ export async function normals(id, bounds, size, type = "image/webp") {
   await loadHigh(id);
   const renderer = gl({ antialias: true });
   renderer.setSize(S, S, false), renderer.setScissorTest(true);
-  const material = new THREE.ShaderMaterial({ vertexShader: "varying vec3 n; varying vec3 p; void main() { n = normal; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }", fragmentShader: `varying vec3 n; varying vec3 p; void main() { if (abs(p.x) > ${bounds.skip[0]} && p.y > ${bounds.skip[1]}) discard; gl_FragColor = vec4(normalize(n) * .5 + .5, 1.); }` });
+  const material = new THREE.ShaderMaterial({ uniforms: { uKit: { value: 0 } }, vertexShader: "varying vec3 n; varying vec3 p; void main() { n = normal; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }", fragmentShader: `uniform float uKit; varying vec3 n; varying vec3 p; void main() { ${uncut(bounds, "p")} gl_FragColor = vec4(normalize(n) * .5 + .5, 1.); }` });
   const scene = new THREE.Scene(), car = buildHigh(id, { material: sculptMaterial(null) }), inner = car.children[0];
   scene.add(car);
   for (const w of car.userData.wheels) w.visible = false;
@@ -170,6 +171,7 @@ export async function normals(id, bounds, size, type = "image/webp") {
   inner.updateMatrixWorld(true);
   for (const [name, v] of Object.entries(views)) {
     if (name === "wheel") continue;
+    material.uniforms.uKit.value = name.startsWith("kit-") ? 1 : 0;
     const cam = new THREE.OrthographicCamera(-v.w / 2, v.w / 2, v.h / 2, -v.h / 2, 0.1, 20), f = new THREE.Vector3(...v.f), c = new THREE.Vector3(...v.c);
     cam.up.set(...v.u), cam.position.copy(c).addScaledVector(f, -8), cam.lookAt(c);
     const box = [v.x * S, S - (v.y + v.h * v.s) * S, v.w * v.s * S, v.h * v.s * S];

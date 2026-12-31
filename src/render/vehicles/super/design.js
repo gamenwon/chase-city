@@ -1,4 +1,4 @@
-// SUPER proposal (in review, not approved): the fast one. STARTER's angular
+// SUPER (approved): the fast one. STARTER's angular
 // retro language, slammed to the road: a very short bonnet with the engine
 // standing out of it, an exaggerated tall glasshouse, wide square hips, an
 // air dam and a big hoop wing. CHASE CITY's own design, no real car or brand.
@@ -240,9 +240,35 @@ export default {
   // Yellow all over (accent: the aprons, cap: the wing), warmer than STARTER's.
   palette: { paint: 0xf28c00, accent: 0xf28c00, rim: 0xb9bbc0, cap: 0xf28c00 },
   age: 0, // (clean: no rust, scratches or dirt)
-  bounds: { x: 1.04, y: [0, 2.08], z: [-1.68, 1.68], skip: [0.86, 0.93] },
+  bounds: { x: 1.04, y: [0, 2.08], z: [-1.68, 1.68], skip: [0.86, 0.93], kit: { x: 0.3, y: [0.81, 1.35], z: [-1.48, -0.79] }, apart: [{ x: 0.86, y: [0.86, 1.7], z: [1.0, 1.7] }] },
   high() {
     const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));
     return { dense: dense().occlude(full).parts, exact: details().occlude(full).geometry(), glass: glass(), wheels, lamps: LAMPS, plate: { rear: [0, 0.6, 1.425] } };
+  },
+  // The in-game models: STARTER's method, with the engine and the wing as
+  // parts of their own. fine: for MID.
+  low(fine) {
+    const skirt = (f, end) => (x, y, z) => Math.max(f(x, y, z), end(z)), damFront = skirt(apron(0.045, (q) => q + 1.27, 0.42), (z) => z + 1.27), damRear = skirt(apron(0.045, (q) => 1.26 - q, 0.47), (z) => 1.26 - z);
+    const field = (x, y, z) => Math.min(rmax(skin(x, y, z), -well(x, y, z), 0.004), sill(x, y, z), damFront(x, y, z), damRear(x, y, z));
+    // Outlines (x, y) of the blower's two drums and of the belt.
+    const drums = [[-0.214, 0.93], [-0.214, 1.03], [-0.16, 1.112], [0.16, 1.112], [0.214, 1.03], [0.214, 0.93], [0.16, 0.8], [-0.16, 0.8]], belt = [[-0.05, 0.8], [-0.078, 0.9], [-0.06, 1.02], [0.024, 1.07], [0.108, 1.02], [0.126, 0.9], [0.1, 0.8]];
+    const b = fine ? 0.012 : 0, kit = (g) => ({ mesh: g, set: "kit-" }), pipe = lathe([[0.072, -0.12], [0.072, 0.078], [0.001, 0.078]], fine ? 14 : 6, "z");
+    const wing = [[1.24, 1.455], [1.6, 1.5], [1.63, 1.545], [1.6, 1.56], [1.26, 1.525]], leg = [[1.02, 0.83], [1.36, 0.83], [1.62, 1.44], [1.62, 1.53], [1.27, 1.5], [1.36, 1.44], [1.21, 1.02]];
+    return {
+      shell: meshField(field, { x1: 1.02, y0: 0.05, y1: 2.08, z0: -1.62, z1: 1.54, cell: [0.02, 0.02, 0.02] }),
+      parts: [
+        kit(at(plate(drums, 0.52, "z", b), 0, 0, -1.066)), kit(at(plate(belt, 0.11, "z", b), 0, 0, -1.414)),
+        kit(box(0.27, 0.14, 0.44, 0, 1.15, -1.055, 0.001)), ...(fine ? [-1.188, -0.933] : [-1.0605]).map((z) => kit(softBox(0.492, 0.13, fine ? 0.24 : 0.494, b).translate(0, 1.262, z))),
+        { mesh: at(plate(leg, 0.075, "x", b), 0.66, 0, 0), both: true, color: "paint" }, { mesh: plate(wing, 1.4, "x", b), color: "paint" }, { at: [0, 1.578, 1.615], size: [1.3, 0.05, 0.02], color: "dark" },
+        { at: [0, 0.066, -1.47], size: [1.8, 0.022, 0.32], color: "dark" },
+        { mesh: at(pipe, 0.42, 0.19, 1.48), both: true, color: "chrome" },
+        { at: [0.93, 0.965, -0.52], size: [0.15, 0.1, 0.12], color: "dark" }, { at: [0.84, 0.905, -0.52], size: [0.1, 0.03, 0.05], color: "dark" },
+      ],
+      hidden: (x, y, z) => well(Math.abs(x), y, z) < 0.012 && Math.abs(x) < 0.87,
+      wheel: { r: WHEELS[0].r, width: WHEELS[0].width, front: 0.76 },
+      sizes: WHEELS.map((w) => [w.width / WHEELS[0].width, w.r / WHEELS[0].r]),
+      axles: WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z })),
+      lamps: LAMPS,
+    };
   },
 };

@@ -4,7 +4,11 @@
 import * as THREE from "three";
 import { bytes, head, tail, attribute, mirrored, assemble } from "./unpack.js";
 
-const LOAD = { starter: () => import("./starter/low.js") };
+const LOAD = {
+  starter: () => import("./starter/low.js"),
+  super: () => import("./super/low.js"),
+  mini: () => import("./mini/low.js"),
+};
 export const LOW_VEHICLES = Object.freeze(Object.keys(LOAD));
 const models = new Map();
 
@@ -27,6 +31,8 @@ export function lowMaterial(map, env = null) {
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(.62, .12, lowGloss);");
   };
   m.customProgramCacheKey = () => "vehicleLow1";
+  // (A copy keeps its shader: the decoy car fades one.)
+  m.clone = () => Object.assign(lowMaterial(map, m.envMap), { envMapIntensity: m.envMapIntensity });
   return m;
 }
 export async function loadLow(id) {
@@ -56,7 +62,7 @@ export function buildLow(id, { env = null, night = false } = {}) {
     m.castShadow = m.receiveShadow = true;
     return m;
   };
-  const car = assemble({ body: [mesh(d.geometry.body)], wheel: (i, s) => mesh(d.geometry.wheel[s > 0 ? 0 : 1]), axles: d.axles, lamps: d.lamps });
+  const car = assemble({ body: [mesh(d.geometry.body)], wheel: (i, s) => mesh(d.geometry.wheel[s > 0 ? 0 : 1]), axles: d.axles, lamps: d.lamps, sizes: d.sizes, scale: d.scale });
   car.userData.level = "low";
   return car;
 }

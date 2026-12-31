@@ -1,4 +1,5 @@
 // Look of the sculpted cars: what they reflect and their one material.
+import { uncut } from "./atlas.js";
 import * as THREE from "three";
 import { WEAR, wearTexture, WEAR_VERTEX, WEAR_HEAD, WEAR_COLOR } from "./wear.js";
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -59,15 +60,15 @@ export function glassMaterial(env, opacity = 0.5) {
 // The same car without any light, for the LOW model's texture
 // (src/dev/vehicle-studio.js): its plain colour, age included, or (gloss
 // = 1) how glossy it is, as grey.
-export function bakeMaterials([x, y] = [9, 9]) {
-  const gloss = { value: 0 }, car = sculptMaterial(null);
+export function bakeMaterials(bounds) {
+  const gloss = { value: 0 }, kit = { value: 0 }, car = sculptMaterial(null);
   const make = car.onBeforeCompile;
   car.onBeforeCompile = (s) => {
     make(s);
-    s.uniforms.uGloss = gloss;
+    s.uniforms.uGloss = gloss, (s.uniforms.uKit = kit);
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uGloss;")
-      .replace("#include <opaque_fragment>", `if (abs(vCarP.x) > ${x.toFixed(3)} && vCarP.y > ${y.toFixed(3)}) discard;
+      .replace("#include <common>", "#include <common>\nuniform float uGloss;\nuniform float uKit;")
+      .replace("#include <opaque_fragment>", `${uncut(bounds, "vCarP")}
   vec3 plain = diffuseColor.rgb * (1. + vSurf.w) * mix(1., .8, vSurf.y);
   float shine = clamp(vSurf.y * .75 + vSurf.z * .35 * (1. - vSurf.y) + vSurf.w, 0., .8) * (1. - max(wRust, wDull));
   gl_FragColor = vec4(uGloss > .5 ? vec3(shine) : plain, 1.);`)
@@ -79,5 +80,5 @@ export function bakeMaterials([x, y] = [9, 9]) {
   const glass = flat({ transparent: true, depthWrite: false }, "gl_FragColor = uGloss > .5 ? vec4(1.) : vec4(.075, .085, .09, .62);");
   const beyond = flat({ side: THREE.BackSide }, "gl_FragColor = uGloss > .5 ? vec4(1.) : vec4(.2, .2, .215, 1.);");
   car.userData.panes = () => glass;
-  return { car, glass, gloss, beyond, plate: (map) => flat({ uniforms: { map: { value: map } } }, "gl_FragColor = uGloss > .5 ? vec4(vec3(.1), 1.) : linearToOutputTexel(texture2D(map, vUv2));") };
+  return { car, glass, gloss, kit, beyond, plate: (map) => flat({ uniforms: { map: { value: map } } }, "gl_FragColor = uGloss > .5 ? vec4(vec3(.1), 1.) : linearToOutputTexel(texture2D(map, vUv2));") };
 }

@@ -29,7 +29,7 @@ import { RepairRenderer } from "./repairs.js";
 import { separatePlates } from "./hp-plate.js";
 import { ChaosRenderer } from "./chaos.js";
 import { TOON_MODELS, policeSuv } from "./toon-vehicles.js";
-import { loadLow, buildLow } from "./vehicles/low.js";
+import { loadLow, buildLow, LOW_VEHICLES } from "./vehicles/low.js";
 import { look, setLook, sizeVehicle } from "./view-test.js";
 import { PLAYER_MODELS, policeCar as cartoonPolice, policeArmored } from "./cartoon.js";
 import { BuildingCellsRenderer } from "./cells.js";
@@ -156,7 +156,7 @@ export class CityRenderer {
     this.itemFx = new ItemEffects(this.scene);
     // Vehicle-exclusive items: bomb, decoy car, giant, blade (the decoy is
     // the same model as the player's MINI).
-    this.abilityFx = new AbilityEffects(this.scene, (id) => (this.gfx.on && this.gfx.vehicle(id)) || (PLAYER_MODELS[id] || TOON_MODELS[id] || playerCar)());
+    this.abilityFx = new AbilityEffects(this.scene, (id) => (this.newModel(id) && this.starterProposal(this.newModel(id), id)) || (this.gfx.on && this.gfx.vehicle(id)) || (PLAYER_MODELS[id] || TOON_MODELS[id] || playerCar)());
     this.roadEvents = new RoadEventsRenderer(this.scene);
     this.officers = new OfficerRenderer(this.scene);
     this.cityLife = new CityLifeRenderer(this.scene);
@@ -387,8 +387,8 @@ export class CityRenderer {
     if (this.playerModelId === id) return;
     this.playerModelId = id;
     const old = this.player;
-    const proposal = id === "starter" && this.starterDesign;
-    this.player = proposal ? this.starterProposal(proposal) : (this.gfx.on && this.gfx.vehicle(id)) || make();
+    const proposal = this.newModel(id);
+    this.player = proposal ? this.starterProposal(proposal, id) : (this.gfx.on && this.gfx.vehicle(id)) || make();
     this.night.playerLamps = proposal ? this.player.children[0].userData.lamps : null;
     // (The model's own approved size, e.g. the MINI at 0.672: GIANT and any
     // other size change multiply it, never replace it.)
@@ -422,11 +422,15 @@ export class CityRenderer {
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld(true);
   }
-  // A STARTER proposal (render/vehicles): look only, nothing in the game
+  // Which of the new looks this vehicle has, if any.
+  newModel(id) {
+    return (this.starterDesign === "retro" ? LOW_VEHICLES.includes(id) : id === "starter") && this.starterDesign;
+  }
+  // The new vehicle models (render/vehicles): look only, nothing in the game
   // rules reads the model.
-  starterProposal(design) {
+  starterProposal(design, id = "starter") {
     const night = this.tod === "night";
-    if (design === "retro") return buildLow("starter", { env: this.gfx.env, night });
+    if (design === "retro") return buildLow(id, { env: this.gfx.env, night });
     const H = this.starterHigh; // (compared in review only)
     H.material ||= H.sculptMaterial(H.glossEnvironment(this.renderer));
     H.material.envMapIntensity = H.material.userData.env * (night ? 0.35 : 1);
@@ -446,7 +450,7 @@ export class CityRenderer {
     this.playerModelId = null; // (rebuilt on the next frame)
   }
   async loadStarterDesign(design) {
-    if (design === "retro") await loadLow("starter");
+    if (design === "retro") await Promise.all(LOW_VEHICLES.map(loadLow));
     if (design !== "retro-high") return;
     this.starterHigh ||= { ...(await import("./vehicles/high.js")) };
     await this.starterHigh.loadHigh("starter");

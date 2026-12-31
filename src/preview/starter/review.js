@@ -2,17 +2,17 @@
 // alone or beside the current STARTER (same camera, light and ground),
 // the display pictures, and all of it in the real game (starter-drive.html).
 import * as THREE from "three";
-import { Stage, makeRenderer, loadCars, loadProposal, triangles, CARS as STARTER_CARS, SUPER_CARS, MINI_CARS, VIEWS, aim } from "./stage.js";
+import { Stage, makeRenderer, loadCars, loadCar, triangles, CARS as STARTER_CARS, VIEWS, aim } from "./stage.js";
 import { MODELS } from "./measure-models.js";
 import { IMAGE_VIEWS, vehicleImage } from "../../render/vehicles/images.js";
 
 const $ = (s) => document.querySelector(s), press = (b, on) => b.setAttribute("aria-pressed", String(on));
-// (?car=super, ?car=mini: the design proposals, on the same stage.)
-const ID = new URLSearchParams(location.search).get("car"), CAR = { super: { name: "SUPER", cars: SUPER_CARS, back: 2.1 }, mini: { name: "MINI", cars: MINI_CARS, back: 1.6 } }[ID], CARS = CAR?.cars || STARTER_CARS;
+// (?car=super, ?car=mini: the other vehicles, on the same stage.)
+const ID = new URLSearchParams(location.search).get("car"), CAR = { super: { name: "SUPER", back: 2.1 }, mini: { name: "MINI", back: 0.6 } }[ID], CARS = CAR ? ["old", "high", "low"].map((l) => `${ID}-${l}`) : STARTER_CARS;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const NOTE = CAR ? { high: "전시용 시안입니다. 주행 모습은 그래픽 테스트 구역의 세부 설정에서 차량 모델을 시안으로 바꿔 확인합니다.", pair: "기존 차량, 새 시안, STARTER가 같은 카메라, 조명, 거리로 함께 돌아갑니다. 크기 비율은 게임 안과 같습니다." } : {
+const NOTE = {
   high: "전시용 모델입니다. 끌어서 돌리고, 휠이나 두 손가락으로 확대합니다.",
-  low: "인게임용 모델입니다. 가까이 보면 단순하지만, 게임에서는 작게만 보입니다.",
+  low: "인게임용 모델입니다. 가까이 보면 단순하지만, 게임에서는 작게만 보입니다." + (CAR ? " 주행 모습은 그래픽 테스트 구역의 세부 설정 → 차량에서 확인합니다." : ""),
   pair: "세 대가 같은 카메라, 조명, 거리로 함께 돌아갑니다.",
   size: "A 기존 그대로, B 모든 차량 125%, C 모든 차량 115%와 카메라 110%. 주행 중에도 바로 바꿀 수 있습니다. 화면 좌우를 누르거나 ← → 키로 방향을 바꿉니다.",
   images: "상점, 차량 선택, 해금 화면에 쓸 투명 배경 이미지입니다. 배경색을 바꿔 확인할 수 있습니다.",
@@ -50,7 +50,7 @@ function draw() {
   if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
   const s = renderer.getSize(new THREE.Vector2());
   if (s.x !== w || s.y !== h) renderer.setSize(w, h, false);
-  const ids = mode === "pair" ? CARS : [CAR ? ID : mode], N = ids.length, stack = ids.length > 1 && w < h * 1.15;
+  const ids = mode === "pair" ? CARS : [CAR ? `${ID}-${mode}` : mode], N = ids.length, stack = ids.length > 1 && w < h * 1.15;
   $("#names").classList.toggle("stack", stack);
   renderer.setScissorTest(true);
   ids.forEach((id, i) => {
@@ -172,7 +172,7 @@ $("#spin").onclick = () => setSpin(!spin);
 const TITLE = { front34: "대표 (front34)", rear34: "뒤 3/4 (rear34)", side: "측면 (side)", front: "정면 (front)", rear: "후면 (rear)", card: "목록용 (card)" };
 for (const [name, title] of Object.entries(TITLE)) {
   const f = document.createElement("figure"), box = document.createElement("div"), cap = document.createElement("figcaption"), [w, h] = IMAGE_VIEWS[name].size;
-  const img = (v) => Object.assign(document.createElement("img"), { src: vehicleImage("starter", v, "./"), alt: v === name ? `STARTER ${title}` : "", width: w, height: h, loading: "lazy" });
+  const img = (v) => Object.assign(document.createElement("img"), { src: vehicleImage(CAR ? ID : "starter", v, "./"), alt: v === name ? `${CAR?.name || "STARTER"} ${title}` : "", width: w, height: h, loading: "lazy" });
   if (name === "front34") f.className = "main", box.append(img("front34-shadow"));
   box.append(img(name));
   cap.textContent = `${title}, ${w}×${h}`;
@@ -243,17 +243,16 @@ new ResizeObserver(() => ((dirty = true), fitGame())).observe($("main"));
 
 press($("#spin"), spin), press($('[data-view=quarter]'), !spin), gameButtons(), setMode("high");
 if (CAR) {
-  document.title = $("h1").textContent = `${CAR.name} 디자인 시안`;
-  $("#status").textContent = "시안 1, 검수 전";
-  for (const m of ["low", "images", "game", "size"]) $(`[data-mode=${m}]`).hidden = true;
-  $("[data-mode=high]").textContent = `${CAR.name} 시안`;
-  [`기존 ${CAR.name}`, `${CAR.name} 시안`, "STARTER"].forEach((n, i) => ($("#names").children[i].textContent = n));
+  document.title = $("h1").textContent = `${CAR.name} 차량`;
+  $("#status").textContent = "디자인 승인, 인게임 모델 검수";
+  for (const m of ["game", "size"]) $(`[data-mode=${m}]`).hidden = true;
+  $("#names").children[0].textContent = `기존 ${CAR.name}`;
   canvas.setAttribute("aria-label", `${CAR.name} 3D 모델. 끌거나 방향키로 돌리고, 휠이나 + − 키로 확대합니다.`);
 }
 try {
   renderer = makeRenderer(canvas);
   stage = new Stage(renderer);
-  await (CAR ? loadProposal(ID) : loadCars());
+  await (CAR ? loadCar(ID) : loadCars());
   const n = (id) => Math.round(triangles(stage.car(id)).triangles).toLocaleString("ko-KR");
   document.querySelectorAll("#names span").forEach((s, i) => (s.textContent += ` · ${n(CARS[i])}`));
   $("#loading").hidden = true;

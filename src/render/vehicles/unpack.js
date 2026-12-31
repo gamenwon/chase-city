@@ -28,7 +28,9 @@ export function mirrored(geo) {
 // The shape the renderer expects of a player model: outer group > inner
 // group (userData.lamps) > meshes; the wheels are groups that spin and
 // steer (userData.wheels).
-export function assemble({ body, wheel, axles, lamps }) {
+// sizes: [width, radius] of each axle's wheels, if they are not all alike.
+// scale: the size in the game, if it is not the one it was modelled at.
+export function assemble({ body, wheel, axles, lamps, sizes, scale = 1 }) {
   const outer = new THREE.Group(), inner = new THREE.Group(), wheels = [];
   outer.add(inner);
   inner.add(...body);
@@ -37,12 +39,16 @@ export function assemble({ body, wheel, axles, lamps }) {
       const q = new THREE.Group();
       q.position.set(s * w.x, w.y, w.z);
       q.rotation.order = "YXZ";
-      q.add(wheel(i, s));
+      const m = wheel(i, s);
+      if (sizes) m.scale.set(sizes[i][0], sizes[i][1], sizes[i][1]);
+      q.add(m);
       inner.add(q);
       wheels.push(q);
     }
   });
   outer.userData.wheels = inner.userData.wheels = wheels;
-  inner.userData.lamps = lamps;
+  const sized = ([k, p]) => [k, p.map((v) => v * scale)];
+  inner.userData.lamps = scale === 1 ? lamps : Object.fromEntries(Object.entries(lamps).map(sized));
+  outer.scale.setScalar(scale);
   return outer;
 }

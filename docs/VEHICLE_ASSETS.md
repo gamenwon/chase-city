@@ -1,6 +1,12 @@
 # 차량 에셋 제작 기준 (HIGH / LOW / 이미지)
 
-상태: **승인 전 제안.** STARTER만 이 기준으로 만들었다. 승인 전에는 다른 차량에 적용하지 않으며, 기본 게임은 기존 차량을 그대로 쓴다.
+상태: STARTER, SUPER, MINI에 적용했다. SUPER와 MINI는 사용자가 디자인을 승인했고(2026-12-31), 두 차량은 이 폴더의 모델로 통일한다. 기본 게임은 기존 차량을 그대로 쓴다. 새 모델을 기본값으로 바꾸는 일은 실제 휴대폰 측정 뒤에 정한다.
+
+## 외관 규칙 (사용자 결정)
+
+- STARTER는 기본 차량이라 일부러 살짝 낡게 표현한다 (`age` 기본값 1).
+- 코인으로 사는 차량은 녹, 긁힘, 때 없이 깨끗하게 표현한다 (`age: 0`).
+- 공통: 짧은 보닛, 높은 창문, 작은 바퀴, 살짝 과장된 비율.
 
 ## 두 단계
 
@@ -9,7 +15,7 @@
 | 쓰는 곳 | 차량 선택, 상점, 해금, 이미지 제작 | 주행 화면 |
 | 코드 | `src/render/vehicles/high.js` | `src/render/vehicles/low.js` |
 | 모델 | `src/render/vehicles/<id>/high.js` | `src/render/vehicles/<id>/low.js`, `low.webp` |
-| 삼각형 | 제한 없음 (STARTER 약 41,000) | 바퀴 포함 1,500 이하 (STARTER 1,388) |
+| 삼각형 | 50,000 이하 (STARTER 약 41,000, SUPER 약 49,000, MINI 약 41,700) | 바퀴 포함 1,500 이하 (STARTER 1,388, SUPER와 MINI 1,480) |
 | 메시 | 7 | 5 (차체 1, 바퀴 4) |
 | 재질 | 도장, 유리, 번호판 | 1 |
 | 텍스처 | 마모 텍스처 | 320×320 이하 1장, 알파 = 광택 |
@@ -53,18 +59,19 @@ img.src = vehicleImage("starter", "front34");
 
 ## 확인용 옵션 (기본값은 모두 꺼짐)
 
-- `?starter=retro`: 게임에서 LOW 사용. `?starter=retro-high`: 비교용 HIGH.
+- `?starter=retro`: 게임에서 STARTER, SUPER, MINI가 LOW를 사용 (MINI의 미끼 차량 포함). `?starter=retro-high`: 비교용 HIGH.
 - `?viewtest=A|B|C`: 모든 차량(플레이어, 경찰, 일반, 주차, 타깃, 보스, 잔해)의 크기와 카메라 시안 (`src/render/view-test.js`). A 기존, B 모든 차량 125%, C 모든 차량 115%와 화면 확대 110%. 그리기만 바뀐다. 충돌, 속도, 경찰 등장 계산은 원래 카메라와 크기를 쓴다.
 
-## SUPER 시안 (검수 전)
+## SUPER, MINI
 
-- 코드: `src/render/vehicles/super/design.js`, 생성물 `super/high.js`. 다시 만들기: `CHROMIUM=/opt/pw-browsers/chromium node scripts/vehicle-assets.mjs super high`
-- STARTER와 함께 쓰는 도구: `src/render/vehicles/planes.js`. 색은 `palette`, 낡은 정도는 `age`로 차마다 정한다.
-- 전시용(HIGH)만 있다. MID, LOW는 디자인 승인 뒤에 만든다. 게임은 이 모델을 쓰지 않는다.
+| | SUPER | MINI |
+|---|---|---|
+| 디자인 | 전체 노란색, 보닛 위 엔진, 뒷날개, 낮은 차체 | 빨간 차체, 크림색 지붕과 휠, 둥근 전조등 2개, 문의 번호 20 |
+| MID (STANDARD용, 바퀴와 유리 포함) | 9,314 삼각형 | 8,220 삼각형 |
+| 게임 크기 | 모델 그대로 | 0.66배 (`scale`, 승인된 1.3 × 1.8 m) |
 
-## MINI 시안 (검수 전)
-
-- 코드: `src/render/vehicles/mini/design.js`, 생성물 `mini/high.js` (약 41,500 삼각형). 다시 만들기: `CHROMIUM=/opt/pw-browsers/chromium node scripts/vehicle-assets.mjs mini high`
-- 빨간 차체, 크림색 지붕과 휠, 둥근 전조등 2개. 녹, 긁힘, 때가 없는 깨끗한 외관(`age: 0`, SUPER도 같음). 지붕 위에는 아무것도 없다. 짧은 보닛과 높은 창은 STARTER, SUPER와 같은 공통 규칙이다. 문의 번호 20은 자체 번호다.
-- 2.8 m 길이로 만들고 게임에서는 0.66배로 쓴다(기존에 승인된 크기 1.3 × 1.8 m).
-- 전시용(HIGH)만 있다. MID, LOW는 디자인 승인 뒤에 만든다.
+- 다시 만들기: `CHROMIUM=/opt/pw-browsers/chromium node scripts/vehicle-assets.mjs super` (또는 `mini`). MID는 뒤에 `mid`를 붙여 따로 만든다.
+- `design.js`의 `low(fine)`이 LOW와 MID의 모양을 정한다. `fine`은 MID일 때 참이다.
+- 차체를 가리는 부품(엔진)은 `bounds.kit` 상자에 넣는다. 차체 텍스처에서 빠지고 자기 그림을 따로 받는다. 그림 없이 단색으로 그리는 부품(날개)은 `bounds.apart`에 넣는다.
+- 앞뒤 바퀴 크기가 다르면 `sizes`로 정한다.
+- MID는 검수 화면에서만 쓴다. 게임 코드는 LOW만 불러온다.

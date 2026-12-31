@@ -5,7 +5,11 @@ import * as THREE from "three";
 import { bytes, head, tail, attribute, mirrored, assemble } from "./unpack.js";
 import { glassMaterial } from "./material.js";
 
-const LOAD = { starter: () => import("./starter/mid.js") };
+const LOAD = {
+  starter: () => import("./starter/mid.js"),
+  super: () => import("./super/mid.js"),
+  mini: () => import("./mini/mid.js"),
+};
 const ready = new Map();
 function decode(part, uvs = true) {
   const view = new DataView(bytes(part).buffer), g = new THREE.BufferGeometry(), [pos, nor, at] = head(part, view);
@@ -52,7 +56,7 @@ export function buildMid(id, { env = null, material = null, glass = null } = {})
   const mesh = (g) => Object.assign(new THREE.Mesh(g, m), { castShadow: true, receiveShadow: true });
   const panes = new THREE.Mesh(d.geometry.glass, glass || glassMaterial(env, 0.18));
   panes.renderOrder = 1, (panes.scale.setScalar(1.004));
-  const car = assemble({ body: [mesh(d.geometry.body), panes], wheel: (i, s) => mesh(d.geometry.wheel[s > 0 ? 0 : 1]), axles: d.axles, lamps: d.lamps });
+  const car = assemble({ body: [mesh(d.geometry.body), panes], wheel: (i, s) => mesh(d.geometry.wheel[s > 0 ? 0 : 1]), axles: d.axles, lamps: d.lamps, sizes: d.sizes, scale: d.scale });
   car.userData.level = "mid";
   return car;
 }

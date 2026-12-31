@@ -9,11 +9,11 @@ import { loadLow, buildLow } from "../../render/vehicles/low.js";
 
 export const CARS = ["old", "high", "low"];
 export const loadCars = () => Promise.all([loadHigh("starter"), loadLow("starter")]);
-// The SUPER proposal (in review): today's SUPER, the proposal, STARTER beside it.
-export const SUPER_CARS = ["super-old", "super", "high"];
-// The MINI proposal, the same way; beside the others at its size in the game.
-export const MINI_CARS = ["mini-old", "mini-game", "high"], MINI_SCALE = 0.66;
-export const loadProposal = (id) => Promise.all([loadHigh(id), loadHigh("starter")]);
+// SUPER and MINI, the same three ways.
+export const loadCar = (id) => Promise.all([loadHigh(id), loadLow(id)]);
+// The size in the game of what was modelled at another (design.js: scale;
+// the in-game models carry it themselves).
+export const GAME_SCALE = { mini: 0.66 };
 
 export function makeRenderer(canvas, extra = {}) {
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, ...extra });
@@ -51,8 +51,9 @@ export class Stage {
   car(id) {
     const key = id;
     if (!this.cars.has(key)) {
-      const m = id.endsWith("-old") ? this.gfx.vehicle(id.slice(0, -4)) : /^(super|mini)/.test(id) ? buildHigh(id.split("-")[0], { material: this.material }) : id === "old" ? this.gfx.vehicle("starter") : id === "low" ? buildLow("starter", { env: this.gfx.env }) : buildHigh("starter", { material: this.material });
-      if (id === "mini-game") m.scale.setScalar(MINI_SCALE);
+      const [name, level] = id.split("-");
+      const m = level === "low" ? buildLow(name, { env: this.gfx.env }) : id.endsWith("-old") ? this.gfx.vehicle(id.slice(0, -4)) : /^(super|mini)/.test(id) ? buildHigh(name, { material: this.material }) : id === "old" ? this.gfx.vehicle("starter") : id === "low" ? buildLow("starter", { env: this.gfx.env }) : buildHigh("starter", { material: this.material });
+      if (level === "high") m.scale.setScalar(GAME_SCALE[name] || 1);
       this.cars.set(key, m);
     }
     return this.cars.get(key);
