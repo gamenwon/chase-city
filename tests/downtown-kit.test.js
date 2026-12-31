@@ -1,5 +1,7 @@
 // The new DOWNTOWN's buildings (render/downtown): same places and sizes as
 // the city's, light enough, and only on the test page.
+import { ruin } from "../src/render/downtown/ruin.js";
+import { assemble } from "../src/render/downtown/kit.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -58,4 +60,14 @@ test("road paint: flat, near the crossing, one small mesh", () => {
 });
 test("the game itself does not use any of it: off until it is approved", () => {
   for (const f of ["main.js", "render/scene.js", "render/world.js"]) assert.doesNotMatch(read(f), /from "[^"]*downtown\//);
+});
+const grid = (nx = 4, nz = 4) => Array.from({ length: nx * nz }, (_, i) => ({ c: { id: i, alive: true, hp: 70 }, w: RECORDS.w / nx, d: RECORDS.d / nz, x: (((i % nx) + 0.5) / nx - 0.5) * RECORDS.w, z: ((Math.floor(i / nx) + 0.5) / nz - 0.5) * RECORDS.d }));
+test("a broken building: light, low enough to drive over, the same every time", () => {
+  const make = (dead, o) => { const cells = grid(); for (const i of dead) Object.assign(cells[i].c, { alive: false, hp: 0 }); return assemble(ruin(cells, RECORDS, o), RECORDS); };
+  const all = make([...Array(16).keys()]), part = make([15, 14, 11]), low = make([...Array(16).keys()], { fine: false });
+  assert.ok(tris(all) < 5500 && tris(part) < 3000 && tris(low) < tris(all), `${tris(all)} ${tris(part)} ${tris(low)}`);
+  all.computeBoundingBox(), assert.ok(all.boundingBox.max.y < 2.6, `heap ${all.boundingBox.max.y}`);
+  for (const g of [all, part]) assert.ok([...g.attributes.position.array].every(Number.isFinite));
+  assert.deepEqual(make([15, 14, 11]).attributes.position.array, part.attributes.position.array);
+  assert.equal(ruin(grid(), RECORDS).parts.length, 0);
 });

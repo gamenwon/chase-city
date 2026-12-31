@@ -1,5 +1,6 @@
 // Controls of the test district: pick a look, drive, compare the same
 // moment, measure on this device.
+import { STEPS } from "./show.js";
 import { PRESETS, TIER_NAMES } from "./presets.js";
 import { LINEUPS } from "./lineup.js";
 import emulated from "./emulated.json";
@@ -64,7 +65,11 @@ export function panel(T) {
   // The city's cars side by side: which ones, the old or the new.
   const gather = act("차량 모아 보기", () => set({ drive: false, lineup: "police", zoom: 1.2 }), "go");
   const cars = [seg("모아 볼 차량", Object.entries(LINEUPS), () => state.lineup, (v) => set({ lineup: v })), seg("경찰·일반 차량 모델", [[false, "기존"], [true, "신규"]], () => state.fleet, (v) => set({ fleet: v }), true), seg("시간", [[false, "낮"], [true, "밤"]], () => state.night, (v) => set({ night: v }), true), seg("보는 거리", [[1.2, "게임 크기"], [2.6, "가까이"]], () => state.zoom, (v) => set({ zoom: v }), true), act("모아 보기 끝내기", () => set({ lineup: null, zoom: 1.2 }))];
-  bar.append(gather, ...cars);
+  // The corner building coming down, step by step.
+  const show = T.show, fell = act("파괴 과정 보기", () => set({ drive: false, lineup: null, ...(state.on ? {} : { preset: "standard" }) }).then(() => show.play()), "go");
+  const steps = [act("처음부터 재생", () => show.play(), "go"), seg("파괴 단계", STEPS.map(([k, n]) => [k, n]), () => STEPS[show.at]?.[0], (k) => show.play(k, true)), seg("재생 속도", [[1, "보통"], [0.35, "느리게"]], () => show.slow, (v) => ((show.slow = v), sync()), true), seg("그래픽", Object.entries(NAMES).filter(([k]) => k !== "old"), () => state.preset, (v) => set({ preset: v, zoom: state.zoom }).then(() => show.play())), seg("시간", [[false, "낮"], [true, "밤"]], () => state.night, (v) => set({ night: v }).then(() => show.play()), true), act("보기 끝내기", () => { show.stop(), T.restart(), sync(); })];
+  show.changed = () => sync();
+  bar.append(gather, ...cars, fell, ...steps);
   const hint = el("p", { className: "hint", hidden: true, textContent: "화면 왼쪽·오른쪽을 눌러 방향을 바꿉니다. PC는 ← → 키." });
   root.append(read, hint, bar);
 
@@ -76,10 +81,11 @@ export function panel(T) {
     go.textContent = driving && !T.scripted() ? "주행 끝내기" : "주행 시작";
     // (While driving only what matters stays on screen.)
     const slim = driving && !T.scripted();
-    const show = (m, on) => ((m.hidden = !on), (m.style.display = on ? "" : "none"));
-    for (const m of [presets, ...more, ram, gather]) show(m, !slim && !state.lineup);
-    for (const m of cars) show(m, !!state.lineup);
-    show(go, !state.lineup);
+    const seen = (m, on) => ((m.hidden = !on), (m.style.display = on ? "" : "none"));
+    for (const m of [presets, ...more, ram, gather, fell]) seen(m, !slim && !state.lineup && !show.on);
+    for (const m of cars) seen(m, !!state.lineup);
+    for (const m of steps) seen(m, show.on);
+    seen(go, !state.lineup && !show.on);
   }
   function open(title, ...kids) {
     sheet?.remove();

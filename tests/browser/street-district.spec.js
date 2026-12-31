@@ -49,3 +49,30 @@ test("the controls switch the look, back to the game's own too", async ({ page }
   await page.getByRole("button", { name: "닫기" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("the corner building comes down step by step, its dust within limits", async ({ page }) => {
+  test.setTimeout(240000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => (window.requestAnimationFrame = () => 0));
+  await open(page);
+  const r = await page.evaluate(async () => {
+    const T = window.__STREET__, out = [];
+    for (const [id] of [["whole"], ["struck"], ["part"], ["fall"], ["left"]]) {
+      T.show.play(id, true);
+      const cells = T.sim.buildingCells.cells.filter((c) => c.building === 9);
+      T.settle(1 / 30);
+      const start = T.fx.stats.clouds;
+      let most = 0;
+      for (let i = 0; i < 360; i++) T.settle(1 / 30), (most = Math.max(most, T.fx.stats.clouds));
+      out.push({ id, broken: cells.filter((c) => !c.alive).length, all: cells.length, start, most, after: T.fx.stats.clouds, falling: T.hero.falls.filter((f) => f.visible).length });
+    }
+    return out;
+  });
+  const [whole, struck, part, fall, left] = r;
+  expect([whole.broken, struck.broken, whole.most]).toEqual([0, 0, 0]);
+  expect(struck.most).toBeGreaterThan(0), expect(part.most).toBeGreaterThan(struck.most), expect(fall.most).toBeGreaterThan(part.most), expect(fall.most).toBeLessThanOrEqual(120);
+  expect(part.broken).toBeGreaterThan(0), expect(part.broken).toBeLessThan(part.all), expect(left.broken).toBe(left.all);
+  for (const s of r) expect(s.falling).toBe(0), expect(s.after).toBeLessThan(3); // (a last wisp may still rise)
+  expect(errors).toEqual([]);
+});

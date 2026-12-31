@@ -28,6 +28,7 @@ import { destroyerTruck } from "../../render/cartoon.js";
 import { GAME_SCALE } from "../starter/stage.js";
 import { LINEUPS, arrange, clear } from "./lineup.js";
 import { Fleet } from "../../render/fleet/fleet.js";
+import { Show } from "./show.js";
 import { panel } from "./panel.js";
 
 const query = new URLSearchParams(location.search), testing = query.get("bench");
@@ -67,7 +68,7 @@ R.render = (scene, camera) => {
 };
 // Everything of ours that must know where things are this frame.
 function dress() {
-  look.follow(), hero.update(sim), quarter.update(), fx.update(sim, dt), set.update(sim, dt);
+  look.follow(), hero.update(sim, dt), quarter.update(), fx.update(sim, dt), set.update(sim, dt);
   if (!state.on || !state.police) return;
   const cam = view.camera, k = (3 * cam.zoom * R.domElement.height) / (2 * Math.tan((cam.fov * Math.PI) / 360));
   for (const m of view.police) m.visible && m.userData.lod?.(k / m.position.distanceTo(cam.position) < FAR);
@@ -230,21 +231,26 @@ function runRig(d) {
   (rig.t += d), (rig.left += (p.speed || 0) * d - turn * d), (rig.right += (p.speed || 0) * d + turn * d);
   poseRig(car, { aim: Math.sin(rig.t * 0.7) * 0.9, pitch: 0.08, beacon: rig.t * 6, left: rig.left, right: rig.right });
 }
-export const tools = { sim, view, state, post, apply, restart, step, draw, clock, phone, R, elapsed: () => elapsed, get look() { return look; }, get hero() { return hero; }, get quarter() { return quarter; }, get fx() { return fx; }, governor, TIER_NAMES, setScript: (s) => (script = s), scripted: () => !!script, script: () => script, length, hard, steps: () => (state.on ? TIERS[state.tiers](phone).length : 1), tierNow: () => tier };
+// Time for the broken building and its dust only, unseen.
+const settle = (d) => { hero.update(sim, d), fx.update(sim, d); };
+export const tools = { settle, sim, view, state, post, apply, restart, step, draw, clock, phone, R, elapsed: () => elapsed, get look() { return look; }, get hero() { return hero; }, get quarter() { return quarter; }, get fx() { return fx; }, governor, TIER_NAMES, setScript: (s) => (script = s), scripted: () => !!script, script: () => script, length, hard, steps: () => (state.on ? TIERS[state.tiers](phone).length : 1), tierNow: () => tier };
 
+const show = (tools.show = new Show(tools));
 let last = 0, acc = 0, ui = null;
 function frame(ms) {
   requestAnimationFrame(frame);
   const d = last ? Math.min((ms - last) / 1000, 0.25) : 0;
   last = ms;
   if (ui.busy()) return;
+  let d2 = 0;
   view.resize();
   if (state.drive) {
     for (acc = Math.min(acc + d, 0.1); acc >= 1 / 60; acc -= 1 / 60) step();
     if (script && elapsed > length) (script = null), ui.changed();
     if (sim.result) restart();
   }
-  draw(state.drive ? d : 0, state.drive);
+  if (show.on) (d2 = d * show.slow), show.step(d2);
+  draw(state.drive ? d : d2, state.drive);
   if (state.on && state.tier === "auto") governor.frame(d);
   ui.frame(d);
 }
