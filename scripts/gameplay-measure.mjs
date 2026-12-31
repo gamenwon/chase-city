@@ -650,7 +650,7 @@ function playRun(T, s, { mode, map, car, seed, bot: botKind, cap, diag = false, 
     perMin: min > 0 ? { coins: r1((run + reward) / min), collisions: r2(s.collisions / min), destroyed: r2(destroyed / min), chains: r2(chainLinks / min), police: r2((keysBy.police || 0) / min) } : null,
     timeline,
     wallS: r1((performance.now() - wall0) / 1000), frames,
-    ...(X ? { r11: r11End(X, s, rt, bot, { chainLinks, coinsTotal: run + reward, rule: T.open11?.PAYOUT || null }) } : {}),
+    ...(X ? { r11: r11End(Object.assign(X, { payLevel: T.open11?.payLevel || null }), s, rt, bot, { chainLinks, coinsTotal: run + reward, rule: T.open11?.PAYOUT || null }) } : {}),
     ...(diag ? { diag: { ...D, stuckS: r1(D.stuckS), slowS: r1(D.slowS), near5S: r1(D.near5S), final: result === "arrested" ? { ...snap(), kind: ep?.kind ?? null, epStart: ep?.start ?? null } : null, openEpisode: ep ? ep.kind : null, damage: { ...(s.damageStats?.byKind || {}) }, shielded: s.damageStats?.shielded || 0, botUnstick: bot.unstick?.() ?? null } } : {}),
   };
 }
@@ -711,7 +711,9 @@ function r11End(X, s, rt, bot, { chainLinks, coinsTotal, rule }) {
   const payout = run.payout ? { ...run.payout } : null;
   const levelEnd = lvlOf(s);
   const wlog = Array.isArray(w?.log) ? w.log : null;
-  const held = X.open && escapedAt != null && wlog && rule?.hold != null ? heldLevelFromLog(wlog, escapedAt, rule.hold) : null;
+  // (12th round tree: an escape pays the lower of the WANTED level held and
+  // the level the player's own actions hold - the tree's own payLevel.)
+  const held = X.open && escapedAt != null && wlog && rule?.hold != null ? (w.actLog && X.payLevel ? X.payLevel(w, escapedAt) : heldLevelFromLog(wlog, escapedAt, rule.hold)) : null;
   return {
     open: X.open, length: run.length ?? null, gameOutcome: run.outcome ?? null,
     policy: bot.policy?.() ?? null,
@@ -734,6 +736,11 @@ function r11End(X, s, rt, bot, { chainLinks, coinsTotal, rule }) {
     coinsRun: s.runCoins || 0, coinsTotal,
     payout, payoutViolations: payout && X.open ? payoutViolations(payout, { outcome, runCoins: s.runCoins || 0, rule, heldLevel: held }) : null,
     heldLevel: held, levelAtDecision: bot.policy?.()?.levelAtDecision ?? null,
+    // (12th round, read when the tree keeps them: the credit split - own,
+    // live collateral, idle collateral, counts and score -, shake-offs,
+    // the game's own rises / drops, seconds at each level, the actions'
+    // level at the end.)
+    r12: w && w.dwell ? { credit: run.credit ? JSON.parse(JSON.stringify(run.credit)) : null, shakes: w.shakes || 0, rises: w.rises || 0, drops: w.drops || 0, dwell: w.dwell.map(r1), actLevel: w.actLevel ?? null, actPeak: w.actLog ? Math.max(...w.actLog.map((e) => e.level)) : null } : null,
   };
 }
 
@@ -892,7 +899,7 @@ async function cmdSoak(o) {
     // (11th round: the open run's end and its payout invariants.)
     if (s.chaosRun?.open) {
       const run = s.chaosRun, oc = classifyOutcome({ result: s.result, escapedAt: run.escapedAt ?? null, open: true });
-      const held = run.escapedAt != null && run.wanted?.log && T.open11?.PAYOUT ? heldLevelFromLog(run.wanted.log, run.escapedAt, T.open11.PAYOUT.hold) : null;
+      const held = run.escapedAt != null && run.wanted?.log && T.open11?.PAYOUT ? (run.wanted.actLog && T.open11.payLevel ? T.open11.payLevel(run.wanted, run.escapedAt) : heldLevelFromLog(run.wanted.log, run.escapedAt, T.open11.PAYOUT.hold)) : null;
       row.r11 = { outcome: oc, gateAt: run.gate?.openedAt ?? null, payout: run.payout || null, violations: s.result ? payoutViolations(run.payout, { outcome: oc, runCoins: s.runCoins || 0, rule: T.open11?.PAYOUT || null, heldLevel: held }) : [] };
     }
     rows.push(row);

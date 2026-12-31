@@ -184,7 +184,8 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
   c.seen ||= new Set();
   if (c.seen.has(key)) return false;
   c.seen.add(key);
-  const near = Math.hypot(x - sim.player.x, z - sim.player.z) <= CHAOS.attributeRange;
+  const gap = Math.hypot(x - sim.player.x, z - sim.player.z);
+  const near = gap <= CHAOS.attributeRange;
   // (CHAOS MODE: everything destroyed, by anyone - a target gone is gone.)
   c.onSeen?.({ kind, key, x, z, byPlayer: byPlayer || near });
   if (!byPlayer && !near) return false;
@@ -214,7 +215,9 @@ export function chaosDestroyed(sim, kind, key, x, z, chainDepth = 0, byPlayer = 
   // weight for it.)
   const H = CHAOS.heat, pace = sim.chaosPace || 1;
   let weight = 1;
-  if (c.wanted) weight = c.wanted(kind, chainDepth, x, z);
+  // (12th round: the open run also learns whether the player did it -
+  // byPlayer, or right at the car - and how far away it was.)
+  if (c.wanted) weight = c.wanted(kind, chainDepth, x, z, byPlayer, gap);
   else {
     c.heat += pace * (kind === "police" ? H.police : kind === "civilian" || kind === "traffic" ? H.civilian : MAJOR.has(kind) ? H.major : kind === "shop" ? H.shop : H.prop);
     if (chainDepth > 0) c.heat += H.chainLink * pace;
@@ -276,7 +279,8 @@ export function chaosNextPoliceKind(sim) {
   if (!c) return null;
   const i = c.level - 1, active = sim.police.filter((q) => q.state === "active");
   const armored = c.stage ? c.stage.armored : CHAOS.armored[i];
-  const suv = c.stage ? 0 : CHAOS.heavySuv[i];
+  // (12th round: a CHAOS MODE stage may ask for heavy SUV units too.)
+  const suv = c.stage ? c.stage.suv || 0 : CHAOS.heavySuv[i];
   if (active.filter((q) => q.heavy === "armored").length < armored) return "armored";
   if (active.filter((q) => q.heavy === "suv").length < suv) return "suv";
   return null;

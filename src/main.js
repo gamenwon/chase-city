@@ -753,11 +753,16 @@ function finishRun() {
   let chaosBest = null;
   if (sim.chaosRun) {
     const c = sim.chaos, run = sim.chaosRun;
-    const entry = { score: c.score, time: Math.round(sim.elapsed), missions: run.completed, combo: c.combo.best, police: c.counts.police, buildings: c.counts.buildings || 0, cleared: success, escaped: run.outcome === "escaped" };
+    const entry = { score: c.score, time: Math.round(sim.elapsed), missions: run.completed, combo: c.combo.best, police: c.counts.police, buildings: c.counts.buildings || 0, cleared: success, escaped: run.outcome === "escaped", escapeLevel: run.outcome === "escaped" ? run.payout?.level || 0 : 0 };
     const before = recordedRun !== runKey() ? progress.recordChaos(sim.mapId, sim.vehicleId, entry) : chaosRecordBefore;
     chaosRecordBefore = before;
     const better = (a) => (!a || entry.score > a.score ? entry : a);
     chaosBest = { map: better(before.map), vehicle: better(before.vehicle), previous: before };
+    // (12th round: which records this run beat - on the map, with the car.)
+    if (run.open) {
+      const beat = (r = {}) => ({ score: entry.score > 0 && !(r.score >= entry.score), combo: entry.combo > 0 && !(r.combo >= entry.combo), escape: entry.escapeLevel > 0 && !(r.escapeLevel >= entry.escapeLevel) });
+      chaosBest.records = { now: progress.chaosRecords(sim.mapId), vehicle: progress.chaosRecords(sim.mapId, sim.vehicleId), newMap: beat(before.records?.map), newVehicle: beat(before.records?.vehicle) };
+    }
   }
   recordedRun = runKey();
   recordStats();

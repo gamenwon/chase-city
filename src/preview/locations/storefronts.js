@@ -253,14 +253,14 @@ export class Storefronts {
       if (out < f.half || out > f.half + radius + 0.4 || Math.abs(side) > f.span / 2 - 0.1) continue;
       const closing = -((car.vx || 0) * f.nx + (car.vz || 0) * f.nz);
       if (closing < 6) continue;
-      this.breakFace(sim, f, closing);
+      this.breakFace(sim, f, closing, car === sim?.player);
     }
   }
-  breakFace(sim, f, speed) {
+  breakFace(sim, f, speed, byPlayer = false) {
     if (f.broken || this.front.count >= CAP) return;
     f.broken = true;
     // (CITY CHAOS: a shop front counts for the combo.)
-    if (sim?.chaos) chaosDestroyed(sim, "shop", `shop:${f.b.x},${f.b.z},${f.ry}`, f.b.x, f.b.z, 0, false, groundAnchor(sim, f.b.x, f.b.z, 4.5));
+    if (sim?.chaos) chaosDestroyed(sim, "shop", `shop:${f.b.x},${f.b.z},${f.ry}`, f.b.x, f.b.z, 0, byPlayer, groundAnchor(sim, f.b.x, f.b.z, 4.5));
     this.stats.broken++;
     this.place(this.front, f);
     this.place(this.patch, f, f.wall);
@@ -302,7 +302,7 @@ export class Storefronts {
       this.stats.majors++;
       fire = true;
       this.hooks.blast?.(f.b.x + f.nx * (f.half - 1), f.b.z + f.nz * (f.half - 1), 2.2, "building");
-      for (const g of this.faces) if (g.b === f.b && !g.broken) this.later?.(0.35, () => this.breakFace(sim, g, 10));
+      for (const g of this.faces) if (g.b === f.b && !g.broken) this.later?.(0.35, () => this.breakFace(sim, g, 10, byPlayer));
     } else if (f.type === "fireworks" && (hard || roll < 0.5)) {
       // The fireworks shop goes off (ads.js: rockets, coloured bursts).
       fire = true;

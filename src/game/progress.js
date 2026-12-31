@@ -251,8 +251,41 @@ export class Progress {
     if (!m.best || run.score > m.best.score) m.best = keep;
     const v = m.byVehicle[vehicleId];
     if (!v || run.score > v.score) m.byVehicle[vehicleId] = keep;
+    // 12th round: RECORDS, each its own best (not the best run's fields):
+    // destruction score, combo, the highest WANTED escaped at (its
+    // multiplier level; 0 = never escaped) - on this map and with this car
+    // on this map. `before.records` lets the result screen say which were
+    // beaten.
+    if (!m.records || typeof m.records !== "object" || Array.isArray(m.records)) m.records = {};
+    if (!m.vehicleRecords || typeof m.vehicleRecords !== "object" || Array.isArray(m.vehicleRecords)) m.vehicleRecords = {};
+    before.records = { map: { ...m.records }, vehicle: { ...(m.vehicleRecords[vehicleId] || {}) } };
+    const fold = (r) => {
+      const out = { ...(r && typeof r === "object" ? r : {}) };
+      const up = (k, val) => {
+        if (Number.isFinite(val) && val > 0 && !(Number.isFinite(out[k]) && out[k] >= val)) out[k] = val;
+      };
+      up("score", run.score);
+      up("combo", run.combo);
+      if (run.escaped) up("escapeLevel", run.escapeLevel);
+      return out;
+    };
+    m.records = fold(m.records);
+    m.vehicleRecords[vehicleId] = fold(m.vehicleRecords[vehicleId]);
     this.save();
     return before;
+  }
+  // 12th round: the records - on one map (and with one car there), or a
+  // car's best over every map (mapId null).
+  chaosRecords(mapId, vehicleId = null) {
+    const pick = (m) => (vehicleId ? m?.vehicleRecords?.[vehicleId] : m?.records) || null;
+    if (mapId) return pick(this.data.chaos[mapId]);
+    const out = {};
+    for (const m of Object.values(this.data.chaos || {})) {
+      const r = pick(m);
+      if (!r) continue;
+      for (const k of ["score", "combo", "escapeLevel"]) if (Number.isFinite(r[k]) && !(out[k] >= r[k])) out[k] = r[k];
+    }
+    return Object.keys(out).length ? out : null;
   }
   chaosRecord(mapId, vehicleId = null) {
     const m = this.data.chaos[mapId];

@@ -40,9 +40,11 @@ import { chaosSurvivalCoins } from "./coins.js";
 import { giveReward } from "./chaos-run.js";
 
 export const WANTED = Object.freeze({
-  // Heat needed for level 1..5.
-  levels: Object.freeze([0, 45, 120, 220, 340]),
-  names: Object.freeze(["순찰", "추격 강화", "도로 봉쇄", "특수 차량", "총력 추격"]),
+  // Heat needed for level 1..5. (12th round: the top levels sooner - a
+  // couple of minutes of real destruction reach 5, so its reward does not
+  // ask for a long run.)
+  levels: Object.freeze([0, 40, 105, 185, 285]),
+  names: Object.freeze(["가벼운 추격", "측면 압박", "도로 봉쇄", "중장비 포위", "보스 추격"]),
   // Heat by what was destroyed (the player's own, as the score; MAJOR:
   // gas, depot, bridge, landmark, wheel, sculpture, fireworks).
   heat: Object.freeze({ police: 8, civilian: 2, traffic: 1, prop: 0.2, shop: 3, building: 14, major: 16, chainLink: 2, boss: 30 }),
@@ -57,7 +59,16 @@ export const WANTED = Object.freeze({
   // x `unseen` with no active police within `seenRange` m, x the car's
   // `evade` (light cars shed it faster; heavy cars barely), never below
   // the time floor, never during an arrest countdown.
-  decay: Object.freeze({ quiet: 5, rate: 1.6, unseen: 1.8, seenRange: 45 }),
+  // (12th round: "seen" also needs a clear line - a building between, or
+  // the car up on an overpass the police are under, hides it: alleys and
+  // overpasses shed heat.)
+  decay: Object.freeze({ quiet: 4, rate: 1.6, unseen: 2.2, seenRange: 45 }),
+  // SHAKE OFF (12th round): out of every police car's sight for `after` s
+  // (x the car's evade: light cars sooner) - the pursuit loses the car: the
+  // heat falls `cut` of the way to the current level's drop line, the level
+  // drops at once (no hold) and the calm starts. At most once per `cooldown`
+  // s; never during an arrest countdown or with the boss in sight.
+  shake: Object.freeze({ after: 5, cut: 1, below: 0.8, cooldown: 18, from: 2 }),
   evade: Object.freeze({ starter: 1.3, super: 1.45, mini: 1.6, monster: 0.75, armored: 0.65 }),
   dropBelow: 0.85, // a level drops when heat < its threshold x this
   hold: 6, // s at a level before it can drop
@@ -65,12 +76,20 @@ export const WANTED = Object.freeze({
   calm: 6, // s after a level drop: wrecked police are not replaced
   // The pursuit at each level (the 9th-round stage fields, so police.js,
   // simulation.js, destroyer.js read them unchanged).
+  // 12th round, each level its own kind of chase (not only more cars):
+  //   1 a light pursuit: a small fleet, slow to replace, no side pressure
+  //     (police.js gives the 2nd and 3rd cars the flanks only from 4 cars);
+  //   2 the real chase: 4 cars - flankers on both sides - and a quicker pace;
+  //   3 roadblocks, barricades and a heavy SUV unit (the special car);
+  //   4 the heavy equipment: armoured units, and a tighter cordon (two
+  //     police cars box in any car, CORDON.tightFrom);
+  //   5 the boss truck on top of everything.
   pressure: Object.freeze([
-    Object.freeze({ fleet: 3, armored: 0, roadblocks: false, barricades: false, boss: false, respawn: 4, pace: 0 }),
-    Object.freeze({ fleet: 4, armored: 0, roadblocks: false, barricades: false, boss: false, respawn: 3.5, pace: 0 }),
-    Object.freeze({ fleet: 5, armored: 0, roadblocks: true, barricades: true, boss: false, respawn: 3, pace: 0.1 }),
-    Object.freeze({ fleet: 6, armored: 1, roadblocks: true, barricades: true, boss: true, respawn: 2.5, pace: 0.2 }),
-    Object.freeze({ fleet: 7, armored: 2, roadblocks: true, barricades: true, boss: true, respawn: 2, pace: 0.35 }),
+    Object.freeze({ fleet: 3, armored: 0, suv: 0, roadblocks: false, barricades: false, boss: false, respawn: 5, pace: 0 }),
+    Object.freeze({ fleet: 4, armored: 0, suv: 0, roadblocks: false, barricades: false, boss: false, respawn: 3.5, pace: 0.1 }),
+    Object.freeze({ fleet: 5, armored: 0, suv: 1, roadblocks: true, barricades: true, boss: false, respawn: 3, pace: 0.15 }),
+    Object.freeze({ fleet: 6, armored: 1, suv: 1, roadblocks: true, barricades: true, boss: false, respawn: 2.5, pace: 0.25 }),
+    Object.freeze({ fleet: 7, armored: 2, suv: 0, roadblocks: true, barricades: true, boss: true, respawn: 2, pace: 0.35 }),
   ]),
   barricadeDelays: Object.freeze([2, 12]), // s after level 3 is first reached
   // The light cars (CORDON.lightCars) draw one car fewer at levels 1-3:
@@ -87,11 +106,27 @@ export const WANTED = Object.freeze({
 // it escaped 94 % with 2.6 cordon-car climbs a run, without 75 % - the
 // climb nullified the cordon). Below it, and over any other police car,
 // it climbs as before.
-export const CORDON = Object.freeze({ base: 2, lowLevel: 1, light: 2, lightCars: Object.freeze(["starter", "super", "mini"]), climbFrom: 3 });
+// tightFrom (12th round): from this level any car is boxed in by the
+// base number (the reinforced cordon of level 4).
+export const CORDON = Object.freeze({ base: 2, lowLevel: 1, light: 2, lightCars: Object.freeze(["starter", "super", "mini"]), climbFrom: 3, tightFrom: 4 });
 export function cordonMinCars(level, vehicleId) {
   const C = CORDON;
+  if (level >= C.tightFrom) return C.base;
   return C.base + (level <= (C.lightCars.includes(vehicleId) ? C.light : C.lowLevel) ? 1 : 0);
 }
+
+// 12th round: CREDIT - what the player did, and what only happened round
+// the car. An object is the player's OWN when the game knows the player
+// hit it (byPlayer: a rammed, crushed, bombed or just-shoved police car, a
+// shop front the car drove through, a prop the car hit) or, for anything
+// but a police car, when it went down within `ownRange` m of the car.
+// Everything else the scene credits (police cars wrecking each other or a
+// shop while chasing, 12-45 m off) is COLLATERAL: in full while the
+// player's own destruction is LIVE (within `live` s - the player's rampage
+// drags the chase into the city), else only `share` of its score and heat.
+// So driving into things, and leading the police into them, pays; just
+// surviving while the pursuit crashes round the car does not.
+export const CREDIT = Object.freeze({ ownRange: 12, live: 4, lightLive: 5, share: 0.25 });
 
 export const DESTRUCTION_SCORE = Object.freeze({
   prop: 10,
@@ -180,12 +215,37 @@ export function heldLevel(W, now, hold = PAYOUT.hold) {
   for (const e of W.log) if (e.at > now - hold && e.at <= now + 1e-9) lv = Math.min(lv, e.level);
   return lv;
 }
+// The level for `heat` from `level` (up at once, down with hysteresis).
+export function stepLevel(level, heat) {
+  const L = WANTED.levels;
+  let lv = level;
+  while (lv < 5 && heat >= L[lv]) lv++;
+  if (lv === level) while (lv > 1 && heat < L[lv - 1] * WANTED.dropBelow) lv--;
+  return lv;
+}
+// The level the player's actions hold (W.actLog), lowest over `hold` s.
+export function heldActLevel(W, now, hold = PAYOUT.hold) {
+  return heldLevel({ log: W.actLog || W.log }, now, hold);
+}
+// What an escape now pays for: the WANTED level held, but never above the
+// level the player's own actions hold (12th round: the clock's floor alone
+// raises the pressure, not the reward).
+export function payLevel(W, now) {
+  return Math.min(heldLevel(W, now), W.actLog ? heldActLevel(W, now) : 5);
+}
 export const multiplierFor = (level) => PAYOUT.multipliers[Math.max(1, Math.min(5, level)) - 1];
 
 export function setupOpenRun(sim, run) {
   const c = sim.chaos;
   run.open = true;
-  run.wanted = { level: 1, heat: 0, peak: 1, log: [{ at: 0, level: 1 }], byCause: { police: 0, building: 0, shop: 0, facility: 0, civilian: 0, prop: 0, chain: 0, boss: 0, time: 0 }, floor: 0, multLevel: 1, levelAt: 0, lastGainAt: -99, graceUntil: -1, reached: [1] };
+  run.wanted = { level: 1, heat: 0, peak: 1, log: [{ at: 0, level: 1 }], byCause: { police: 0, building: 0, shop: 0, facility: 0, civilian: 0, prop: 0, chain: 0, boss: 0, time: 0 }, floor: 0, multLevel: 1, levelAt: 0, lastGainAt: -99, graceUntil: -1, reached: [1],
+    // (12th round: the heat the player's actions earned - no time floor -
+    // and its own level log: the escape multiplier reads it, so a level
+    // reached only by the clock pays nothing more. Sight: when a police car
+    // last had a clear line to the car; shakes: the pursuit lost it.)
+    act: 0, actLevel: 1, actLog: [{ at: 0, level: 1 }], actLevelAt: 0, seenAt: 0, shakeAt: -99, shakes: 0, drops: 0, rises: 0, dwell: [0, 0, 0, 0, 0] };
+  run.ownAt = -99;
+  run.credit = { own: 0, live: 0, idle: 0, score: { own: 0, live: 0, idle: 0 } };
   run.gate = null;
   run.escapedAt = null;
   run.outcome = null;
@@ -201,8 +261,11 @@ export function setupOpenRun(sim, run) {
   c.level = c.maxLevel = 1;
   c.scoreTable = DESTRUCTION_SCORE;
   c.comboRule = { ...COMBO, window: CORDON.lightCars.includes(sim.vehicleId) ? COMBO.lightWindow : COMBO.window };
-  c.wanted = (kind, depth) => wantedEvent(sim, run, kind, depth);
-  c.onScored = (kind, key, x, z, depth) => destructionDrop(sim, run, kind, depth);
+  c.wanted = (kind, depth, x, z, byPlayer, gap) => wantedEvent(sim, run, kind, depth, byPlayer, gap);
+  c.onScored = (kind, key, x, z, depth, points) => {
+    if (run.lastCredit) run.credit.score[run.lastCredit] += points || 0;
+    destructionDrop(sim, run, kind, depth);
+  };
   c.onRewardHeat = (kind, heat) => {
     if (kind === "destroyer" && heat) addHeat(sim, run, "boss", WANTED.heat.boss);
   };
@@ -218,6 +281,7 @@ function addHeat(sim, run, cause, amount) {
   if (!(amount > 0)) return;
   const k = sim.elapsed < W.graceUntil ? WANTED.grace.gain : 1;
   W.heat += amount * k;
+  W.act += amount * k;
   W.byCause[cause] = (W.byCause[cause] || 0) + amount * k;
   W.lastGainAt = sim.elapsed;
 }
@@ -229,25 +293,39 @@ function policeWeight(sim, run) {
 }
 // A destruction counted for the player (chaos.js chaosDestroyed): its heat;
 // returns the share of its score it is worth.
-function wantedEvent(sim, run, kind, depth) {
+// The credit class of one destruction (CREDIT): "own", "live" or "idle".
+export function creditOf(sim, run, kind, byPlayer, gap) {
+  const now = sim.elapsed;
+  if (byPlayer || (kind !== "police" && gap <= CREDIT.ownRange)) return "own";
+  const live = CORDON.lightCars.includes(sim.vehicleId) ? CREDIT.lightLive : CREDIT.live;
+  return now - run.ownAt <= live ? "live" : "idle";
+}
+function wantedEvent(sim, run, kind, depth, byPlayer = true, gap = 0) {
   const H = WANTED.heat;
-  let w = 1;
+  const cls = creditOf(sim, run, kind, byPlayer, gap);
+  if (cls === "own") run.ownAt = sim.elapsed;
+  run.credit[cls]++;
+  run.lastCredit = cls;
+  const share = cls === "idle" ? CREDIT.share : 1;
+  let w = share;
   if (kind === "police") {
-    w = policeWeight(sim, run);
+    w *= policeWeight(sim, run);
     run.policeKills.push(sim.elapsed);
     addHeat(sim, run, "police", H.police * w);
-  } else if (kind === "building") addHeat(sim, run, "building", H.building);
-  else if (MAJOR.has(kind)) addHeat(sim, run, "facility", H.major);
-  else if (kind === "shop") addHeat(sim, run, "shop", H.shop);
-  else if (kind === "civilian" || kind === "traffic") addHeat(sim, run, "civilian", H[kind]);
-  else addHeat(sim, run, "prop", H.prop);
-  if (depth > 0) addHeat(sim, run, "chain", H.chainLink);
+  } else if (kind === "building") addHeat(sim, run, "building", H.building * w);
+  else if (MAJOR.has(kind)) addHeat(sim, run, "facility", H.major * w);
+  else if (kind === "shop") addHeat(sim, run, "shop", H.shop * w);
+  else if (kind === "civilian" || kind === "traffic") addHeat(sim, run, "civilian", H[kind] * w);
+  else addHeat(sim, run, "prop", H.prop * w);
+  if (depth > 0) addHeat(sim, run, "chain", H.chainLink * share);
   return w;
 }
 
-function setLevel(sim, run, level) {
+function setLevel(sim, run, level, shaken = false) {
   const W = run.wanted, c = sim.chaos, now = sim.elapsed;
   const up = level > W.level;
+  if (up) W.rises++;
+  else W.drops++;
   W.level = level;
   W.levelAt = now;
   W.log.push({ at: Math.round(now * 100) / 100, level });
@@ -267,7 +345,7 @@ function setLevel(sim, run, level) {
     }
   } else {
     run.calmUntil = now + WANTED.calm;
-    feed(sim, `WANTED ${"★".repeat(level)} · 추격 완화`, "calm");
+    feed(sim, `WANTED ${"★".repeat(level)} · ${shaken ? "추적 따돌림!" : "추격 완화"}`, "calm");
   }
   sim.events.push({ id: ++sim.eventId, type: "wanted", level, up, time: now });
   if (sim.events.length > 64) sim.events.shift();
@@ -376,6 +454,22 @@ export function openGate(sim, run = sim.chaosRun) {
 }
 export const gatePoint = (e) => ({ x: e.anchor.x + e.dx * 16, z: e.anchor.z + e.dz * 16 });
 
+// ---- sight ----
+const seenBy = (sim, q, D = WANTED.decay) => {
+  const p = sim.player;
+  if (Math.abs(q.x - p.x) > D.seenRange || Math.abs(q.z - p.z) > D.seenRange || Math.hypot(q.x - p.x, q.z - p.z) > D.seenRange) return false;
+  const nav = sim.navigation;
+  return !nav?.clear || nav.clear({ x: q.x, z: q.z, level: q.level || 0, op: q.op }, { x: p.x, z: p.z, level: p.level || 0, op: p.op }, 0.3);
+};
+export function policeSee(sim) {
+  for (const q of sim.police) if (q.state === "active" && seenBy(sim, q)) return true;
+  return false;
+}
+function bossSees(sim) {
+  const b = sim.destroyer;
+  return !!b && b.state !== "wrecked" && b.state !== "gone" && Number.isFinite(b.x) && seenBy(sim, b);
+}
+
 // ---- each step ----
 export function updateOpenRun(sim, run, dev = {}) {
   const c = sim.chaos, W = run.wanted, now = sim.elapsed, dt = sim.lastDt || 1 / 60;
@@ -398,12 +492,29 @@ export function updateOpenRun(sim, run, dev = {}) {
     W.byCause.time += floor - W.heat;
     W.heat = floor;
   }
-  if (now - W.lastGainAt > WANTED.decay.quiet && !(sim.arrest > 0) && W.heat > floor) {
-    const D = WANTED.decay, p = sim.player;
-    let seen = false;
-    for (const q of sim.police) if (q.state === "active" && Math.abs(q.x - p.x) < D.seenRange && Math.abs(q.z - p.z) < D.seenRange && Math.hypot(q.x - p.x, q.z - p.z) < D.seenRange) (seen = true);
-    const rate = D.rate * (WANTED.evade[sim.vehicleId] ?? 1) * (seen ? 1 : D.unseen);
-    W.heat = Math.max(floor, W.heat - rate * dt);
+  // Sight (12th round): a police car within seenRange with a clear line
+  // to the car (navigation.clear: buildings block it; on an overpass deck
+  // only the police up there or at its ramp foot see it).
+  const seen = policeSee(sim);
+  if (seen) W.seenAt = now;
+  const evade = WANTED.evade[sim.vehicleId] ?? 1;
+  if (now - W.lastGainAt > WANTED.decay.quiet && !(sim.arrest > 0)) {
+    const D = WANTED.decay;
+    const rate = D.rate * evade * (seen ? 1 : D.unseen);
+    if (W.heat > floor) W.heat = Math.max(floor, W.heat - rate * dt);
+    W.act = Math.max(0, W.act - rate * dt);
+  }
+  // SHAKE OFF: the pursuit lost the car.
+  const S = WANTED.shake;
+  if (dev.wanted == null && W.level >= S.from && !(sim.arrest > 0) && now - W.seenAt >= S.after / evade && now - W.shakeAt >= S.cooldown && !bossSees(sim)) {
+    const line = WANTED.levels[W.level - 1] * S.below;
+    W.shakeAt = now;
+    W.shakes++;
+    W.heat = Math.max(floor, Math.min(W.heat, line));
+    W.act = Math.min(W.act, line);
+    if (W.heat < WANTED.levels[W.level - 1] * WANTED.dropBelow) setLevel(sim, run, W.level - 1, true);
+    sim.events.push({ id: ++sim.eventId, type: "chaosShake", level: W.level, time: now });
+    if (sim.events.length > 64) sim.events.shift();
   }
   // Developer: a fixed level (the heat follows it).
   if (dev.wanted != null) {
@@ -419,7 +530,16 @@ export function updateOpenRun(sim, run, dev = {}) {
       setLevel(sim, run, lv);
     } else if (W.level > 1 && W.heat < L[W.level - 1] * WANTED.dropBelow && now - W.levelAt >= WANTED.hold) setLevel(sim, run, W.level - 1);
   }
-  W.multLevel = heldLevel(W, now);
+  // The actions' own level (the escape multiplier's ceiling).
+  const al = stepLevel(W.actLevel, W.act);
+  if (al !== W.actLevel) {
+    W.actLevel = al;
+    W.actLevelAt = now;
+    W.actLog.push({ at: Math.round(now * 100) / 100, level: al });
+    if (W.actLog.length > 200) W.actLog.splice(1, 1);
+  }
+  W.dwell[W.level - 1] += dt;
+  W.multLevel = payLevel(W, now);
   // SUPPLY (first time at a level).
   if (run.supplyAt != null && now + 1e-7 >= run.supplyAt) {
     run.supplyAt = null;
@@ -468,7 +588,7 @@ export function settleOpenRun(sim, run = sim.chaosRun) {
   }
   const W = run.wanted;
   if (outcome === "escaped") {
-    const level = heldLevel(W, now), multiplier = multiplierFor(level);
+    const level = payLevel(W, now), multiplier = multiplierFor(level);
     const bonus = Math.round(Math.min(base, PAYOUT.bonusBase) * (multiplier - 1)) + PAYOUT.escape;
     run.payout = { outcome, base, level, multiplier, bonus, share: 1, kept: base, total: base + bonus };
   } else {

@@ -643,8 +643,19 @@ export class Interface {
       set("cr-buildings", c.counts.buildings || 0);
       const b = info.chaosBest || {};
       const fmt = (r) => (r ? `${r.score.toLocaleString("en-US")} (${r.escaped ? "탈출" : r.cleared ? "CLEAR" : formatTime(r.time || 0)})` : "-");
-      set("cr-map-best", fmt(b.map));
-      set("cr-veh-best", fmt(b.vehicle));
+      // (12th round: the records - best score, best combo, the highest
+      // WANTED escaped at - each with NEW when this run beat it.)
+      const rec = (r, isNew) => {
+        if (!r) return null;
+        const n = (k) => (isNew?.[k] ? " NEW" : "");
+        const parts = [`${(r.score || 0).toLocaleString("en-US")}${n("score")}`];
+        if (r.combo) parts.push(`콤보 ${r.combo}${n("combo")}`);
+        if (r.escapeLevel) parts.push(`탈출 ${"★".repeat(r.escapeLevel)}${n("escape")}`);
+        return parts.join(" · ");
+      };
+      const R = b.records;
+      set("cr-map-best", (R && rec(R.now, R.newMap)) || fmt(b.map));
+      set("cr-veh-best", (R && rec(R.vehicle, R.newVehicle)) || fmt(b.vehicle));
       const cs = sim.coinStats || {};
       set("cr-survival-coins", `+${ko(cs.survival)}`);
       const cap = destructionCap(sim);

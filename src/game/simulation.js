@@ -41,7 +41,7 @@ import { createOverpasses, pillarSolids, constrainLevels, hitPillar, updateOverp
 import { createBuildingCells, cellSolids, hitWall } from "./buildings.js";
 import { updateRoadblock } from "./roadblock.js";
 import { updateCordon, cordonSealed } from "./cordon.js";
-import { gatePoliceDeath, attributionTag } from "./attribution.js";
+import { gatePoliceDeath, attributionTag, playerTouched } from "./attribution.js";
 import { createCity, updateCity, cityBudget, standingPostsNear, PROPS } from "./city.js";
 import {
   makePolice,
@@ -677,7 +677,7 @@ export class Simulation {
     const outerRoot = this.chainRootAt;
     if (rootAt != null) this.chainRootAt = rootAt;
     // (CITY CHAOS: a car the player rammed or crushed is the player's.)
-    if (this.chaos) chaosDestroyed(this, "police", `police:${c.id}:${c.generation ?? 0}`, c.x, c.z, depth, ["rammed", "crushed", "bomb"].includes(c.lastDamageCause), (c.y || 0) + 2.4);
+    if (this.chaos) chaosDestroyed(this, "police", `police:${c.id}:${c.generation ?? 0}`, c.x, c.z, depth, ["rammed", "crushed", "bomb"].includes(c.lastDamageCause) || playerTouched(this, c), (c.y || 0) + 2.4);
     this.chainRootAt = outerRoot;
     awardCoins(this, `police:${c.id}:${c.generation ?? 0}`, "police", c.x, c.z, depth, (c.y || 0) + 2.4);
     if (c.lastDamageCause === "blast") this.stats.chainExplosions++;
