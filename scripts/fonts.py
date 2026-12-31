@@ -7,6 +7,7 @@ Sources (SIL Open Font License 1.1, google/fonts):
   teko_Teko-wght.ttf              -> chase-display(.woff2, -italic.woff2)
   blackhansans_BlackHanSans-Regular.ttf -> chase-kr-display(-italic).woff2
   notosanskr_NotoSansKR-wght.ttf  -> chase-kr-text.woff2 (weight 700)
+  lilitaone_LilitaOne-Regular.ttf -> chase-button.woff2 (the buttons' lettering)
 The Korean files hold only the syllables the game's own text uses; any
 other syllable falls back to the page's Noto Sans KR. Run it again after
 adding Korean text to the menus.
@@ -117,6 +118,11 @@ n = instantiateVariableFont(TTFont(f"{src}/notosanskr_NotoSansKR-wght.ttf"), {"w
 subset(n, hangul | latin | set("「」“”‘’₩"))
 rename(n, "Chase KR Text")
 save(n, "chase-kr-text")
+b = TTFont(f"{src}/lilitaone_LilitaOne-Regular.ttf")
+subset(b, latin)
+metrics(b, cap(b))
+rename(b, "Chase Button")
+save(b, "chase-button")
 
 # ---- the logo: two slanted lines rising to the right, a speed cut through
 # the letters, the lime // and the two lime strokes.

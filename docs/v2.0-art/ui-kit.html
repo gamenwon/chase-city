@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>CHASE CITY V2.0 UI kit</title>
+<!-- Every menu button and icon with the game's own CSS. Not used by the
+     game. Dev server: /docs/v2.0-art/ui-kit.html -->
+<link rel="stylesheet" href="../../src/ui/art-v20.css" />
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #17508f; }
+main { max-width: 1000px; margin: auto; padding: 26px; display: grid; gap: 20px; }
+.r { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; align-items: center; }
+.i { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 56px; color: #fff; }
+.big { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+</style>
+</head>
+<body class="v2">
+<main>
+  <div class="r big"><button class="v2-play"><span data-ic="play">PLAY</span></button><button class="v2-go" data-owned="false" data-ic="cart">BUY 1,500</button></div>
+  <div class="r"><button class="v2-oct"><span data-ic="car">CAR</span></button><button class="v2-oct"><span data-ic="shop">SHOP</span></button><button class="v2-oct"><span data-ic="cone">PRACTICE</span></button></div>
+  <div class="r"><button class="primary">SELECT</button><button class="primary" id="shop-confirm-ok">BUY</button><button class="secondary">RESTART</button><button class="secondary" id="opt-main">EXIT</button><button class="secondary" id="shop-confirm-cancel">CANCEL</button><button class="secondary ad">광고 보기</button><button class="secondary" disabled>LOCKED</button></div>
+  <div class="i"><button class="v2-ibtn" data-ic="back"></button><button class="v2-ibtn" data-ic="gear"></button><button class="v2-ibtn v2-x" data-ic="close"></button><button class="v2-chev" data-ic="left"></button><button class="v2-chev" data-ic="right"></button><div class="v2-coins"><i class="coin-icon"></i><b>2,450</b></div><em class="v2-badge">OWNED</em><em class="v2-badge off">LOCKED</em></div>
+  <div class="i" id="icons"></div>
+</main>
+<script type="module">
+import { ICONS, icon, fillIcons } from "../../src/ui/icons.js";
+fillIcons();
+document.querySelector("#icons").innerHTML = ICONS.map(icon).join("");
+</script>
+</body>
+</html>
