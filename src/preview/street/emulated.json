@@ -1,0 +1,114 @@
+{
+ "pc": {
+  "old": {
+   "fps": null,
+   "slow": null,
+   "ms": 603.9,
+   "ms95": 660.3,
+   "cpu": 10.7,
+   "calls": 441,
+   "callsMax": 513,
+   "triangles": 550122,
+   "trianglesMax": 579134,
+   "memory": 135744666.7,
+   "targets": 53641216,
+   "size": [
+    1280,
+    800
+   ],
+   "end": "73.075 / 22.341 / -4.986 / 8 / 2"
+  },
+  "high": {
+   "fps": null,
+   "slow": null,
+   "ms": 1307.7,
+   "ms95": 1568,
+   "cpu": 14.1,
+   "calls": 288,
+   "callsMax": 353,
+   "triangles": 640022,
+   "trianglesMax": 695309,
+   "memory": 232550127.3,
+   "targets": 127180864,
+   "size": [
+    1280,
+    800
+   ],
+   "end": "73.075 / 22.341 / -4.986 / 8 / 2"
+  },
+  "balanced": {
+   "fps": null,
+   "slow": null,
+   "ms": 879.6,
+   "ms95": 968.4,
+   "cpu": 10.3,
+   "calls": 285,
+   "callsMax": 352,
+   "triangles": 535541,
+   "trianglesMax": 591012,
+   "memory": 182687296,
+   "targets": 76849216,
+   "size": [
+    1280,
+    800
+   ],
+   "end": "73.075 / 22.341 / -4.986 / 8 / 2"
+  }
+ },
+ "phone": {
+  "old": {
+   "fps": null,
+   "slow": null,
+   "ms": 405.8,
+   "ms95": 517.4,
+   "cpu": 9.9,
+   "calls": 407,
+   "callsMax": 472,
+   "triangles": 484225,
+   "trianglesMax": 503810,
+   "memory": 112976682.7,
+   "targets": 30856264,
+   "size": [
+    585,
+    1266
+   ],
+   "end": "52.044 / 8.98 / -4.003 / 7 / 3"
+  },
+  "high": {
+   "fps": null,
+   "slow": null,
+   "ms": 968.1,
+   "ms95": 1014.1,
+   "cpu": 9.5,
+   "calls": 252,
+   "callsMax": 299,
+   "triangles": 502245,
+   "trianglesMax": 533120,
+   "memory": 199404039.3,
+   "targets": 94017808,
+   "size": [
+    780,
+    1688
+   ],
+   "end": "52.044 / 8.98 / -4.003 / 7 / 3"
+  },
+  "balanced": {
+   "fps": null,
+   "slow": null,
+   "ms": 637.3,
+   "ms95": 684.2,
+   "cpu": 8.4,
+   "calls": 244,
+   "callsMax": 297,
+   "triangles": 394054,
+   "trianglesMax": 426185,
+   "memory": 181838381.3,
+   "targets": 66196624,
+   "size": [
+    624,
+    1350
+   ],
+   "end": "52.044 / 8.98 / -4.003 / 7 / 3"
+  }
+ }
+}

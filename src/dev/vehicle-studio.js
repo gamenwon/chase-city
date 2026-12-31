@@ -154,6 +154,43 @@ export async function atlas(id, bounds, size, type = "image/webp") {
   renderer.dispose();
   return out.toDataURL(type, 0.92);
 }
+// The HIGH model's normals seen in the same views, in the car's own frame
+// (black: none here, the mesh's own are used).
+export async function normals(id, bounds, size, type = "image/webp") {
+  const S = size * 4, { views } = atlasLayout(bounds);
+  await loadHigh(id);
+  const renderer = gl({ antialias: true });
+  renderer.setSize(S, S, false), renderer.setScissorTest(true);
+  const material = new THREE.ShaderMaterial({ vertexShader: "varying vec3 n; varying vec3 p; void main() { n = normal; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }", fragmentShader: `varying vec3 n; varying vec3 p; void main() { if (abs(p.x) > ${bounds.skip[0]} && p.y > ${bounds.skip[1]}) discard; gl_FragColor = vec4(normalize(n) * .5 + .5, 1.); }` });
+  const scene = new THREE.Scene(), car = buildHigh(id, { material: sculptMaterial(null) }), inner = car.children[0];
+  scene.add(car);
+  for (const w of car.userData.wheels) w.visible = false;
+  car.traverse((o) => o.isMesh && (o.material.map ? (o.visible = false) : (o.material = material)));
+  renderer.setClearColor(0x000000, 0);
+  inner.updateMatrixWorld(true);
+  for (const [name, v] of Object.entries(views)) {
+    if (name === "wheel") continue;
+    const cam = new THREE.OrthographicCamera(-v.w / 2, v.w / 2, v.h / 2, -v.h / 2, 0.1, 20), f = new THREE.Vector3(...v.f), c = new THREE.Vector3(...v.c);
+    cam.up.set(...v.u), cam.position.copy(c).addScaledVector(f, -8), cam.lookAt(c);
+    const box = [v.x * S, S - (v.y + v.h * v.s) * S, v.w * v.s * S, v.h * v.s * S];
+    renderer.setViewport(...box), renderer.setScissor(...box);
+    renderer.render(scene, cam);
+  }
+  const out = canvas(size, size), g = out.getContext("2d", { willReadFrequently: true });
+  g.imageSmoothingQuality = "high", g.drawImage(renderer.domElement, 0, 0, size, size);
+  const img = g.getImageData(0, 0, size, size), d = img.data;
+  for (let pass = 0; pass < 6; pass++) {
+    const was = d.slice();
+    for (let o = 0; o < d.length; o += 4) {
+      if (was[o + 3] > 200) continue;
+      for (const q of [4, -4, size * 4, -size * 4]) if (was[o + q + 3] > 200) { d.set(was.subarray(o + q, o + q + 4), o); break; }
+    }
+  }
+  for (let o = 0; o < d.length; o += 4) if (d[o + 3] <= 200) d.set([0, 0, 0, 255], o);
+  g.putImageData(img, 0, 0);
+  renderer.dispose();
+  return out.toDataURL(type, 0.94);
+}
 function median(d, size, v) {
   const px = [];
   for (let y = v.y * size; y < (v.y + v.h * v.s) * size; y += 3) for (let x = v.x * size; x < (v.x + v.w * v.s) * size; x += 3) {
