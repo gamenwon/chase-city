@@ -10,7 +10,7 @@ export { sculptMaterial, glassMaterial, glossEnvironment };
 // Faded ochre yellow, dull silver wheels.
 export const PALETTE = Object.freeze({ paint: 0xdc8a16, accent: 0xf6f5f2, bumper: 0x222126, rim: 0xcfccc4, cap: 0xb9bcc2 });
 const SLOTS = ["paint", "accent", "bumper", "rim", "cap"]; // (sculpt.js)
-const LOAD = { starter: () => import("./starter/high.js"), super: () => import("./super/high.js"), mini: () => import("./mini/high.js"), monster: () => import("./monster/high.js"), boss: () => import("./boss/high.js") };
+const LOAD = { starter: () => import("./starter/high.js"), super: () => import("./super/high.js"), mini: () => import("./mini/high.js"), monster: () => import("./monster/high.js"), boss: () => import("./boss/high.js"), armored: () => import("./armored/high.js") };
 export const HIGH_VEHICLES = Object.freeze(Object.keys(LOAD));
 const models = new Map(), geometries = new Map();
 
@@ -87,8 +87,8 @@ export function buildHigh(id, { material, palette = null } = {}) {
   const body = [mesh(g.body), panes];
   if (d.plate) body.push(plateMesh(d.plate));
   const car = assemble({ body, wheel: (i, s) => mesh(g.wheels[i][s > 0 ? 0 : 1]), axles: d.axles, lamps: d.lamps });
-  if (d.moving) addRig(car, car.children[0], {
-    pieces: d.moving, mesh: (i) => mesh(g.moving[i]), track: d.track, rollers: d.axles.map((w) => w.r),
+  if (d.moving || d.track) addRig(car, car.children[0], {
+    pieces: d.moving || [], mesh: (i) => mesh(g.moving[i]), track: d.track, rollers: d.axles.map((w) => w.r),
     linkMesh: (n) => Object.assign(new THREE.InstancedMesh(g.link, material, n), { castShadow: true, receiveShadow: true }),
   });
   car.userData.level = "high";

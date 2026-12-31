@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { linkAt } from "../src/render/vehicles/track.js";
 import { addRig, poseRig } from "../src/render/vehicles/rig.js";
 import boss from "../src/render/vehicles/boss/high.js";
+import armored from "../src/render/vehicles/armored/high.js";
 
 test("boss: launcher, its one tube, two beacons and the tracks are pieces of their own", () => {
   assert.deepEqual(boss.moving.map((p) => [p.name, p.on ?? null]), [["launcher", null], ["tube", "launcher"], ["beaconR", "launcher"], ["beaconL", "launcher"]]);
@@ -33,4 +34,13 @@ test("rig: each piece turns by itself", () => {
   assert.notEqual(at(belts[0]), was[0]), assert.equal(at(belts[1]), was[1]);
   assert.ok(wheels[0].rotation.x < 0), assert.ok(!wheels[1].rotation.x);
   assert.deepEqual(car.userData.wheels, [], "nothing for the game to steer");
+});
+test("armored (proposal): only its tracks move, and they run without a launcher", () => {
+  assert.equal(armored.moving, undefined);
+  const geo = new THREE.BoxGeometry(), mat = new THREE.MeshBasicMaterial(), car = new THREE.Group(), inner = new THREE.Group();
+  car.add(inner), (car.userData.wheels = armored.axles.flatMap(() => [new THREE.Group(), new THREE.Group()]));
+  addRig(car, inner, { pieces: [], mesh: null, track: armored.track, rollers: armored.axles.map((w) => w.r), linkMesh: (k) => new THREE.InstancedMesh(geo, mat, k) });
+  const at = () => { const m = new THREE.Matrix4(); car.userData.rig.belts[0].getMatrixAt(3, m); return m.elements.slice(12, 15); }, before = at();
+  poseRig(car, { aim: 1, pitch: 0.1, beacon: 1, left: 0.05, right: 0.05 });
+  assert.notDeepEqual(at(), before);
 });

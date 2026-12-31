@@ -87,7 +87,15 @@ img.src = vehicleImage("starter", "front34");
 ## 보스 시안 (검수 전)
 
 - 코드: `src/render/vehicles/boss/design.js`, 생성물 `boss/high.js`. 다시 만들기: `node scripts/vehicle-assets.mjs boss high`
-- 사용자 기준: 레퍼런스의 형태(모서리를 깎은 큐브, 궤도를 덮는 옆 장갑, 정면의 굵은 포 하나)를 지키고, 위장 무늬 없이 올블랙. 장난감 같은 짧고 통통한 비율. 창문은 없다. 큐브 몸체 전체가 돈다.
+- 사용자 기준: 레퍼런스의 형태(모서리를 깎은 큐브, 궤도를 덮는 옆 장갑, 정면의 굵은 포 하나)를 지키고, 위장 무늬 없이 무광 올블랙(형태는 확인됨, 최종 승인 전). 장난감 같은 짧고 통통한 비율. 창문은 없다. 큐브 몸체 전체가 돈다.
 - 문양은 자체 디자인이다 (육각 방패 위의 장수풍뎅이). 실제 경찰, 군, 브랜드의 표식을 쓰지 않는다.
 - 움직이는 부품은 `design.js`의 `moving`(`launcher` 큐브 몸체, `tube` 발사관, `beaconR`, `beaconL`)과 `track`(궤도 한 칸과 놓이는 자리)으로 나눈다. `rig.js`의 `poseRig(car, { aim, pitch, beacon, left, right })`가 자세를 정한다. 그림만 바꾸며, 언제 돌고 쏘는지는 게임 쪽(Claude A)이 정한다.
 - 전시용(HIGH)만 있다. 인게임 모델은 디자인 승인 뒤에 만든다. 게임의 보스는 아직 기존 모델이다.
+
+## ARMORED 시안 (검수 전)
+
+- 코드: `src/render/vehicles/armored/design.js`, 생성물 `armored/high.js`. 다시 만들기: `node scripts/vehicle-assets.mjs armored high`
+- 사용자 기준: 박스형 탐험 밴 차체에 무한궤도, 블랙 메인에 옐로우 서브. 보닛은 거의 없고 창문은 길다.
+- 노란 튜브 프레임이 앞범퍼에서 지붕을 지나 뒤까지 이어진다. 지붕에 스페어타이어 2개와 큰 원형 램프 2개. 번호 07과 줄무늬는 자체 디자인이며 실제 브랜드, 후원사, 대회 표식은 쓰지 않는다.
+- 움직이는 부품은 궤도뿐이다. 보스와 같은 `track.js`, `rig.js`를 쓴다 (`poseRig(car, { left, right })`).
+- 전시용(HIGH)만 있다. 게임의 ARMORED는 아직 기존 모델이다. 성능과 충돌 크기는 바꾸지 않는다.

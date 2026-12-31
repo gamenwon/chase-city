@@ -14,8 +14,8 @@ export const loadCars = () => Promise.all([loadHigh("starter"), loadLow("starter
 // yet) beside STARTER instead.
 export const proposed = (id) => !LOW_VEHICLES.includes(id);
 // (The boss beside ARMORED, which it must never be taken for.)
-export const carSet = (id) => (id === "boss" ? ["boss-old", "boss-high", "armored-old"] : proposed(id) ? [`${id}-old`, `${id}-high`, "high"] : ["old", "high", "low"].map((l) => `${id}-${l}`));
-export const loadCar = (id) => Promise.all([loadHigh(id), proposed(id) ? loadHigh("starter") : loadLow(id)]);
+export const carSet = (id) => (id === "boss" ? ["boss-old", "boss-high", "armored-old"] : id === "armored" ? ["armored-old", "armored-high", "boss-high"] : proposed(id) ? [`${id}-old`, `${id}-high`, "high"] : ["old", "high", "low"].map((l) => `${id}-${l}`));
+export const loadCar = (id) => Promise.all([loadHigh(id), proposed(id) ? loadHigh(id === "armored" ? "boss" : "starter") : loadLow(id)]);
 // The size in the game of what was modelled at another (design.js: scale;
 // the in-game models carry it themselves).
 export const GAME_SCALE = { mini: 0.66 };

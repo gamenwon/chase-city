@@ -22,7 +22,7 @@ function webp(path) {
 
 // Design proposals: only the display model until the design is approved. Once
 // it is, take the name off this list and the checks below apply to it too.
-const PROPOSALS = ["boss"];
+const PROPOSALS = ["boss", "armored"];
 for (const id of PROPOSALS) test(`${id} (proposal): display model only`, () => {
   const high = model(id, "high");
   const moving = (high.moving || []).reduce((n, p) => n + p.i, 0) + (high.track ? high.track.i * high.track.links.length * 2 : 0);

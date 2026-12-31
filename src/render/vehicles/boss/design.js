@@ -1,16 +1,18 @@
 // BOSS proposal (in review, not approved): the special police unit's siege
 // vehicle, a stubby toy of one: a cube of armour with its edges cut off, on
 // two thick side pods that hide the tracks. The whole cube turns; one heavy
-// launch tube comes out of a shield on its front. All black, no windows.
+// launch tube comes out of a shield on its front. All matt black, no windows.
 // CHASE CITY's own design and its own emblem (a horned beetle on a shield):
 // no real vehicle, army, police force or model kit.
 // Metres, front is -z, tracks on y = 0. Visual only: no weapon rules here.
 import * as THREE from "three";
 import { Sculpture, meshField, rmax, rmin, sdBox, mix, projector, strip, cut, softBox, plate, lathe, tube, ball, at } from "../sculpt.js";
-import { BLACK, WELL, CHROME, STEEL, S, V3, prof, sect, plan, plane, solid, run, swellRound, flat, box, M } from "../planes.js";
+import { BLACK, WELL, CHROME, STEEL, S as SHINY, V3, prof, sect, plan, plane, solid, run, swellRound, flat, box, M } from "../planes.js";
 import { loopOf } from "../track.js";
 
-const PAINT = [0.36, 0, 0.85, 0], MATT = [0.55, 0, 0.25, 0], COAL = 0x232428, INK = 0x121215, GUN = 0x74777e, IRON = 0x2b2c31, RED = 0xd8231c, GLOW = [0.2, 0, 1, 0.75], TRACKS = [0.55, 0.45, 0, 0];
+// Matt black all over (asked for): no clear coat, no polished metal.
+const S = { ...SHINY, satin: [0.86, 0, 0, 0], kit: [0.92, 0, 0, 0], steel: [0.7, 0.35, 0, 0], chrome: [0.6, 0.5, 0, 0] };
+const PAINT = [0.84, 0, 0, 0], MATT = [0.94, 0, 0, 0], COAL = 0x2a2b2f, INK = 0x121215, GUN = 0x74777e, IRON = 0x2b2c31, RED = 0xd8231c, GLOW = [0.2, 0, 1, 0.75], TRACKS = [0.55, 0.45, 0, 0];
 const TRACK = { x: 1.13, width: 0.56 };
 // The track runs round these (z, y, radius): sprocket, end rollers, idler.
 const LOOP = [[-1.06, 0.62, 0.31], [-0.72, 0.35, 0.3], [0.72, 0.35, 0.3], [1.06, 0.62, 0.31]];
@@ -187,7 +189,7 @@ const LAMPS = { head: [0.72, 1.67, -1.47], tail: [0.62, 0.98, 1.38] };
 const from = (g, [x, y, z]) => g.translate(-x, -y, -z), minus = (a, b) => a.map((v, i) => +(v - b[i]).toFixed(4));
 export default {
   id: "boss",
-  palette: { paint: 0x17181b, accent: COAL, rim: GUN, cap: 0x17181b },
+  palette: { paint: 0x1c1d20, accent: COAL, rim: GUN, cap: 0x1c1d20 },
   age: 0,
   budget: { panels: [3600, 0.002], parts: [8500, 0.002], wheel: [560, 0.002], moving: [13000, 0.002], skin: [10000, 0.001], link: [130, 0.002] },
   bounds: { x: 1.66, y: [0, 3.35], z: [-2.9, 1.7] },
