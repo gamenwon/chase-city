@@ -1,12 +1,12 @@
 // Street furniture and dressing of the test district. The game's own lamps,
 // trees, bins, hydrants and signs keep their places and rules (they still
 // fall over); here each kind is one merged, instanced model instead of one
-// draw call per part. Loose things by the garage only move out of the way.
+// draw call per part. Loose things by the shop only move out of the way.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { HERO, CROSSING } from "./site.js";
+import { HERO } from "./site.js";
 
-const PINK = 0xff2f7d, CYAN = 0x23e0ff, INK = 0x1c1a22;
+const INK = 0x1c1a22, CREAM = 0xeaddba, RED = 0xc9362b, TEAL = 0x2f8079, MUSTARD = 0xe0a02e;
 // (Colour above 1 = gives light: the material splits it off again.)
 export function part(g, colour, x = 0, y = 0, z = 0, { rx = 0, ry = 0, rz = 0, s = null, lit = 0, shade = null } = {}) {
   g = g.index ? g.toNonIndexed() : g, g.deleteAttribute("uv");
@@ -39,9 +39,9 @@ function leaves() {
   return mergeGeometries(list);
 }
 const MODELS = {
-  lamp: () => mergeGeometries([part(tube(0.17, 0.2, 0.5), INK, 0, 0.25), part(tube(0.055, 0.08, 4.4), INK, 0, 2.2), part(tube(0.1, 0.1, 0.3), CYAN, 0, 1.55, 0, { lit: 2.4 }), part(box(0.07, 0.07, 1.35), INK, 0, 4.4, 0.6), part(box(0.05, 0.5, 0.05), INK, 0, 4.2, 0.22, { rx: 0.7 }), part(box(0.26, 0.09, 0.8), INK, 0, 4.38, 1.1), part(box(0.2, 0.03, 0.72), 0xffc27a, 0, 4.32, 1.1, { lit: 5 }), part(box(0.03, 0.75, 0.42), PINK, 0, 3.2, 0.3)]),
+  lamp: () => mergeGeometries([part(tube(0.17, 0.2, 0.5), INK, 0, 0.25), part(tube(0.055, 0.08, 4.4), INK, 0, 2.2), part(tube(0.1, 0.1, 0.16), MUSTARD, 0, 1.55), part(box(0.07, 0.07, 1.35), INK, 0, 4.4, 0.6), part(box(0.05, 0.5, 0.05), INK, 0, 4.2, 0.22, { rx: 0.7 }), part(box(0.26, 0.09, 0.8), INK, 0, 4.38, 1.1), part(box(0.2, 0.03, 0.72), 0xffc27a, 0, 4.32, 1.1, { lit: 5 }), part(box(0.03, 0.8, 0.46), RED, 0, 3.2, 0.32), part(box(0.035, 0.16, 0.46), CREAM, 0, 3.4, 0.32)]),
   tree: leaves,
-  trash: () => mergeGeometries([part(tube(0.31, 0.27, 0.82, 12), 0x2c2a35, 0, 0.42), part(tube(0.325, 0.32, 0.1, 12), PINK, 0, 0.62), part(tube(0.36, 0.34, 0.1, 12), 0x55535f, 0, 0.88), part(tube(0.16, 0.2, 0.06, 10), INK, 0, 0.95)]),
+  trash: () => mergeGeometries([part(tube(0.31, 0.27, 0.82, 12), TEAL, 0, 0.42), part(tube(0.325, 0.32, 0.1, 12), CREAM, 0, 0.62), part(tube(0.36, 0.34, 0.1, 12), 0x55535f, 0, 0.88), part(tube(0.16, 0.2, 0.06, 10), INK, 0, 0.95)]),
   hydrant: () => mergeGeometries([part(tube(0.22, 0.24, 0.1), 0x8c1d1a, 0, 0.05), part(tube(0.15, 0.17, 0.62), 0xe0332c, 0, 0.4), part(new THREE.SphereGeometry(0.17, 10, 6), 0xe0332c, 0, 0.72), part(tube(0.05, 0.05, 0.12), 0xffbf22, 0, 0.92), part(tube(0.08, 0.08, 0.56), 0xffbf22, 0, 0.52, 0, { rz: Math.PI / 2 }), part(tube(0.09, 0.09, 0.3), 0xffbf22, 0, 0.5, 0.13, { rx: Math.PI / 2 })]),
   sign: () => mergeGeometries([part(tube(0.05, 0.05, 2.5, 8), 0x55535c, 0, 1.25), part(box(0.86, 0.86, 0.07), INK, 0, 2.3), part(box(0.76, 0.76, 0.09), 0x2457c5, 0, 2.3), part(box(0.44, 0.11, 0.11), 0xf4f4f0, 0, 2.42), part(box(0.11, 0.44, 0.11), 0xf4f4f0, 0, 2.24)]),
 };
@@ -49,11 +49,17 @@ const LOOSE = {
   tyre: () => part(new THREE.TorusGeometry(0.33, 0.14, 8, 18).rotateX(Math.PI / 2), 0x1b1a20, 0, 0.14),
   cone: () => mergeGeometries([part(box(0.46, 0.05, 0.46), INK, 0, 0.03), part(tube(0.05, 0.19, 0.66, 12), 0xff6a1a, 0, 0.36), part(tube(0.105, 0.14, 0.15, 12), 0xf4f4f0, 0, 0.42)]),
   drum: () => mergeGeometries([part(tube(0.31, 0.31, 0.9, 14), 0x1f9fc4, 0, 0.45), ...[0.06, 0.32, 0.6, 0.86].map((y) => part(tube(0.33, 0.33, 0.05, 14), 0x15788f, 0, y))]),
+  bollard: () => mergeGeometries([part(tube(0.12, 0.15, 0.86, 10), INK, 0, 0.43), part(tube(0.133, 0.137, 0.14, 10), MUSTARD, 0, 0.62), part(new THREE.SphereGeometry(0.12, 10, 5, 0, 7, 0, 1.6), INK, 0, 0.86)]),
+  news: () => mergeGeometries([part(box(0.62, 1.0, 0.5), RED, 0, 0.62), part(box(0.5, 0.42, 0.03), 0x24303a, 0, 0.84, 0.25), part(box(0.42, 0.3, 0.02), CREAM, 0, 0.82, 0.262), part(box(0.5, 0.14, 0.03), CREAM, 0, 0.42, 0.25), part(box(0.66, 0.08, 0.54), INK, 0, 1.14), ...[-0.24, 0.24].map((x) => part(box(0.08, 0.16, 0.4), INK, x, 0.08))]),
   crate: () => mergeGeometries([part(box(0.66, 0.5, 0.5), 0x9a6a3c, 0, 0.27), ...[-0.24, 0.24].map((x) => part(box(0.08, 0.54, 0.54), 0x6e4826, x, 0.27))]),
-  board: () => mergeGeometries([part(box(0.66, 1, 0.05), INK, 0, 0.55, 0.12, { rx: -0.2 }), part(box(0.66, 1, 0.05), INK, 0, 0.55, -0.12, { rx: 0.2 }), ...[0, 1, 2].map((i) => part(box(0.4, 0.06, 0.03), i === 1 ? CYAN : PINK, 0, 0.8 - i * 0.2, 0.12 + i * 0.045, { rx: -0.2, rz: 0.4, lit: 3 }))]),
+  board: () => mergeGeometries([part(box(0.66, 1, 0.05), INK, 0, 0.55, 0.12, { rx: -0.2 }), part(box(0.66, 1, 0.05), INK, 0, 0.55, -0.12, { rx: 0.2 }), ...[0, 1, 2].map((i) => part(box(0.4, 0.06, 0.03), i === 1 ? CREAM : MUSTARD, 0, 0.8 - i * 0.2, 0.12 + i * 0.045, { rx: -0.2 }))]),
 };
-// kind, x, z from the garage's street corner, height, turn
-const PLACES = [["tyre", -9.4, 1.0, 0], ["tyre", -9.4, 1.0, 0.27], ["tyre", -9.38, 1.03, 0.54], ["tyre", -8.75, 1.35, 0], ["tyre", -8.72, 1.3, 0.27], ["drum", -5.2, 0.75, 0], ["drum", -4.75, 1.2, 0], ["crate", -5.1, 1.75, 0, 0.3], ["crate", -5.1, 1.75, 0.52, 0.7], ["board", -2.7, 1.9, 0, 0.35], ["cone", -7.9, 3.1, 0], ["cone", -6.6, 3.2, 0], ["cone", -1.1, 3, 0], ["cone", 0.3, 2.2, 0], ["tyre", -0.6, 1.1, 0], ["tyre", -0.6, 1.1, 0.27], ["drum", 0.25, 0.7, 0], ["cone", 14.3, 14.2, 0], ["cone", 14.8, 12.8, 0], ["crate", 15.4, 13.6, 0, 0.5]];
+// kind, x, z from the shop's street corner, height, turn
+// Three bollards just inside each rounded kerb of the crossing (dx, dz: the
+// kerb's middle from the shop's corner; a: where its arc begins).
+const BOLLARDS = [[13.4, -1.1, Math.PI], [13.4, 16.9, -Math.PI / 2], [-1.1, 16.9, 0], [-1.1, -1.1, Math.PI / 2]].flatMap(([dx, dz, a]) => [0.3, 0.785, 1.27].map((t) => ["bollard", dx + Math.cos(a - t) * 3.0, dz + Math.sin(a - t) * 3.0, 0]));
+const PLACES = [["crate", -7.3, 0.95, 0, 0.2], ["crate", -6.6, 1.05, 0, -0.1], ["crate", -6.95, 1.0, 0.52, 0.4], ["board", -4.2, 1.75, 0, 0.35], ["news", -9.5, 0.85, 0], ["news", 0.85, -5.2, 0, Math.PI / 2], ["tyre", 1.0, -7.4, 0], ["tyre", 1.0, -7.4, 0.27], ["cone", 14.3, 14.2, 0], ["cone", 14.8, 12.8, 0], ["crate", 15.4, 13.6, 0, 0.5],
+  ...BOLLARDS];
 
 export class StreetSet {
   constructor(view, layout, look) {
@@ -65,12 +71,6 @@ export class StreetSet {
     const b = layout.buildings[HERO];
     this.corner = [b.x + b.w / 2, b.z + b.d / 2];
     this.loose = Object.entries(LOOSE).map(([kind, make]) => { const at = PLACES.filter((p) => p[0] === kind), m = this.inst(make(), at.length); return { m, list: at.map(([, x, z, y, turn = 0]) => ({ home: [this.corner[0] + x, y, this.corner[1] + z, turn] })) }; });
-    this.paint = streetPaint();
-    this.paint.position.set(CROSSING.x, 0.128, CROSSING.z);
-    this.group.add(this.paint);
-    this.apron = forecourt();
-    this.apron.position.set(b.x, 0.375, this.corner[1] + 1.55);
-    this.group.add(this.apron);
     this.reset();
   }
   inst(g, n) { const m = new THREE.InstancedMesh(g, this.material, n); (m.castShadow = m.receiveShadow = true), (m.frustumCulled = false), this.group.add(m); return m; }
@@ -124,47 +124,4 @@ export class StreetSet {
     }
     this.dirty = false;
   }
-}
-const scuff = (g, w, h, R, n) => { (g.globalCompositeOperation = "destination-out"); for (let i = 0; i < n; i++) (g.globalAlpha = R() * 0.6), g.fillRect(R() * w, R() * h, R() ** 3 * 40 + 1, R() ** 3 * 12 + 1); };
-const decal = (c, w, d, opacity) => {
-  const t = new THREE.CanvasTexture(c), m = new THREE.MeshStandardMaterial({ map: t, transparent: true, opacity, roughness: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
-  (t.colorSpace = THREE.SRGBColorSpace), (t.anisotropy = 8), (m.userData.wholeCar = true), (m.userData.env = 1);
-  const q = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m);
-  return (q.receiveShadow = true), (q.renderOrder = -2), q;
-};
-// The garage's own pavement: hatched bays, chevrons into the open one, a
-// sweep of the mural's three colours, drips and footprints of paint.
-function forecourt() {
-  const w = 640, h = 176, c = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = c.getContext("2d"), k = 64;
-  let s = 33;
-  const R = () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
-  [["#ff2f7d", 0], ["#ffbf22", 18], ["#23e0ff", 36]].forEach(([colour, o]) => { (g.strokeStyle = colour), (g.lineWidth = 16), g.beginPath(), g.moveTo(w, 26 + o), g.bezierCurveTo(w * 0.8, 26 + o, w * 0.78, 110 + o, w * 0.62, 112 + o), g.lineTo(w * 0.56, 112 + o), g.stroke(); });
-  for (const [x, open] of [[(-3.05 + 5) * k, true], [(0.75 + 5) * k, false]]) {
-    (g.strokeStyle = "#f4efe6"), (g.lineWidth = 7), g.strokeRect(x - 96, 6, 192, h - 14);
-    if (open) for (let i = 0; i < 3; i++) (g.fillStyle = i === 1 ? "#ff2f7d" : "#ffbf22"), g.beginPath(), [[-58, 58], [0, 24], [58, 58], [58, 34], [0, 0], [-58, 34]].forEach(([a, b], j) => g[j ? "lineTo" : "moveTo"](x + a, 22 + b + i * 44)), g.fill();
-    else { g.save(), g.beginPath(), g.rect(x - 90, 12, 180, h - 26), g.clip(), (g.fillStyle = "#ffbf22"); for (let i = -3; i < 9; i++) g.beginPath(), g.moveTo(x - 90 + i * 40, h), g.lineTo(x - 72 + i * 40, h), g.lineTo(x + 40 + i * 40, 0), g.lineTo(x + 22 + i * 40, 0), g.fill(); g.restore(); }
-  }
-  for (let i = 0; i < 46; i++) (g.fillStyle = ["#ff2f7d", "#23e0ff", "#ffbf22", "#f4efe6"][i & 3]), g.beginPath(), g.arc(R() * w, R() * h, R() ** 3 * 9 + 1, 0, 7), g.fill();
-  scuff(g, w, h, R, 900);
-  return decal(c, 10, 2.75, 0.9);
-}
-// Street art on the crossing: a worn ring and arrows, driven over for years.
-function streetPaint() {
-  const n = 512, c = Object.assign(document.createElement("canvas"), { width: n, height: n }), g = c.getContext("2d");
-  let s = 21;
-  const R = () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
-  g.translate(n / 2, n / 2);
-  const ring = (r, w, colour, a = 0, b = 7) => { g.beginPath(), g.arc(0, 0, r, a, b), (g.lineWidth = w), (g.strokeStyle = colour), g.stroke(); };
-  ring(226, 12, "#f4efe6"), ring(200, 22, "#ff2f7d", 0.4, 2.7), ring(200, 22, "#23e0ff", 3.5, 5.9);
-  g.rotate(-Math.PI / 4);
-  for (let i = -1; i < 2; i++) (g.fillStyle = ["#ffbf22", "#f4efe6", "#ffbf22"][i + 1]), g.beginPath(), [[-105, 62], [0, -30], [105, 62], [105, 14], [0, -80], [-105, 14]].forEach(([x, y], k) => g[k ? "lineTo" : "moveTo"](x, y + i * 74)), g.fill();
-  g.setTransform(1, 0, 0, 1, 0, 0), (g.globalCompositeOperation = "destination-out");
-  for (let i = 0; i < 1500; i++) (g.globalAlpha = R() * 0.55), g.fillRect(R() * n, R() * n, R() ** 3 * 46 + 1, R() ** 3 * 14 + 1);
-  const t = new THREE.CanvasTexture(c);
-  (t.colorSpace = THREE.SRGBColorSpace), (t.anisotropy = 8);
-  const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, opacity: 0.86, roughness: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
-  m.userData.wholeCar = true, (m.userData.env = 1);
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 9.4).rotateX(-Math.PI / 2), m);
-  mesh.receiveShadow = true, (mesh.renderOrder = -2);
-  return mesh;
 }

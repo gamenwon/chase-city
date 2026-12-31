@@ -13,7 +13,8 @@ import { siteLayout, START } from "./site.js";
 import { PRESETS, TIERS, TIER_NAMES, Governor } from "./presets.js";
 import { Post } from "./post.js";
 import { Look } from "./look.js";
-import { loadHero } from "./hero.js";
+import { loadBlock } from "./block.js";
+import { Quarter } from "./quarter.js";
 import { StreetFx } from "./fx.js";
 import { StreetSet } from "./set.js";
 import { slimPolice, FAR, fleetMaterial } from "./fleet.js";
@@ -55,7 +56,7 @@ const gameRatio = R.getPixelRatio();
 
 export const state = { preset: "old", night: false, drive: false, zoom: 1, size: 1, hull: false, outer: "low", vehicle: "starter", fleet: true, lineup: null, tier: "auto", ...PRESETS.old };
 const post = new Post(R), raw = R.render.bind(R);
-let look = null, hero = null, fx = null, set = null, dt = 0, tier = null, lamps = null;
+let look = null, hero = null, quarter = null, fx = null, set = null, dt = 0, tier = null, lamps = null;
 R.info.autoReset = false;
 R.render = (scene, camera) => {
   if (scene !== view.scene || R.getRenderTarget()) return raw(scene, camera);
@@ -66,7 +67,7 @@ R.render = (scene, camera) => {
 };
 // Everything of ours that must know where things are this frame.
 function dress() {
-  look.follow(), hero.update(sim), fx.update(sim, dt), set.update(sim, dt);
+  look.follow(), hero.update(sim), quarter.update(), fx.update(sim, dt), set.update(sim, dt);
   if (!state.on || !state.police) return;
   const cam = view.camera, k = (3 * cam.zoom * R.domElement.height) / (2 * Math.tan((cam.fov * Math.PI) / 360));
   for (const m of view.police) m.visible && m.userData.lod?.(k / m.position.distanceTo(cam.position) < FAR);
@@ -74,10 +75,10 @@ function dress() {
 async function prepare() {
   if (look) return;
   lamps = sim.city.props.filter((p) => p.kind === "lamp").map((p) => ({ x: p.x + Math.sin(p.angle) * 1.1, z: p.z + Math.cos(p.angle) * 1.1 }));
-  const f = new StreetFx(view), h = await loadHero(view, sim, f);
+  const f = new StreetFx(view), h = await loadBlock(view, sim, f);
   await loadMid("starter");
   if (look) return;
-  (fx = f), (hero = h), (set = new StreetSet(view, layout)), (look = new Look(view, layout, lamps));
+  (fx = f), (hero = h), (quarter = new Quarter(view, layout)), (set = new StreetSet(view, layout)), (look = new Look(view, layout, lamps, quarter.list.map((i) => layout.buildings[i])));
 }
 const police = view.addPoliceCar.bind(view), proposal = view.starterProposal.bind(view), time = view.applyTimeOfDay.bind(view);
 view.addPoliceCar = () => {
@@ -109,7 +110,7 @@ view.applyTimeOfDay = (t) => {
 function relight() {
   const night = view.tod === "night", M = view.gfx.vehicleMats;
   look.set(true, night, state), post.grade(night), state.post || (R.toneMappingExposure = post.exposure);
-  hero.setEnv(look.env, night, night ? 0.5 : 0.4), set.set(true, night), (set.material.envMap = look.env), (set.material.envMapIntensity = 0.35);
+  hero.setEnv(look.env, night, night ? 0.5 : 0.4), Object.assign(quarter.road.material, { envMap: look.env, envMapIntensity: 0.3 }), set.set(true, night), (set.material.envMap = look.env), (set.material.envMapIntensity = 0.35);
   for (const m of Object.values(M)) (m.envMap = look.env || view.gfx.env), (m.envMapIntensity = (night ? 0.7 : 0.9) * (m.userData.env ?? 1));
   if (fleetMaterial()) fleetMaterial().envMap = look.env, (fleetMaterial().envMapIntensity = night ? 0.45 : 0.4);
   view.playerModelId = null; // (its paint mirrors the new surroundings)
@@ -150,7 +151,7 @@ export async function apply(next) {
   if (!post.on) post.dispose();
   if (look) {
     if (state.on) await hero.load(state.house);
-    hero.own(!!state.on), state.on && hero.prime(), fx.set(!!state.on, state), set.set(!!state.on, state.night);
+    hero.own(!!state.on), state.on && (hero.prime(), quarter.dress(hero.material, state.house !== "low")), quarter.own(!!state.on), fx.set(!!state.on, state), set.set(!!state.on, state.night);
     if (state.on) relight();
     else if (was.on) {
       look.set(false), (view.night.pools.material.opacity = poolOpacity);
@@ -182,6 +183,7 @@ export function restart(scripted = false) {
   window.__dice?.(0, true);
   sim.reset(sim.missionId, "starter");
   sim.fixedTimeOfDay = sim.timeOfDay = state.night ? "night" : "day";
+  view.locations?.buildingCollapse?.reset(); // (what fell in the last run stands again)
   view.reset(), sim.start(), fx?.reset(), set?.reset();
   view.locations && ((view.locations.layout = null), view.attachLocations(sim));
   Object.assign(sim.player, { x: START.x, z: START.z, angle: START.angle, vx: 0, vz: 0 });
@@ -228,7 +230,7 @@ function runRig(d) {
   (rig.t += d), (rig.left += (p.speed || 0) * d - turn * d), (rig.right += (p.speed || 0) * d + turn * d);
   poseRig(car, { aim: Math.sin(rig.t * 0.7) * 0.9, pitch: 0.08, beacon: rig.t * 6, left: rig.left, right: rig.right });
 }
-export const tools = { sim, view, state, post, apply, restart, step, draw, clock, phone, R, elapsed: () => elapsed, get look() { return look; }, get hero() { return hero; }, get fx() { return fx; }, governor, TIER_NAMES, setScript: (s) => (script = s), scripted: () => !!script, script: () => script, length, hard, steps: () => (state.on ? TIERS[state.tiers](phone).length : 1), tierNow: () => tier };
+export const tools = { sim, view, state, post, apply, restart, step, draw, clock, phone, R, elapsed: () => elapsed, get look() { return look; }, get hero() { return hero; }, get quarter() { return quarter; }, get fx() { return fx; }, governor, TIER_NAMES, setScript: (s) => (script = s), scripted: () => !!script, script: () => script, length, hard, steps: () => (state.on ? TIERS[state.tiers](phone).length : 1), tierNow: () => tier };
 
 let last = 0, acc = 0, ui = null;
 function frame(ms) {

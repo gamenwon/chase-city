@@ -1,6 +1,7 @@
 // The graphics test district (src/preview/street, in review): its building
 // at three levels, cut into the game's wall cells without losing anything,
 // the quality steps, and that the game itself knows nothing of it.
+import { recordsGeometry, RECORDS } from "../src/render/downtown/records.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -29,7 +30,11 @@ test("each level of the building is far lighter than the one above", () => {
 });
 test("cut into the game's wall cells, nothing is lost or doubled", () => {
   const L = siteLayout(), b = L.buildings[HERO], cells = createBuildingCells(L).cells.filter((c) => c.building === HERO).map((c) => ({ x: c.x - b.x, z: c.z - b.z, w: c.w, d: c.d }));
-  assert.ok(Math.abs(b.w - SIZE.w) < 0.05 && Math.abs(b.d - SIZE.d) < 0.05 && b.h === SIZE.h, "the model fits its plot");
+  assert.ok(Math.abs(b.w - SIZE.w) < 0.05 && Math.abs(b.d - SIZE.d) < 0.05 , "the first model (not shown at present) fits the plot");
+  // The building shown now, in the game's own cells.
+  assert.ok(Math.abs(b.w - RECORDS.w) < 0.05 && Math.abs(b.d - RECORDS.d) < 0.05 && b.h === RECORDS.h, "and so does the one shown, in the city's own height");
+  const shown = recordsGeometry(true, cells);
+  assert.ok(Math.abs(area(shown) / area(recordsGeometry(true)) - 1) < 0.01), assert.ok(shown.userData.ranges.every((r) => r[1] > 0));
   assert.ok(cells.length >= 12);
   for (const l of ["high", "mid", "low"]) {
     const cut = buildingGeometry(l, cells);

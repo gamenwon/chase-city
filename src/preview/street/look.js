@@ -9,7 +9,7 @@ const canvas = (n) => Object.assign(document.createElement("canvas"), { width: n
 const rng = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
 export const LOOKS = {
   day: { sun: 0xffd9a6, sunK: 4.6, at: [-0.46, 0.86, 0.6], hemi: 0xb4cdff, ground: 0x9a7a70, hemiK: 2.0, sky: 0xe9c9b0, near: 70, far: 210, env: 0.32, light: 0, wet: 0.5 },
-  night: { sun: 0x8fa6ff, sunK: 1.7, at: [-0.46, 0.86, 0.6], hemi: 0x7784e6, ground: 0x4a2f66, hemiK: 1.6, sky: 0x120f2a, near: 60, far: 190, env: 0.55, light: 1, wet: 1 },
+  night: { sun: 0x8fa6ff, sunK: 1.7, at: [-0.46, 0.86, 0.6], hemi: 0x8f98d6, ground: 0x5a4658, hemiK: 1.75, sky: 0x120f2a, near: 60, far: 190, env: 0.55, light: 1, wet: 1 },
 };
 const SPAN = 216; // metres of the city the dirt picture covers
 const POOL = 72; // and the light picture, round the crossing
@@ -37,9 +37,9 @@ function groundPicture(layout, n) {
   Object.assign(t, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
   return t;
 }
-// Pools under the lamps and the neon's glow, drawn out towards the camera
+// Pools under the lamps and the shop windows' glow, drawn out towards the camera
 // (it always looks the same way) as wet asphalt would show it.
-function lightPicture(layout, lamps, n = 512) {
+function lightPicture(layout, lamps, shops, n = 512) {
   const c = canvas(n), g = c.getContext("2d"), k = n / POOL, X = (x) => (x - CROSSING.x + POOL / 2) * k, Z = (z) => (z - CROSSING.z + POOL / 2) * k, b = layout.buildings[HERO];
   g.fillStyle = "#000", g.fillRect(0, 0, n, n), (g.globalCompositeOperation = "lighter");
   const glow = (x, z, r, colour, a, long = 1, turn = 0) => {
@@ -51,18 +51,26 @@ function lightPicture(layout, lamps, n = 512) {
   const cam = -0.578; // the camera's bearing, from +z towards +x
   for (const l of lamps) glow(l.x, l.z, 5.6, "255,176,96", 0.75), glow(l.x + 1.2, l.z + 1.9, 1.1, "255,190,120", 0.5, 4, cam);
   const f = b.z + b.d / 2, s = b.x + b.w / 2;
-  glow(b.x - 1.2, f + 2, 5.5, "255,40,120", 0.75, 0.8), glow(b.x - 1.2, f + 5.5, 2.6, "255,40,120", 0.55, 2.6, cam);
-  glow(s + 1.5, f + 1.6, 4, "40,215,255", 0.6), glow(s + 3.4, f + 5, 1, "255,190,60", 0.32, 5, cam), glow(s + 4.1, f + 6, 0.8, "40,215,255", 0.36, 6, cam);
-  glow(b.x - 3, f + 2.2, 3.4, "255,214,160", 0.9), glow(s + 2, b.z + 1.2, 3.6, "255,90,170", 0.6), glow(b.x + 3.5, f + 1.5, 2, "70,255,150", 0.45);
+  // Warm out of every shop front; the corner's own a little more.
+  for (const q of [b, ...shops]) {
+    const X0 = q.x + q.w / 2, Z0 = q.z + q.d / 2, S = q.street || [], k = q === b ? 0.8 : 0.5;
+    for (let u = -1; u < 2; u += 2) {
+      if (S[0]) glow(q.x + (u * q.w) / 4, Z0 + 1.3, 3.4, "255,190,112", k);
+      if (S[2]) glow(X0 + 1.3, q.z + (u * q.d) / 4, 3.4, "255,190,112", k);
+      if (S[1]) glow(q.x + (u * q.w) / 4, q.z - q.d / 2 - 1.3, 3.4, "255,190,112", k);
+      if (S[3]) glow(q.x - q.w / 2 - 1.3, q.z + (u * q.d) / 4, 3.4, "255,190,112", k);
+    }
+  }
+  glow(s + 1.5, f + 1.6, 2.6, "255,90,60", 0.45), glow(s + 3.4, f + 5, 1, "255,170,90", 0.32, 5, cam), glow(s + 4.1, f + 6, 0.8, "255,100,70", 0.34, 6, cam);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace, (t.flipY = false);
   return t;
 }
 
 export class Look {
-  constructor(view, layout, lamps) {
+  constructor(view, layout, lamps, shops = []) {
     Object.assign(this, { view, layout, on: false });
-    this.uniforms = { uStreet: { value: 0 }, uGround: { value: groundPicture(layout, view.cameraRig.mobile ? 768 : 1024) }, uPools: { value: lightPicture(layout, lamps) }, uPool: { value: 0 }, uWet: { value: 0 }, uBaked: { value: 1 } };
+    this.uniforms = { uStreet: { value: 0 }, uGround: { value: groundPicture(layout, view.cameraRig.mobile ? 768 : 1024) }, uPools: { value: lightPicture(layout, lamps, shops) }, uPool: { value: 0 }, uWet: { value: 0 }, uBaked: { value: 1 } };
     for (const [m, ground] of [[view.world.material, true], [view.world.buildingMaterial, false], ...[...(view.weather.extra || [])].map((m) => [m, true])]) if (m) this.patch(m, ground);
     this.was = null;
     this.envs = {};
@@ -83,7 +91,9 @@ export class Look {
     vec4 st = texture2D(uGround, vPbrWorld.xz / ${SPAN.toFixed(1)} + .5);
     if (flat_ && vPbrWorld.y < 1.) {
       diffuseColor.rgb *= mix(1., mix(.5, 1., st.r), uBaked) * (1. - st.b * (road ? .38 : .22));
-      if (road) diffuseColor.rgb *= vec3(1.12, 1.24, 1.55);
+      if (road) diffuseColor.rgb *= vec3(1.02, 1.04, 1.12);
+      // Grass: a drier green, worn in patches.
+      if (vColor.g > vColor.r * 1.6 && vColor.g > vColor.b * 1.6) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.33))) * vec3(1.05, 1.12, .42), .62) * (1. - .3 * st.g);
       sWet = smoothstep(.22, .62, st.g + (road ? .12 * uWet : -.12)) * uWet;
       diffuseColor.rgb *= 1. - .45 * sWet;
       pbrNM.xy *= 1. - .9 * sWet;

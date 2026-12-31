@@ -1,6 +1,6 @@
 // The test district: one crossing of the seed 3 city, as generated. Only in
-// this page's own copy of the layout is its corner building breakable, like
-// the game's other low-rises.
+// this page's own copy of the layout is its corner building breakable, by
+// the game's own rules; its place, size and height are the city's.
 import { mapGenerator, DEFAULT_MAP } from "../../world/maps.js";
 
 export const SEED = 3;
@@ -17,6 +17,5 @@ export function siteLayout() {
   for (const e of L.graph.edges) if (gone.has(e.id)) e.hill = false;
   for (const q of L.buildings) if (q.baseY && Math.abs(q.z - 24.5) < 45 && q.x > -20) delete q.baseY;
   b.destructible = true;
-  b.h = 8.6;
   return L;
 }

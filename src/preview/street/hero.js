@@ -1,3 +1,5 @@
+// Not shown at present: the first test building (DASH GARAGE), kept for the
+// garages to come. The corner is block.js now.
 // The test garage in the running game: shown at the level its size on
 // screen calls for, broken cell by cell exactly where the game's own rules
 // break it (game/buildings.js). One draw call whatever is left standing.
