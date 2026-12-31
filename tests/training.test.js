@@ -13,7 +13,6 @@ import { generateTraining, TRAINING, TRAINING_PLACEMENTS } from "../src/world/tr
 import { generateCity } from "../src/world/citygen.js";
 import { resolveBuilding } from "../src/world/layout.js";
 import { random } from "../scripts/autoplay.js";
-import { trainingMissions } from "../src/ui/menus.js";
 import { follow } from "./training-drive.mjs";
 
 const L = generateTraining();
@@ -68,10 +67,6 @@ test("Training Mode lists the five lessons, easiest first; the main list keeps C
   assert.equal(nextMission("trainDrive"), "trainParcels");
   assert.equal(nextMission("trainParcels"), "trainCoins");
   assert.equal(nextMission("trainEscape"), null);
-  // Optional and replayable: all open, a cleared one marked.
-  const list = trainingMissions(TRAINING_ORDER, (id) => (id === "trainParcels" ? { clears: 1 } : null));
-  assert.ok(list.every((m) => m.enabled));
-  assert.deepEqual(list.map((m) => !!m.done), [false, true, false, false, false]);
 });
 
 test("collection practice: no police, no clock, no damage; pursuit only in the escape lesson", () => {

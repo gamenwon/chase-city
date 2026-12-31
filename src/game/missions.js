@@ -609,8 +609,13 @@ export const timeLeft = (sim) =>
     ? Infinity
     : sim.mission.definition.timeLimit + sim.mission.extraTime - sim.elapsed;
 
+// (Practice runs and exams, license.js: found by getMission, not part of
+// the mission list.)
+const EXTRA = new Map();
+export const registerMission = (def) => EXTRA.set(def.id, Object.freeze(def));
+
 export function getMission(id) {
-  const definition = MISSIONS[id];
+  const definition = MISSIONS[id] || EXTRA.get(id);
   if (!definition) throw new Error(`Unknown mission: ${id}`);
   return definition;
 }

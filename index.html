@@ -33,6 +33,11 @@
         <div class="obj-time" id="obj-time" hidden><span id="obj-time-text">00:00</span><div class="obj-tbar"><i id="obj-time-fill"></i></div></div>
         <small class="obj-note" id="obj-note" hidden></small>
       </div>
+      <!-- (Licence practice and exams only: ui/license.js.) -->
+      <div id="coach" class="hud-card" role="status" aria-live="polite" hidden>
+        <div class="obj-row"><small id="coach-kicker"></small><strong id="coach-step"></strong></div>
+        <b id="coach-title"></b><p id="coach-text"></p>
+      </div>
       <button id="pause" type="button" aria-label="일시정지">Ⅱ</button>
     </div>
     <div
@@ -130,7 +135,7 @@
           <button id="tp-play" type="button" class="v2-play"><span data-ic="play">PLAY</span></button>
           <button id="tp-car" type="button" class="v2-oct"><span data-ic="car">CAR</span></button>
           <button id="tp-shop" type="button" class="v2-oct"><span data-ic="shop">SHOP</span></button>
-          <button id="tp-practice" type="button" class="v2-oct"><span data-ic="license">LICENSE</span></button>
+          <button id="tp-practice" type="button" class="v2-oct"><span data-ic="drive">PRACTICE</span></button>
         </div>
       </div>
     </div>
@@ -140,17 +145,11 @@
         <h2 id="shop-title" class="v2-h">SHOP</h2>
         <div class="v2-coins" aria-label="보유 코인"><i class="coin-icon" aria-hidden="true"></i><b id="shop-points">0</b></div>
       </header>
-      <div class="shop-tabs" role="tablist" aria-label="상점 분류">
-        <button type="button" role="tab" data-tab="vehicles" aria-selected="true">CARS</button>
-        <button type="button" role="tab" data-tab="items" aria-selected="false">ITEMS</button>
-        <button type="button" role="tab" data-tab="pass" aria-selected="false">PASS</button>
-      </div>
       <ul id="shop-list" class="shop-list"></ul>
       <p id="shop-msg" class="shop-msg" role="status" aria-live="polite"></p>
       <div id="shop-dev" class="shop-dev" hidden>
         <span>DEV</span><button id="shop-dev-grant" type="button" class="secondary">+10,000P</button><button id="shop-dev-reset" type="button" class="secondary">경제 초기화</button>
       </div>
-      <div class="v2-cta" id="shop-cta"><button id="shop-buy" type="button" class="v2-go"></button></div>
     </div>
     <div id="map-page" class="menu-screen v2 nav-page" role="dialog" aria-modal="true" aria-labelledby="map-title" hidden>
       <header class="v2-top">
@@ -186,7 +185,7 @@
             <button id="home-next" type="button" class="v2-chev" data-ic="right" aria-label="다음 차량"></button>
           </div>
           <div id="home-dots" class="ms-dots" aria-hidden="true"></div>
-          <div class="v2-cta"><button id="start" type="button" class="v2-go">START</button></div>
+          <div class="v2-cta v2-pair"><button id="home-license" type="button" class="v2-oct lic-btn" hidden></button><button id="start" type="button" class="v2-go">START</button></div>
         </section>
       </div>
       <button id="dev-open" type="button" class="dev-open" hidden>DEV</button>
@@ -204,15 +203,27 @@
         <button id="gp-next" type="button" class="v2-chev" data-ic="right" aria-label="다음 차량"></button>
       </div>
       <div class="gr-info">
-        <div class="gr-name"><strong id="gp-class">COUPE</strong><small id="gp-name">쿠페</small><em id="gp-state" class="v2-badge">OWNED</em></div>
+        <div class="gr-name"><strong id="gp-class">COUPE</strong><small id="gp-name">쿠페</small></div>
         <div id="gp-stats" class="gp-stats"></div>
         <ul id="gp-traits" class="gp-traits"></ul>
         <p id="gp-desc" class="gp-desc"></p>
         <p id="gp-item" class="gp-item"></p>
-        <ul id="gp-records" class="gp-records" aria-label="이 차량의 미션 기록"></ul>
       </div>
       <div id="garage-cars" class="garage-cars" role="listbox" aria-label="차량"></div>
-      <div class="v2-cta"><button id="garage-ok" type="button" class="v2-go">SELECT</button></div>
+      <div class="v2-cta v2-pair"><button id="garage-license" type="button" class="v2-oct lic-btn"></button><button id="garage-ok" type="button" class="v2-go">SELECT</button></div>
+    </div>
+    <div id="license-page" class="menu-screen v2" role="dialog" aria-modal="true" aria-labelledby="license-title" hidden>
+      <header class="v2-top">
+        <button id="license-back" type="button" class="v2-ibtn" data-ic="back" aria-label="차량 화면으로"></button>
+        <h2 id="license-title" class="v2-h">LICENSE</h2>
+        <em id="license-state" class="v2-badge"></em>
+      </header>
+      <div class="lp-body">
+        <div class="lp-car"><img id="license-img" alt="" width="480" height="300" decoding="async" /><div class="gr-name"><strong id="license-class"></strong><small id="license-focus"></small></div></div>
+        <div class="lp-areas" id="license-areas"></div>
+        <p id="license-note" class="lp-note"></p>
+      </div>
+      <div class="v2-cta"><button id="license-start" type="button" class="v2-go">START</button></div>
     </div>
     <div id="shop-confirm" class="popup v2" role="alertdialog" aria-modal="true" aria-labelledby="shop-confirm-title" hidden>
       <section class="popup-box">
@@ -225,6 +236,14 @@
         </div>
         <p id="shop-confirm-text"></p>
         <div class="confirm-buttons"><button id="shop-confirm-ok" type="button" class="primary">BUY</button><button id="shop-confirm-cancel" type="button" class="secondary">CANCEL</button></div>
+      </section>
+    </div>
+    <div id="license-done" class="popup v2" role="alertdialog" aria-modal="true" aria-labelledby="license-done-title" hidden>
+      <section class="popup-box">
+        <h3 id="license-done-title" class="v2-pt ko"></h3>
+        <div class="lic-card" id="license-card"><img id="license-done-img" alt="" width="480" height="300" /><span class="lic-text"><small id="license-done-kind"></small><strong id="license-done-name"></strong><em id="license-done-date"></em></span></div>
+        <p id="license-done-text"></p>
+        <div class="confirm-buttons"><button id="license-done-ok" type="button" class="primary"></button><button id="license-done-alt" type="button" class="secondary"></button></div>
       </section>
     </div>
     <div id="ad-sim" class="popup v2" role="alertdialog" aria-modal="true" aria-labelledby="ad-sim-title" hidden>

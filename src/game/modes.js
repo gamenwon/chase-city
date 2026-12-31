@@ -1,5 +1,6 @@
 // Shared game modes (V2.0 mission platform): the four STANDARD modes every
-// main-stage map plays, the CHAOS MODE they unlock, and the map trophies.
+// main-stage map plays (each opened by its licence, license.js), CHAOS MODE
+// (always open), and the map trophies.
 // Data only (no DOM, no storage): progress.js keeps the records, menus.js
 // and main.js show them.
 //
@@ -8,8 +9,8 @@
 //                   (DESERT MINE, later ones) joins by being listed here
 //                   once its spawns, routes and destinations exist: the
 //                   missions read everything map-specific from its layout.
-//   TROPHIES        per map: BRONZE 1 mode, SILVER 2, GOLD all 4 (any car;
-//                   unlocks CHAOS MODE on that map), PLATINUM all 4 with
+//   TROPHIES        per map: BRONZE 1 mode, SILVER 2, GOLD all 4 (any
+//                   car), PLATINUM all 4 with
 //                   all 5 cars (20 completions; mastery only, unlocks
 //                   nothing)
 //   TROPHY_REWARDS  future reward hooks (points, customization): recorded
@@ -34,7 +35,7 @@ export const hasModes = (mapId) => MODE_MAPS.includes(mapId);
 export const TROPHIES = Object.freeze([
   Object.freeze({ id: "bronze", label: "BRONZE", color: "#c98a4b", need: 1, text: "스탠다드 미션 1종 클리어" }),
   Object.freeze({ id: "silver", label: "SILVER", color: "#b9c4cf", need: 2, text: "스탠다드 미션 2종 클리어" }),
-  Object.freeze({ id: "gold", label: "GOLD", color: "#f2c230", need: 4, unlocks: "chaos", text: "스탠다드 미션 4종 클리어 · CHAOS MODE 해금" }),
+  Object.freeze({ id: "gold", label: "GOLD", color: "#f2c230", need: 4, text: "스탠다드 미션 4종 클리어" }),
   Object.freeze({ id: "platinum", label: "PLATINUM", color: "#9fe7ff", need: 4, allVehicles: true, text: "4종 미션 × 5대 차량 (20/20)" }),
 ]);
 // Future rewards per trophy (no shop yet): kept on the earned record so a

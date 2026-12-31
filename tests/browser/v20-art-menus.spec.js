@@ -2,9 +2,9 @@ import { test, expect } from "@playwright/test";
 
 // V2.0 art: the redesigned menus as a player uses them - the title's
 // buttons, the car page over the title, buying a car, the mission page's
-// car arrows, LICENSE - and every page inside the screen on phones
+// car arrows, PRACTICE - and every page inside the screen on phones
 // (upright and turned) and PC.
-async function title(page, query = "?debug&title&seed=3&lockcars&lockchaos") {
+async function title(page, query = "?debug&title&seed=3&lockcars") {
   await page.goto(`/${query}`);
   await page.waitForFunction(() => window.__CHASE__?.state === "ready");
   await expect(page.locator("#title-page")).toBeVisible({ timeout: 120000 });
@@ -23,14 +23,21 @@ test("title -> CAR: buy, SELECT saves the car and comes back; no run starts", as
   await coins(page, 2450);
   await page.locator("#tp-car").click();
   await expect(page.locator("#garage")).toBeVisible();
-  await expect(page.locator("#garage-ok")).toHaveText("SELECT");
-  // Not enough coins: says so, nothing bought.
+  await expect(page.locator("#garage-ok")).toHaveText("SELECTED");
+  // Not enough coins: says so and offers the shop, whose back is this car.
   await page.locator('#garage-cars [data-vehicle="armored"]').click();
   await expect(page.locator("#garage-ok")).toContainText("BUY 3,000");
   await page.locator("#garage-ok").click();
   await expect(page.locator("#shop-confirm-text")).toContainText("550");
+  await expect(page.locator("#garage-license")).toBeDisabled();
   await page.locator("#shop-confirm-ok").click();
   await expect(page.locator("#shop-confirm")).toBeHidden();
+  await expect(page.locator("#shop-page")).toBeVisible();
+  await expect(page.locator("#shop-list .shop-card")).toHaveCount(4);
+  await expect(page.locator("#shop-list .shop-card").first()).toHaveAttribute("data-kind", "pass");
+  await page.locator("#shop-back").click();
+  await expect(page.locator("#shop-page")).toBeHidden();
+  await expect(page.locator("#gp-class")).toHaveText("ARMORED");
   // SUPER: the price and the balance, CANCEL, then BUY.
   await page.locator('#garage-cars [data-vehicle="super"]').click();
   await page.locator("#garage-ok").click();
@@ -41,6 +48,10 @@ test("title -> CAR: buy, SELECT saves the car and comes back; no run starts", as
   await page.locator("#garage-ok").click();
   await page.locator("#shop-confirm-ok").click();
   await expect(page.locator("#garage-coins")).toHaveText("950");
+  // (Its licence is suggested; not needed.)
+  await expect(page.locator("#shop-confirm-title")).toContainText("구매 완료");
+  await page.locator("#shop-confirm-cancel").click();
+  await expect(page.locator("#garage-license")).toBeEnabled();
   await expect(page.locator("#garage-ok")).toHaveText("SELECT");
   expect((await selected(page))[0]).toBe("starter");
   await page.locator("#garage-ok").click();
@@ -52,7 +63,7 @@ test("title -> CAR: buy, SELECT saves the car and comes back; no run starts", as
 
 test("PLAY -> map -> mission: the arrows change the car, START plays with it", async ({ page }) => {
   test.setTimeout(240000);
-  await title(page, "?debug&title&seed=3&lockchaos");
+  await title(page, "?debug&title&seed=3");
   await page.locator("#tp-play").click();
   await page.locator('#map-list [data-map="port"]').click();
   await expect(page.locator("#map-page")).toBeVisible(); // (chosen, not entered)
@@ -68,19 +79,25 @@ test("PLAY -> map -> mission: the arrows change the car, START plays with it", a
   expect(await page.evaluate(() => { const s = window.__CHASE__.sim; return [s.vehicleId, s.missionId, s.mapId]; })).toEqual(["super", "targetHunt", "port"]);
 });
 
-test("LICENSE opens the lessons with one chosen; back is the title, and PLAY is the map again", async ({ page }) => {
+test("PRACTICE: free driving at once, nothing saved; EXIT is the title", async ({ page }) => {
   test.setTimeout(240000);
   await title(page);
+  const save = () => page.evaluate(() => JSON.stringify(window.__CHASE__.progress.data));
+  const before = await save();
   await page.locator("#tp-practice").click();
-  await expect(page.locator("#home-map h2")).toHaveText("LICENSE");
-  await expect(page.locator("#home-missions .hm-card[aria-current]")).toHaveCount(1);
-  await page.locator("#home-back").click();
+  await page.waitForFunction(() => window.__CHASE__.state === "running" && window.__CHASE__.sim.elapsed > 0.3, null, { timeout: 120000 });
+  await expect(page.locator("#coach")).toBeVisible();
+  await expect(page.locator("#objective")).toBeHidden();
+  await page.locator("#pause").click();
+  await page.locator("#opt-main").click();
+  await expect(page.locator("#confirm-title")).toContainText("연습");
+  await page.locator("#confirm-ok").click();
   await expect(page.locator("#title-page")).toBeVisible();
+  expect(await save()).toBe(before);
   await page.locator("#tp-play").click();
   await page.locator("#map-ok").click();
   await expect(page.locator("#home-map h2")).toHaveText("DOWNTOWN");
   await expect(page.locator("#home-missions .hm-card[aria-current]")).toHaveCount(1);
-  expect(await page.evaluate(() => !!window.__CHASE__.sim.mission.definition.training)).toBe(false);
 });
 
 for (const [w, h] of [[390, 844], [360, 640], [844, 390], [1100, 740], [1920, 1080]])
@@ -111,21 +128,26 @@ for (const [w, h] of [[390, 844], [360, 640], [844, 390], [1100, 740], [1920, 10
     };
     await fits("#title-page", ["#tp-settings", "#tp-play", "#tp-car", "#tp-shop", "#tp-practice"]);
     await page.locator("#tp-car").click();
-    await fits("#garage", ["#garage-close", "#gp-prev", "#gp-next", "#garage-ok", '#garage-cars [data-vehicle="starter"]', '#garage-cars [data-vehicle="armored"]']);
+    await fits("#garage", ["#garage-close", "#gp-prev", "#gp-next", "#garage-license", "#garage-ok", '#garage-cars [data-vehicle="starter"]', '#garage-cars [data-vehicle="armored"]']);
     await page.locator('#garage-cars [data-vehicle="armored"]').click();
     await page.locator("#garage-ok").click();
     await fits("#shop-confirm", ["#shop-confirm-x", "#shop-confirm-ok", "#shop-confirm-cancel"]);
     await page.locator("#shop-confirm-x").click();
+    await page.locator('#garage-cars [data-vehicle="starter"]').click();
+    await page.locator("#garage-license").click();
+    await fits("#license-page", ["#license-back", '[data-area="driving"]', '[data-area="item"]', "#license-start"]);
+    await page.locator("#license-back").click();
     await page.locator("#garage-close").click();
     await page.locator("#tp-settings").click();
     await fits("#options", ["#opt-close", "#opt-bgm", "#opt-sfx"]);
     await page.locator("#opt-close").click();
     await page.locator("#tp-shop").click();
-    await fits("#shop-page", ["#shop-back", "#shop-buy", '.shop-tabs [data-tab="pass"]']);
+    await fits("#shop-page", ["#shop-back", '[data-buy="pass"]', '[data-buy="repair"]', '[data-buy="exclusive"]', '[data-ad="exclusive"]']);
+    expect(await page.evaluate(() => { const l = document.querySelector("#shop-list"); return l.scrollHeight - l.clientHeight; }), "one page").toBeLessThanOrEqual(1);
     await page.locator("#shop-back").click();
     await page.locator("#tp-play").click();
     await fits("#map-page", ["#map-back", "#map-ok", '#map-list [data-map="downtown"]']);
     await page.locator("#map-ok").click();
-    await fits("#home", ["#home-back", "#home-pause", "#home-prev", "#home-next", "#home-vehicle", "#start"]);
+    await fits("#home", ["#home-back", "#home-pause", "#home-prev", "#home-next", "#home-license", "#start"]);
     expect(errors).toEqual([]);
   });

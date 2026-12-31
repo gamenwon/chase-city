@@ -1,13 +1,13 @@
-// Shop page (title -> SHOP): CARS / ITEMS / PASS, the point
-// balance, a confirmation before every purchase, a line of feedback after
-// it. Prices and amounts come from ECONOMY (game/economy.js). Rewarded ads
+// Shop page (title -> SHOP): the PASS on top, the items under it, on one
+// page; the point balance, a confirmation before every purchase, a line of
+// feedback after it. Cars are bought on their own page (menus.js), with
+// this file's confirmation. Prices and amounts come from ECONOMY (game/economy.js). Rewarded ads
 // are simulated here (an AdBridge with a pretend provider; no ad SDK): the
 // reward only for an ad watched to the end, once per ad.
 import { ECONOMY, STOCK_KINDS } from "../game/economy.js";
 import { AdBridge } from "../platform/ads.js";
 import { ITEMS } from "../game/items.js";
-import { slotsFor } from "../game/abilities.js";
-import { getVehicle, vehicleSpecs, PLAYER_LINEUP } from "../game/vehicles.js";
+import { getVehicle } from "../game/vehicles.js";
 import { DEV_CONFIG } from "../game/dev-config.js";
 import { icon } from "./icons.js";
 
@@ -63,18 +63,8 @@ export class Shop {
     ads ||= new AdBridge(simulatedAdProvider(() => this.adSeconds));
     this.onChange = onChange;
     this.ads = ads;
-    this.tab = "vehicles";
-    // (The car chosen on the CARS tab: the first one not owned.)
-    this.car = null;
     this.page = $("shop-page");
     this.pending = null;
-    for (const b of document.querySelectorAll(".shop-tabs [data-tab]"))
-      b.addEventListener("click", () => {
-        this.tab = b.dataset.tab;
-        this.say("");
-        this.render();
-      });
-    $("shop-buy").addEventListener("click", () => this.buyCar(this.car));
     $("shop-confirm-x").addEventListener("click", () => this.closeConfirm());
     $("shop-confirm-cancel").addEventListener("click", () => this.closeConfirm());
     $("shop-confirm-ok").addEventListener("click", () => {
@@ -114,17 +104,19 @@ export class Shop {
   }
   // The confirmation. bill: { price, balance, vehicle?, title? } shows the
   // price and the balance (a car: its picture, "UNLOCK SUPER"); a balance
-  // that is too small says so and only closes.
-  ask(title, text, ok, run, bill = null) {
+  // that is too small says so and only closes, or (onShort, a car) offers
+  // the shop. cancel: the second button's word.
+  ask(title, text, ok, run, bill = null, { cancel = "CANCEL", onShort = null } = {}) {
     const short = bill && bill.balance < bill.price;
-    this.pending = short ? null : run;
+    this.pending = short ? onShort : run;
     const t = $("shop-confirm-title");
     t.textContent = bill?.vehicle ? `UNLOCK ${CLASS[bill.vehicle] || getVehicle(bill.vehicle).name}` : title;
     t.classList.toggle("ko", !bill?.vehicle);
     $("shop-confirm-text").textContent = short ? `코인이 ${N(bill.price - bill.balance)}개 부족합니다.` : text;
     $("shop-confirm-text").classList.toggle("bad", !!short);
-    $("shop-confirm-ok").textContent = short ? "OK" : ok;
-    $("shop-confirm").classList.toggle("short", !!short);
+    $("shop-confirm-ok").textContent = short ? (onShort ? "SHOP" : "OK") : ok;
+    $("shop-confirm-cancel").textContent = cancel;
+    $("shop-confirm").classList.toggle("short", !!short && !onShort);
     $("shop-confirm-img").hidden = !bill?.vehicle;
     if (bill?.vehicle) $("shop-confirm-img").src = thumb(bill.vehicle);
     $("shop-confirm-bill").hidden = !bill;
@@ -146,11 +138,6 @@ export class Shop {
       this.done(`${title} 완료`);
     }, { price, balance: this.economy.points, ...extra });
   }
-  buyCar(id) {
-    const e = this.economy;
-    if (!id || e.owns(id)) return;
-    this.buy(`${getVehicle(id).name} 구매`, e.price(id) ?? 0, () => e.buyVehicle(id), { vehicle: id });
-  }
   async watchAd(kind) {
     if (this.ads.status(SHOP_PLACEMENT) !== "ready") return;
     const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -165,9 +152,10 @@ export class Shop {
     this.done(got ? `광고 보상: ${KIND_LABEL[kind]} +${got}` : "이미 받은 보상입니다.");
   }
   // A row: icon, name, what it gives, its buttons (items, the pass).
-  card({ ic, title, lines, buttons }) {
+  card({ ic, title, lines, buttons, kind }) {
     const li = document.createElement("li");
     li.className = "shop-card";
+    li.dataset.kind = kind;
     li.innerHTML = `<span class="sc-ic">${icon(ic)}</span><div class="sc-text"><strong></strong></div><div class="sc-buttons"></div>`;
     li.querySelector("strong").textContent = title;
     for (const l of lines) {
@@ -186,83 +174,39 @@ export class Shop {
     }
     return li;
   }
-  // A car: its picture, OWNED or the price; a tap chooses it, the button
-  // under the list buys it.
-  carCard(id) {
-    const e = this.economy, v = getVehicle(id), owned = e.owns(id), own = ITEMS[slotsFor(id)[2]];
-    const li = document.createElement("li"), b = document.createElement("button");
-    b.type = "button";
-    b.className = `car-card${owned ? " owned" : ""}`;
-    b.dataset.vehicle = id;
-    b.innerHTML = `<strong></strong><small></small><img alt="" width="480" height="300" decoding="async">${owned ? '<span class="v2-badge">OWNED</span>' : `<span class="v2-tag">${COIN}<b>${N(e.price(id) ?? 0)}</b></span>`}`;
-    b.querySelector("strong").textContent = CLASS[id] || v.name;
-    b.querySelector("small").textContent = `${own?.label || ""} · ${vehicleSpecs(v).traits[0] || ""}`;
-    b.querySelector("img").src = thumb(id);
-    if (id === this.car) b.setAttribute("aria-current", "true");
-    b.addEventListener("click", () => {
-      this.car = id;
-      this.say("");
-      for (const c of $("shop-list").querySelectorAll(".car-card")) c === b ? c.setAttribute("aria-current", "true") : c.removeAttribute("aria-current");
-      this.renderBuy();
-    });
-    li.append(b);
-    return li;
-  }
-  renderBuy() {
-    const cars = this.tab === "vehicles", owned = this.economy.owns(this.car), b = $("shop-buy");
-    $("shop-cta").hidden = !cars;
-    if (!cars) return;
-    b.disabled = owned;
-    b.innerHTML = owned ? "OWNED" : `${icon("cart")}BUY ${N(this.economy.price(this.car) ?? 0)}`;
-  }
   render() {
-    const e = this.economy, c = ECONOMY;
+    const e = this.economy, c = ECONOMY, p = c.pass;
     $("shop-points").textContent = N(e.points);
-    this.page.dataset.tab = this.tab;
-    for (const b of document.querySelectorAll(".shop-tabs [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === this.tab));
-    const list = [];
     const adBusy = this.ads.status(SHOP_PLACEMENT) !== "ready";
-    if (this.tab === "items")
-      for (const kind of STOCK_KINDS) {
+    const list = [
+      this.card({
+        kind: "pass",
+        ic: "ticket",
+        title: `${p.games}게임 패스`,
+        lines: [
+          `매 게임 REPAIR ${p.perGame.repair} · SHIELD ${p.perGame.shield} · 전용 ${p.perGame.exclusive}개`,
+          `기본 ${c.freePerGame.repair}개 대신 · 재도전도 1게임 차감 · 이월 없음`,
+          { em: e.passLeft > 0 ? `남은 게임 ${e.passLeft}` : "사용 중인 패스 없음" },
+        ],
+        buttons: [{ price: p.price, data: { buy: "pass" }, run: () => this.buy(`${p.games}게임 패스 구매`, p.price, () => e.buyPass()) }],
+      }),
+      ...STOCK_KINDS.map((kind) => {
         const pack = c.packs[kind];
-        const free = c.freePerGame[kind];
-        list.push(
-          this.card({
-            ic: KIND_ICON[kind],
-            title: `${KIND_LABEL[kind]} ×${pack.amount}`,
-            lines: [
-              kind === "exclusive" ? "타는 차의 전용 아이템 (CLEAR·BOMB·DECOY·GIANT·BULLDOZER)" : ITEMS[kind].kind === "duration" ? `${ITEMS[kind].duration}초 보호` : "내구도 회복",
-              `매 게임 무료 ${free}개 먼저 사용 → 구매분 사용`,
-              { em: `보유 구매분 ${e.stock(kind)}개` },
-            ],
-            buttons: [
-              { price: pack.price, data: { buy: kind }, run: () => this.buy(`${KIND_LABEL[kind]} ×${pack.amount} 구매`, pack.price, () => e.buyPack(kind)) },
-              { label: `광고 보고 +${c.adReward}`, disabled: adBusy, data: { ad: kind }, run: () => this.watchAd(kind) },
-            ],
-          }),
-        );
-      }
-    if (this.tab === "pass") {
-      const p = c.pass;
-      list.push(
-        this.card({
-          ic: "ticket",
-          title: `${p.games}게임 패스`,
+        return this.card({
+          kind,
+          ic: KIND_ICON[kind],
+          title: `${KIND_LABEL[kind]} ×${pack.amount}`,
           lines: [
-            `${p.games}게임 동안 게임당 REPAIR ${p.perGame.repair} · SHIELD ${p.perGame.shield} · 전용 아이템 ${p.perGame.exclusive}`,
-            "기본 무료 지급(3·3·3) 대신 적용 · 남은 수량은 다음 게임으로 이월되지 않음",
-            "게임 시작(재도전 포함) 때 1게임 차감",
-            { em: e.passLeft > 0 ? `남은 게임 ${e.passLeft}` : "사용 중인 패스 없음" },
+            kind === "exclusive" ? "타는 차의 전용 아이템" : ITEMS[kind].kind === "duration" ? `${ITEMS[kind].duration}초 보호` : "내구도 회복",
+            { em: `보유 ${e.stock(kind)}개` },
           ],
-          buttons: [{ price: p.price, data: { buy: "pass" }, run: () => this.buy(`${p.games}게임 패스 구매`, p.price, () => e.buyPass()) }],
-        }),
-      );
-    }
-    if (this.tab === "vehicles") {
-      if (!this.car || e.owns(this.car)) this.car = PLAYER_LINEUP.find((id) => !e.owns(id)) || PLAYER_LINEUP[0];
-      list.push(...PLAYER_LINEUP.map((id) => this.carCard(id)));
-    }
-    this.renderBuy();
+          buttons: [
+            { price: pack.price, data: { buy: kind }, run: () => this.buy(`${KIND_LABEL[kind]} ×${pack.amount} 구매`, pack.price, () => e.buyPack(kind)) },
+            { label: `광고 +${c.adReward}`, disabled: adBusy, data: { ad: kind }, run: () => this.watchAd(kind) },
+          ],
+        });
+      }),
+    ];
     $("shop-list").replaceChildren(...list);
   }
 }

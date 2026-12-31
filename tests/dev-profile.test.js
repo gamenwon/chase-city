@@ -5,6 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Progress, PROGRESS_KEY, DEV_PROGRESS_KEY, emptyProgress } from "../src/game/progress.js";
 import { Economy, ECONOMY } from "../src/game/economy.js";
+import { modeOpen } from "../src/game/license.js";
+import { MODE_IDS } from "../src/game/modes.js";
 import { DEV_CONFIG } from "../src/game/dev-config.js";
 import { PLAYER_LINEUP } from "../src/game/vehicles.js";
 import { applyDevProfile, devUnlockAll, devGiveVehicle, devGiveCredits, devSetCredits, devGiveStock, devGivePass, devGiveRunItems, devResetProfile, devProfileSummary } from "../src/game/dev-profile.js";
@@ -57,25 +59,24 @@ test("every account tool refuses the player's own save and changes nothing", () 
   restore();
 });
 
-test("unlock all: every car owned and CHAOS MODE open, kept in the developer save across a reload", () => {
+test("unlock all: every car owned and every mode open without its licence, kept in the developer save across a reload", () => {
   const restore = keepConfig();
-  DEV_CONFIG.unlockChaos = false;
+  DEV_CONFIG.unlockModes = false;
   const st = memory();
   const before = player(st);
   const p = new Progress(st, DEV_PROGRESS_KEY);
   const e = new Economy(p);
-  assert.equal(p.chaosUnlocked("downtown"), false);
+  assert.equal(modeOpen(p, "coin"), false);
   const r = devUnlockAll(p);
   assert.equal(r.ok, true);
   assert.deepEqual([...p.data.vehicles.owned].sort(), [...PLAYER_LINEUP].sort());
   for (const id of PLAYER_LINEUP) assert.equal(e.owns(id), true);
-  assert.equal(p.chaosUnlocked("downtown"), true);
-  assert.equal(p.chaosUnlocked("port"), true);
+  for (const m of MODE_IDS) assert.equal(modeOpen(p, m), true);
   // A reload: the switch comes back from the developer save.
-  DEV_CONFIG.unlockChaos = false;
+  DEV_CONFIG.unlockModes = false;
   const again = new Progress(st, DEV_PROGRESS_KEY);
   assert.equal(applyDevProfile(again), true);
-  assert.equal(again.chaosUnlocked("port"), true);
+  assert.equal(modeOpen(again, "coin"), true);
   assert.equal(st.getItem(PROGRESS_KEY), before);
   // (No trophies were made up for it: records stay a new player's.)
   assert.deepEqual(again.data.trophies, {});

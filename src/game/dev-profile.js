@@ -22,11 +22,11 @@ const flags = (progress) => (progress.data.dev && typeof progress.data.dev === "
 // On loading the developer save: its switches back into the session.
 export function applyDevProfile(progress) {
   if (!isDev(progress)) return false;
-  if (flags(progress).unlockChaos) DEV_CONFIG.unlockChaos = true;
+  if (flags(progress).unlockChaos) DEV_CONFIG.unlockChaos = DEV_CONFIG.unlockModes = true;
   return true;
 }
 
-// Every car owned, and CHAOS MODE open on every map. (Maps that are not
+// Every car owned, and every mode open without its licence (license.js). (Maps that are not
 // built yet - world/maps.js ready: false - have nothing to play and stay
 // shown as "준비 중".)
 export function devUnlockAll(progress) {
@@ -35,7 +35,7 @@ export function devUnlockAll(progress) {
   const added = PLAYER_LINEUP.filter((id) => !owned.includes(id));
   owned.push(...added);
   flags(progress).unlockChaos = true;
-  DEV_CONFIG.unlockChaos = true;
+  DEV_CONFIG.unlockChaos = DEV_CONFIG.unlockModes = true;
   progress.save();
   return { ok: true, added, vehicles: owned.length };
 }

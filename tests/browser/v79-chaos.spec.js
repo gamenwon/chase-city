@@ -16,26 +16,24 @@ const home = async (page) => {
 };
 const card = (page, map, mission) => page.locator(`#home-missions .hm-card[data-mission="${mission}"][data-map="${map}"], #home-missions .hm-card[data-id="${map}:${mission}"]`).first();
 
-test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a 90 s CHAOS run -> WRECKED / CHAOS CLEAR results", async ({ page }, info) => {
+test("CHAOS MODE: open from an empty save -> four standard clears -> GOLD -> a 90 s CHAOS run -> WRECKED / CHAOS CLEAR results", async ({ page }, info) => {
   test.setTimeout(600000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/?debug&seed=3&map=downtown&lockchaos");
+  await page.goto("/?debug&seed=3&map=downtown");
   await page.waitForFunction(() => window.__CHASE__);
   await page.evaluate(() => localStorage.removeItem("chase-city-progress"));
   await page.reload();
   await page.waitForFunction(() => window.__CHASE__);
   await home(page);
 
-  // Locked, 0/4.
+  // Open at once (a licence is for the four standard modes only).
   const chaosLocked = () => page.evaluate(() => {
     const c = [...document.querySelectorAll("#home-missions .hm-card")].find((e) => e.dataset.kind === "chaos" && (e.dataset.map === "downtown" || (e.dataset.id || "").startsWith("downtown")));
     return c ? { disabled: c.disabled || c.getAttribute("aria-disabled") === "true" || c.classList.contains("locked"), text: c.textContent.replace(/\s+/g, " ") } : null;
   });
   let ch = await chaosLocked();
-  expect(ch.disabled).toBe(true);
-  expect(ch.text).toMatch(/0\/4/);
-  expect(await page.evaluate(() => window.__CHASE__.progress.chaosUnlocked("downtown"))).toBe(false);
+  expect(ch.disabled).toBe(false);
 
   // Three modes recorded as cleared (as the result screen does); 3/4.
   await page.evaluate(() => {
@@ -45,9 +43,8 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a 90 s CHAO
   });
   await page.evaluate(() => window.__CHASE__.chooseMapMission("downtown", "coinRush"));
   ch = await chaosLocked();
-  expect(ch.disabled).toBe(true);
-  expect(ch.text).toMatch(/3\/4/);
-  await page.screenshot({ path: `${OUT}/${info.project.name}-home-locked.png` });
+  expect(ch.disabled).toBe(false);
+  await page.screenshot({ path: `${OUT}/${info.project.name}-home-3of4.png` });
 
   // The fourth: a COIN RUSH run on DOWNTOWN, played through its own rules.
   await page.evaluate(() => document.querySelector("#start").click());
@@ -62,7 +59,7 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a 90 s CHAO
   });
   await page.evaluate(() => window.__CHASE__.input.keys.clear());
   await expect.poll(() => page.evaluate(() => window.__CHASE__.sim.result), { timeout: 120000 }).toBe("success");
-  // GOLD (and the CHAOS MODE unlock) popup.
+  // GOLD popup.
   await expect(page.locator("#trophy-pop")).toBeVisible({ timeout: 30000 });
   await expect(page.locator("#trophy-pop .tp-item.gold")).toBeVisible();
   await page.screenshot({ path: `${OUT}/${info.project.name}-trophy-gold.png` });
@@ -70,10 +67,9 @@ test("CHAOS MODE: locked -> four standard clears -> GOLD + unlock -> a 90 s CHAO
   // outlast it. Tap OK if it is still there, then it is gone.)
   await page.evaluate(() => document.querySelector("#trophy-pop button")?.click());
   await expect(page.locator("#trophy-pop")).toHaveCount(0);
-  expect(await page.evaluate(() => window.__CHASE__.progress.chaosUnlocked("downtown"))).toBe(true);
   expect(await page.evaluate(() => window.__CHASE__.progress.standardStatus("downtown").trophies.filter((t) => t.earned).map((t) => t.id))).toEqual(["bronze", "silver", "gold"]);
 
-  // Saved: after a reload the card is open.
+  // Saved: after a reload the card is still open.
   await page.reload();
   await page.waitForFunction(() => window.__CHASE__);
   await home(page);

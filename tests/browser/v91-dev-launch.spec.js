@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 // 9th round: the developer test panel starts any mode with any car at once.
 // ?lockcars keeps the purchase rule on (the fresh developer save owns only
-// the coupe and has no GOLD trophy), so the panel itself must allow it.
+// the coupe) and ?lockmodes the mission licences, so the panel itself must allow it.
 const CASES = [
   ["targetHunt", "super", "downtown"],
   ["coinRush", "mini", "port"],
@@ -15,7 +15,7 @@ test("developer panel: every mode with an unowned car, started at once", async (
   test.setTimeout(600000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/?debug&dev&lockcars&lockchaos&limited&seed=3");
+  await page.goto("/?debug&dev&lockcars&lockmodes&limited&seed=3");
   await page.waitForSelector("#home:not([hidden])", { timeout: 120000 });
   await page.evaluate(() => window.__CHASE__.chooseMapMission("downtown", "targetHunt"));
   await page.evaluate(() => document.querySelector("#start").click());

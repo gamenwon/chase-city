@@ -1,4 +1,4 @@
-// Player-facing menus. Game flow: title (PLAY / CAR / SHOP / LICENSE) ->
+// Player-facing menus. Game flow: title (PLAY / CAR / SHOP / PRACTICE) ->
 // map select -> mission select (one map's modes, the car, START) -> play ->
 // result. One page at a time (this.page); every page is built once, its
 // lists are re-rendered in place (no listeners or loops added per visit).
@@ -6,15 +6,18 @@
 // rendered offline from the game's own models (scripts/art.cjs), so no
 // menu holds a second WebGL renderer.
 //
-//   title           coins, settings (sound), PLAY, CAR, SHOP, LICENSE
+//   title           coins, settings (sound), PLAY, CAR, SHOP, PRACTICE (free
+//                   driving, no page of its own)
 //   map page        a card per map: picture, progress, trophies; SELECT MAP
 //   mission page    (#home) the map's modes - a tap chooses, START plays -
-//                   and the car (arrows change it, a tap opens its page);
-//                   LICENSE shows the lessons here instead
-//   car page        (#garage) the five cars, the figures from the vehicle
-//                   config, what only it does, its records. SELECT (from the
+//                   and the car (arrows change it, a tap opens its page).
+//                   A mode still locked is chosen the same way: START is
+//                   then its licence exam (game/license.js)
+//   car page        (#garage) the five cars, the main figures from the vehicle
+//                   config, what only it does, its licence. SELECT (from the
 //                   title / mission page) saves the car and goes back; from
 //                   a result or NEXT it is START; not owned: BUY
+//   licence page    (ui/license.js) over the car page, for that car
 //   options popup   BGM / SFX on-off (saved), resume, restart (asks first),
 //                   main screen (asks first), X; opened from a menu it
 //                   shows the sound switches only
@@ -31,6 +34,7 @@ import { icon, fillIcons } from "./icons.js";
 // The confirmation's words per action (main screen / restart).
 export const CONFIRMS = Object.freeze({
   main: { title: "메인 화면으로 나갈까요?", text: "진행 중인 게임이 종료됩니다. 모은 코인은 저장됩니다.", ok: "나가기" },
+  practice: { title: "연습을 그만할까요?", text: "이전 화면으로 돌아갑니다. 언제든 바로 다시 시작할 수 있습니다.", ok: "그만하기" },
   restart: { title: "처음부터 다시 시작할까요?", text: "같은 맵에서 처음부터 다시 시작합니다. 시간·점수·내구도·아이템이 모두 초기화됩니다. 모은 코인은 저장됩니다.", ok: "다시 시작" },
 });
 
@@ -40,9 +44,8 @@ const TYPE_TAGS = { chaos: "FREE PLAY", chase: "CHASE", collect: "COLLECT", carr
 export const VEHICLE_CLASS = Object.freeze({ starter: "COUPE", super: "SUPER", mini: "MINI", monster: "MONSTER", armored: "ARMORED" });
 // (The V2.0 armored truck has wheels, not tracks: its line on the page.)
 const VEHICLE_LINE = { armored: "무겁고 단단한 장갑차. 느리지만 무엇이든 밀어낸다." };
-// The figures' order and English labels on the car page; the first three
-// are the large bars.
-const STAT_ROWS = [["speed", "SPEED"], ["steer", "HANDLING"], ["durability", "DURABILITY"], ["accel", "ACCEL"], ["mass", "WEIGHT"], ["destroy", "POWER"]];
+// The figures on the car page: order and English labels.
+const STAT_ROWS = [["speed", "SPEED"], ["steer", "HANDLING"], ["durability", "DURABILITY"], ["destroy", "POWER"]];
 // A mode's icon and one line of what to do.
 const MODE_ART = {
   coinRush: ["coins", "빅 코인을 모두 모아라"],
@@ -57,11 +60,14 @@ const num = (n) => Math.round(n).toLocaleString("ko-KR");
 // (Keyboard focus for keyboards only: on a touch screen it draws a ring.)
 const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ preventScroll: true });
 const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
+// A licence button's words: the picture, LICENSE, its state.
+export const LICENSE_STATE = Object.freeze({ locked: "잠금", none: "미취득", open: "미취득", earned: "취득 완료" });
+const licenseLabel = (state) => `${icon(state === "locked" ? "lock" : "license")}<span>LICENSE<small data-state="${state}">${LICENSE_STATE[state] || ""}</small></span>`;
 const menuArt = (name) => `${import.meta.env.BASE_URL}menu/${name}.webp`;
 
 export class Menus {
-  constructor({ onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onSelectVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, vehicleRecords, shop = null, economy = null, onBuyVehicle, page = "title" }) {
-    this.cb = { onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onSelectVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, vehicleRecords, onBuyVehicle };
+  constructor({ onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onSelectVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, onPractice, onCarLicense, onModeLicense, carLicence, shop = null, economy = null, onBuyVehicle, page = "title" }) {
+    this.cb = { onMission, onMap, onMapMission, onStart, onOpenGarage, onConfirmVehicle, onSelectVehicle, onCloseGarage, onResume, onExitToMain, onRestart, onSound, onControl, onBgm, onPractice, onCarLicense, onModeLicense, carLicence, onBuyVehicle };
     // Shop (title -> SHOP) and the economy (car ownership, prices, items).
     this.shop = shop;
     this.economy = economy;
@@ -72,21 +78,14 @@ export class Menus {
     $("tp-play").addEventListener("click", () => this.go("maps"));
     $("tp-shop").addEventListener("click", () => this.go("shop"));
     $("tp-car").addEventListener("click", () => this.cb.onOpenGarage());
-    $("tp-practice").addEventListener("click", () => {
-      // (A lesson is always the one START plays here: the one in play, or
-      // the first not cleared yet.)
-      const list = this.lastHome?.training || [];
-      this.tab = "training";
-      this.page = "missions";
-      if (list.some((m) => m.id === this.lastHome.current) || !list.length) this.render();
-      else this.cb.onMission((list.find((m) => !m.done) || list[0]).id);
-    });
+    $("tp-practice").addEventListener("click", () => this.cb.onPractice?.());
     $("map-ok").addEventListener("click", () => this.enterMap());
     fillIcons();
-    $("shop-back").addEventListener("click", () => this.go("title"));
+    // (Back: the title, or the car it was opened from - short of coins.)
+    $("shop-back").addEventListener("click", () => (this.shopFrom ? this.closeCarShop() : this.go("title")));
     $("tp-settings").addEventListener("click", () => this.showOptions(this.sound, "home"));
     $("map-back").addEventListener("click", () => this.go("title"));
-    $("home-back").addEventListener("click", () => this.go(this.tab === "training" ? "title" : "maps"));
+    $("home-back").addEventListener("click", () => this.go("maps"));
     for (const b of document.querySelectorAll("[data-bgm]")) b.addEventListener("click", () => this.cb.onBgm?.(b.dataset.bgm));
     // Control mode (comparison test): A / B / C, switched at once.
     for (const b of document.querySelectorAll("[data-ctl]")) b.addEventListener("click", () => this.cb.onControl?.(b.dataset.ctl));
@@ -100,12 +99,19 @@ export class Menus {
     // first; one not owned yet is its purchase.)
     $("start").addEventListener("click", () => {
       const id = this.carId;
+      if (this.exam && (!this.economy || this.economy.owns(id))) return this.cb.onModeLicense?.(this.exam, id);
       if (!id || id === this.lastHome?.vehicleId) return this.cb.onStart();
       if (this.economy && !this.economy.owns(id)) return this.cb.onBuyVehicle?.(id);
       this.cb.onConfirmVehicle(id);
     });
     for (const [btn, step] of [["home-prev", -1], ["home-next", 1]]) $(btn).addEventListener("click", () => this.setHomeVehicle(this.nextCar(this.carId, step)));
     for (const [btn, step] of [["gp-prev", -1], ["gp-next", 1]]) $(btn).addEventListener("click", () => this.pickVehicle(this.nextCar(this.picked, step)));
+    // (A mode already open: its exam again.)
+    $("home-license").addEventListener("click", () => {
+      const m = this.modeOnPage();
+      if (m) this.cb.onModeLicense?.(m.mission, this.economy && !this.economy.owns(this.carId) ? this.lastHome.vehicleId : this.carId);
+    });
+    $("garage-license").addEventListener("click", () => this.cb.onCarLicense?.(this.picked));
     $("home-vehicle").addEventListener("click", () => this.cb.onOpenGarage());
     // (Back: to the mission page, or to the result screen it came from.)
     $("garage-close").addEventListener("click", () => {
@@ -127,7 +133,7 @@ export class Menus {
     $("opt-close").addEventListener("click", () => (this.optionsMode === "home" ? this.hideOptions() : this.cb.onResume()));
     $("opt-resume").addEventListener("click", () => this.cb.onResume());
     $("opt-restart").addEventListener("click", () => this.confirm(true, "restart"));
-    $("opt-main").addEventListener("click", () => this.confirm(true, "main"));
+    $("opt-main").addEventListener("click", () => this.confirm(true, this.practice ? "practice" : "main"));
     $("confirm-cancel").addEventListener("click", () => this.confirm(false));
     $("confirm-ok").addEventListener("click", () => {
       const kind = this.confirmKind;
@@ -139,20 +145,23 @@ export class Menus {
     $("home-pause").addEventListener("click", () => this.showOptions(this.sound, "home"));
     for (const kind of ["bgm", "sfx"])
       $(`opt-${kind}`).addEventListener("click", () => this.cb.onSound(kind, $(`opt-${kind}`).getAttribute("aria-pressed") !== "true"));
-    // The map's modes, or the lessons (title -> LICENSE).
-    this.tab = "main";
+    // The mode still locked that is chosen on the mission page (its exam),
+    // or null; whether the run in play is a practice (its EXIT's words).
+    this.exam = null;
+    this.practice = false;
+    // The car whose page opened the shop (short of coins), or null.
+    this.shopFrom = null;
     $("dev-close")?.addEventListener("click", () => this.toggleDev(false));
     $("dev-open")?.addEventListener("click", () => this.toggleDev(true));
   }
 
   // ---- main screen ----
   // missions: [{ id, number, enabled, title?, tag?, meta? }] (main stages)
-  // training: the same for Training Mode (done: cleared once)
-  showHome({ missions, training = [], current, coins, vehicleId, map = null }) {
+  // (exam: the locked mode chosen again, e.g. after leaving its exam.)
+  showHome({ missions, current, coins, vehicleId, map = null, exam = null }) {
     this.setHomeCoins(coins);
-    // (The list of the mission in play, when the screen opens.)
-    if (!this.lastHome || this.lastHome.current !== current) this.tab = training.some((m) => m.id === current) ? "training" : "main";
-    this.lastHome = { missions, training, current, vehicleId };
+    this.exam = exam;
+    this.lastHome = { missions, current, vehicleId };
     if (map) this.map = map;
     // (The car being browsed stays while the mission is changed.)
     this.setHomeVehicle(this.keepCar || vehicleId);
@@ -215,9 +224,9 @@ export class Menus {
   }
   enterMap() {
     this.page = "missions";
-    this.tab = "main";
+    this.exam = null;
     const map = this.mapPick || this.map;
-    // (Coming from LICENSE no mode of the map is chosen: it is entered anew.)
+    // (No mode of the map in play: it is entered anew.)
     if (map === this.map && this.lastHome.missions.some((m) => m.map === map && m.current)) this.render();
     else this.cb.onMap?.(map);
   }
@@ -232,31 +241,39 @@ export class Menus {
     });
   }
   renderMissions() {
-    const { missions: all, training, current } = this.lastHome;
+    const { missions: all, current } = this.lastHome;
     // (The chosen map's modes and CHAOS MODE under the map's picture and
-    // progress; or the lessons.)
-    const lessons = this.tab === "training";
-    const head = !lessons && all.find((m) => m.kind === "map" && m.map === this.map);
+    // progress.)
+    const head = all.find((m) => m.kind === "map" && m.map === this.map);
     const main = all.filter((m) => m.map === this.map && m.kind !== "map");
-    const missions = lessons ? training : main.length ? main : all;
+    const missions = main.length ? main : all;
     const top = $("home-map");
     top.innerHTML = `<h2></h2><small></small><span class="ms-trophies"></span>`;
-    top.querySelector("h2").textContent = lessons ? "LICENSE" : MAP_TITLE[this.map] || head?.title || "MISSION";
-    top.querySelector("small").textContent = lessons ? "훈련 모드" : head?.title || "";
+    top.querySelector("h2").textContent = MAP_TITLE[this.map] || head?.title || "MISSION";
+    top.querySelector("small").textContent = head?.title || "";
     if (head) {
       const { done, total } = progressOf(all, this.map);
       top.querySelector(".ms-trophies").append(...this.trophies(head.badges || []));
       if (MAP_ART.has(this.map)) top.insertAdjacentHTML("beforeend", `<img src="${menuArt(`map-${this.map}-wide`)}" alt="" width="1280" height="340" decoding="async">`);
       if (head.badges) top.insertAdjacentHTML("beforeend", `<span class="ms-prog">PROGRESS <b>${done}/${total}</b><i>${"<b></b>".repeat(done)}${"<u></u>".repeat(Math.max(0, total - done))}</i></span>`);
     }
-    this.home.classList.toggle("training-tab", lessons);
     $("home-missions").replaceChildren(
       ...missions.map((m) => {
         const li = document.createElement("li");
-        const isCurrent = m.current ?? m.id === current;
+        const isCurrent = this.exam ? m.mission === this.exam : m.current ?? m.id === current;
         // A mission: chosen (START plays it with the car on the page).
         li.append(this.card({ ...m, current: isCurrent }, () => {
           if (isCurrent) return;
+          // (Still locked: its exam is what START does; nothing is rebuilt.)
+          if (m.locked) {
+            this.exam = m.mission;
+            return this.renderMissions();
+          }
+          // (Back from an exam's card to the mode in play.)
+          if (this.exam && m.current) {
+            this.exam = null;
+            return this.renderMissions();
+          }
           this.keepCar = this.carId;
           if (m.map && m.mission) this.cb.onMapMission?.(m.map, m.mission);
           else if (m.map) this.cb.onMap?.(m.map);
@@ -265,7 +282,19 @@ export class Menus {
         return li;
       }),
     );
+    this.renderStart();
     this.fitHeaderSoon(true);
+  }
+  modeOnPage() {
+    return this.lastHome?.missions.find((m) => m.kind === "mode" && m.map === this.map && (this.exam ? m.mission === this.exam : m.current)) || null;
+  }
+  // START (or the exam of a locked mode), and the exam again for an open one.
+  renderStart() {
+    const m = this.modeOnPage(), b = $("home-license");
+    this.goLabel($("start"), this.carId, this.exam ? `${icon("license")}LICENSE` : "START");
+    b.hidden = !!this.exam || !m;
+    if (!b.hidden) b.innerHTML = licenseLabel(m.licence);
+    $("start").parentElement.classList.toggle("one", b.hidden);
   }
   // 10th round (mobile): a short phone's list scrolls (style.css
   // #home-missions); the chosen card is brought into view once laid out
@@ -279,7 +308,7 @@ export class Menus {
     if (c.bottom > l.bottom) list.scrollTop += c.bottom - l.bottom;
     else if (c.top < l.top) list.scrollTop -= l.top - c.top;
   }
-  // One list card (maps, modes, training), shared by the pages.
+  // One list card (maps, modes), shared by the pages.
   card(m, onPick) {
     const def = MISSIONS[m.id];
     const b = document.createElement("button");
@@ -289,19 +318,18 @@ export class Menus {
     if (m.map) b.dataset.map = m.map;
     if (m.kind) b.dataset.kind = m.kind;
     const art = MODE_ART[b.dataset.mission];
-    const lesson = !m.map && this.tab === "training";
     const meta = m.meta || (def ? (def.type === "chaos" ? "점수 도전 · 제한 없음" : `보상 ${def.reward.amount} 코인`) : "");
-    b.innerHTML = `<span class="hm-num">${icon(!m.enabled ? "lock" : lesson ? "drive" : art?.[0] || (m.kind === "map" ? "chaos" : "target"))}</span><span class="hm-text"><small></small><strong></strong><em></em></span><span class="hm-time"></span>`;
-    b.querySelector("small").textContent = lesson ? m.tag || "" : "";
+    b.innerHTML = `<span class="hm-num">${icon(!m.enabled || m.locked ? "lock" : art?.[0] || (m.kind === "map" ? "chaos" : "target"))}</span><span class="hm-text"><strong></strong><em></em></span><span class="hm-time"></span>`;
     b.querySelector("strong").textContent = m.title || def?.title || m.id;
-    b.querySelector("em").textContent = m.enabled ? (!lesson && art?.[1]) || meta : (m.lockedMeta || "준비 중").replace("🔒 ", "");
+    b.querySelector("em").textContent = m.locked ? m.lockedMeta : m.enabled ? art?.[1] || meta : (m.lockedMeta || "준비 중").replace("🔒 ", "");
     b.title = m.enabled ? meta : "";
-    const limit = !lesson && MISSIONS[b.dataset.mission]?.timeLimit;
+    const limit = !m.locked && MISSIONS[b.dataset.mission]?.timeLimit;
     if (limit) b.querySelector(".hm-time").innerHTML = `${limit}<i>초</i>`;
     if (m.done) {
       b.classList.add("done");
       b.querySelector(".hm-time").insertAdjacentHTML("beforebegin", `<span class="hm-done" title="클리어">${icon("check")}</span>`);
     }
+    if (m.locked) b.classList.add("exam");
     if (!m.enabled) {
       b.disabled = true;
       b.setAttribute("aria-disabled", "true");
@@ -321,13 +349,18 @@ export class Menus {
     $("home-vehicle-img").src = thumb(id);
     $("home-vehicle").classList.toggle("locked", !owned);
     $("home-dots").replaceChildren(...PLAYER_LINEUP.map((c) => Object.assign(document.createElement("i"), { className: c === id ? "on" : "" })));
-    this.goLabel($("start"), id, "START");
+    if (this.lastHome) this.renderStart();
   }
   nextCar(id, step) {
     const n = PLAYER_LINEUP.length;
     return PLAYER_LINEUP[(Math.max(0, PLAYER_LINEUP.indexOf(id)) + step + n) % n];
   }
   // A large button's words: what it does, or the price of a car not owned.
+  // A practice run is in play: EXIT goes back to where it was started.
+  setPractice(on) {
+    this.practice = on;
+    $("opt-main").querySelector("small").textContent = on ? "이전 화면으로" : "메인 화면으로";
+  }
   goLabel(b, id, text) {
     const owned = !this.economy || this.economy.owns(id);
     b.innerHTML = owned ? text : `${icon("cart")}BUY ${num(this.economy.price(id) || 0)}`;
@@ -390,7 +423,7 @@ export class Menus {
   }
   // (Pages hidden: the run's own notices show again once none is up.)
   leaveMenus() {
-    if ([this.titlePage, this.mapPage, this.home, this.garage, this.shop?.page].every((e) => !e || e.hidden)) document.body.classList.remove("in-menu");
+    if ([this.titlePage, this.mapPage, this.home, this.garage, this.shop?.page, $("license-page")].every((e) => !e || e.hidden)) document.body.classList.remove("in-menu");
   }
 
   // ---- vehicle select page ----
@@ -435,19 +468,17 @@ export class Menus {
       b.classList.toggle("current", on);
       b.setAttribute("aria-selected", String(on));
     }
-    const e = this.economy, owned = !e || e.owns(id);
+    const e = this.economy, owned = !e || e.owns(id), current = id === this.lastHome?.vehicleId;
     $("gp-img").src = menuArt(`car-${id}`);
     $("gp-class").textContent = VEHICLE_CLASS[id] || v.name;
     $("gp-name").textContent = v.name;
     $("gp-desc").textContent = VEHICLE_LINE[id] || spec.description;
-    $("gp-state").textContent = owned ? "OWNED" : "LOCKED";
-    $("gp-state").classList.toggle("off", !owned);
     $("gp-stats").replaceChildren(
-      ...STAT_ROWS.map(([key, en], k) => [spec.rows.find((r) => r.key === key), en, k])
+      ...STAT_ROWS.map(([key, en]) => [spec.rows.find((r) => r.key === key), en])
         .filter(([r]) => r)
-        .map(([r, en, k]) => {
+        .map(([r, en]) => {
           const row = document.createElement("div");
-          row.className = `gs-row${k < 3 ? " main" : ""}`;
+          row.className = "gs-row main";
           row.dataset.key = r.key;
           row.innerHTML = `<span class="gs-label" data-en="${en}"></span><span class="gs-bar">${"<b></b>".repeat(r.bar)}${"<u></u>".repeat(5 - r.bar)}</span><span class="gs-value"></span>`;
           row.querySelector(".gs-label").textContent = r.label;
@@ -458,27 +489,40 @@ export class Menus {
     $("gp-traits").replaceChildren(
       ...spec.traits.map((t) => Object.assign(document.createElement("li"), { textContent: t })),
     );
-    // Its own item, and its records on the chosen map.
+    // Its own item.
     const own = ITEMS[slotsFor(id)[2]];
     const perGame = e ? (e.passLeft > 0 ? e.config.pass.perGame.exclusive : e.config.freePerGame.exclusive) : 3;
     $("gp-item").textContent = own ? `전용 아이템 · ${own.label}${own.duration ? ` (${own.duration}초)` : ""} · 게임당 ${perGame}개${e?.stock("exclusive") ? ` + 구매분 ${e.stock("exclusive")}` : ""}` : "";
-    // Ownership: SELECT / START, or the price to buy it.
-    this.goLabel($("garage-ok"), id, this.garageMode === "start" ? "START" : "SELECT");
-    $("gp-records").replaceChildren(
-      ...(this.cb.vehicleRecords?.(id) || []).map((r) => {
-        const li = document.createElement("li");
-        li.className = r.done ? "done" : "";
-        li.innerHTML = "<span></span> <b></b>";
-        li.firstChild.textContent = r.label;
-        li.lastChild.textContent = r.value;
-        return li;
-      }),
-    );
+    // Ownership: SELECT / SELECTED (the car in use) / START, or the price.
+    this.goLabel($("garage-ok"), id, this.garageMode === "start" ? "START" : current ? "SELECTED" : "SELECT");
+    $("garage-ok").classList.toggle("current", owned && current && this.garageMode === "select");
+    // Its licence: not owned yet (locked), not earned, earned.
+    const lic = this.cb.carLicence?.(id) || "none", b = $("garage-license");
+    b.innerHTML = licenseLabel(lic);
+    b.disabled = lic === "locked";
+  }
+  // Short of coins on a car's page: the shop over it, and back to that car.
+  openCarShop(id) {
+    this.shopFrom = id;
+    this.garage.hidden = true;
+    this.shop.show();
+  }
+  closeCarShop() {
+    const id = this.shopFrom;
+    this.shopFrom = null;
+    this.shop.hide();
+    this.garage.hidden = false;
+    this.pickVehicle(id);
   }
   // A car just bought (main.js): the page it was bought on, up to date.
   bought(id) {
-    if (!this.garage.hidden) this.showGarage(id);
+    if (!this.garage.hidden) this.reopenGarage(id);
     else this.setHomeVehicle(id);
+  }
+  // The car page on this car (whatever car the page under it shows).
+  reopenGarage(id) {
+    this.showGarage(id);
+    this.pickVehicle(id);
   }
   hideGarage() {
     this.garage.hidden = true;
@@ -548,25 +592,17 @@ function progressOf(missions, map) {
   return { done: modes.filter((m) => m.done).length, total: modes.length };
 }
 
-// Training Mode entries: the lessons in order, each marked once cleared
-// (all always open: optional, replayable).
-export function trainingMissions(order, record = () => null) {
-  return order.map((id, i) => {
-    const def = MISSIONS[id], done = (record(id)?.clears || 0) > 0;
-    const rules = def.rules.police ? "경찰 추격" : def.type === "hunt" ? "타깃 추격" : def.type === "drive" ? "기본 조작 · 화살표 따라가기" : "경찰·시간 제한 없음";
-    return { id, number: i + 1, enabled: true, done, tag: `LESSON ${i + 1}`, meta: done ? `완료 · ${rules}` : `${rules} · 첫 완료 ${def.reward.amount} 코인` };
-  });
-}
-
 // The main screen's main-stage cards (map management). A map with the
 // shared modes (modes.js MODE_MAPS): its header (trophies, progress), the
-// four STANDARD modes, then CHAOS MODE - locked until GOLD (all four
-// cleared there), with the progress shown (2/4). Other main-stage maps
+// four STANDARD modes (each locked until its licence, account-wide), then
+// CHAOS MODE, always open. Other main-stage maps
 // (DESERT MINE, announced ones): CITY CHAOS and their own missions, as
 // before. `current`: { map, mission } of the run on screen.
 //   status(mapId)        progress.standardStatus
 //   chaosBest(mapId)     the map's CHAOS MODE best (or null)
-export function homeMaps(current = null, { status = () => null, chaosBest = () => null } = {}, maps = MAPS, missions = MISSIONS) {
+//   licence(mode)        "locked" (its exam comes first), "open" or "earned"
+//   exam(mode)           what that exam asks for, in a few words
+export function homeMaps(current = null, { status = () => null, chaosBest = () => null, licence = () => "open", exam = () => "" } = {}, maps = MAPS, missions = MISSIONS) {
   const cur = typeof current === "string" ? { map: current, mission: null } : current || {};
   return Object.values(maps)
     .filter((m) => m.stage)
@@ -597,6 +633,9 @@ export function homeMaps(current = null, { status = () => null, chaosBest = () =
             kind: "mode",
             number: `${num}-${String.fromCharCode(65 + k)}`,
             enabled: true,
+            licence: licence(md.mode),
+            locked: licence(md.mode) === "locked",
+            lockedMeta: `라이센스 시험 · ${exam(md.mode)}`,
             done: cars.length > 0,
             title: md.label,
             tag: `${m.slot} · ${md.label}`,
@@ -611,11 +650,10 @@ export function homeMaps(current = null, { status = () => null, chaosBest = () =
           map: m.id,
           kind: "chaos",
           number: `${num}-X`,
-          enabled: !!st.chaosUnlocked,
+          enabled: true,
           title: "CHAOS MODE",
-          tag: `${m.slot} · ${st.chaosUnlocked ? "UNLOCKED" : "LOCKED"}`,
+          tag: `${m.slot} · CHAOS`,
           meta: best ? `최고 ${best.score.toLocaleString("en-US")} · ${best.cleared ? "CLEAR" : best.missions ? `미션 ${best.missions}개` : `${best.time || 0}초 생존`}` : "90초 생존 · 파괴 · 콤보 기록 도전",
-          lockedMeta: `🔒 4종 미션 클리어 시 해금 · ${st.distinct}/${st.total}`,
           current: cur.map === m.id && cur.mission === CHAOS_MISSION,
         };
         return [header, ...modes, chaos];
