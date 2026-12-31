@@ -1,6 +1,7 @@
 // Controls of the test district: pick a look, drive, compare the same
 // moment, measure on this device.
 import { PRESETS, TIER_NAMES } from "./presets.js";
+import { LINEUPS } from "./lineup.js";
 import emulated from "./emulated.json";
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); return e.append(...kids), e; };
@@ -60,6 +61,10 @@ export function panel(T) {
   const go = act("주행 시작", () => (state.drive && !T.scripted() ? set({ drive: false }) : (T.setScript(null), set({ drive: false }).then(() => set({ drive: true })))), "go");
   const ram = act("건물 돌파 보기", () => { set({ drive: true }).then(() => (T.restart(true), sync())); });
   const more = [zoom, time, act("같은 장면 비교", compare), act("외곽 비교", outside), act("성능 측정", measure), act("세부 설정", details)], bar = el("div", { className: "bar" }, presets, ...more, go, ram);
+  // The city's cars side by side: which ones, the old or the new.
+  const gather = act("차량 모아 보기", () => set({ drive: false, lineup: "police", zoom: 1.2 }), "go");
+  const cars = [seg("모아 볼 차량", Object.entries(LINEUPS), () => state.lineup, (v) => set({ lineup: v })), seg("경찰·일반 차량 모델", [[false, "기존"], [true, "신규"]], () => state.fleet, (v) => set({ fleet: v }), true), seg("시간", [[false, "낮"], [true, "밤"]], () => state.night, (v) => set({ night: v }), true), seg("보는 거리", [[1.2, "게임 크기"], [2.6, "가까이"]], () => state.zoom, (v) => set({ zoom: v }), true), act("모아 보기 끝내기", () => set({ lineup: null, zoom: 1.2 }))];
+  bar.append(gather, ...cars);
   const hint = el("p", { className: "hint", hidden: true, textContent: "화면 왼쪽·오른쪽을 눌러 방향을 바꿉니다. PC는 ← → 키." });
   root.append(read, hint, bar);
 
@@ -71,7 +76,10 @@ export function panel(T) {
     go.textContent = driving && !T.scripted() ? "주행 끝내기" : "주행 시작";
     // (While driving only what matters stays on screen.)
     const slim = driving && !T.scripted();
-    for (const m of [presets, ...more, ram]) m.hidden = slim, (m.style.display = slim ? "none" : "");
+    const show = (m, on) => ((m.hidden = !on), (m.style.display = on ? "" : "none"));
+    for (const m of [presets, ...more, ram, gather]) show(m, !slim && !state.lineup);
+    for (const m of cars) show(m, !!state.lineup);
+    show(go, !state.lineup);
   }
   function open(title, ...kids) {
     sheet?.remove();
@@ -87,6 +95,7 @@ export function panel(T) {
     const off = !state.on;
     const box = el("div", {},
       row("차량", seg("차량", [["starter", "STARTER"], ["super", "SUPER"], ["mini", "MINI"], ["monster", "MONSTER"], ["armored", "ARMORED"], ["boss", "보스"]], () => state.vehicle, (v) => set({ vehicle: v }))),
+      row("경찰·일반 차량", seg("경찰·일반 차량", [[false, "기존"], [true, "신규"]], () => state.fleet, (v) => set({ fleet: v }))),
       row("차량 모델", seg("차량 모델", [["old", "기존"], ["low", "LOW"], ["mid", "MID"], ["high", "HIGH"]], () => state.car, (v) => set({ car: v }))),
       row("차량 크기", seg("차량 크기", [[1, "100%"], [1.1, "110"], [1.15, "115"], [1.25, "125"]], () => state.size, (v) => set({ size: v }))),
       row("맵 밖 배경", seg("맵 밖 배경", Object.entries(OUTER), () => state.outer, (v) => set({ outer: v }))),

@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { bytes, head, tail, attribute, mirrored, assemble } from "./unpack.js";
 import { addBelt } from "./rig.js";
+import { addBeacons } from "../fleet/beacons.js";
 
 const LOAD = {
   starter: () => import("./starter/low.js"),
@@ -14,6 +15,8 @@ const LOAD = {
   boss: () => import("./boss/low.js"),
 };
 export const LOW_VEHICLES = Object.freeze(Object.keys(LOAD));
+// The city's own cars (../fleet/fleet.js) add theirs: not for driving.
+export const addLow = (more) => Object.assign(LOAD, more);
 const models = new Map();
 
 function decode(part) {
@@ -57,9 +60,10 @@ export async function loadLow(id) {
 }
 const ready = new Map();
 export const lowReady = (id) => ready.has(id);
-// loadLow(id) first.
-export function buildLow(id, { env = null, night = false } = {}) {
-  const d = ready.get(id), material = lowMaterial(d.map, env);
+export const lowParts = (id) => { const d = ready.get(id); return { map: d.map, axles: d.axles, ...d.geometry }; };
+// loadLow(id) first. material: one shared by several cars.
+export function buildLow(id, { env = null, night = false, material: shared = null } = {}) {
+  const d = ready.get(id), material = shared || lowMaterial(d.map, env);
   if (night) material.envMapIntensity *= 0.35;
   const mesh = (g) => {
     const m = new THREE.Mesh(g, material);
@@ -68,6 +72,7 @@ export function buildLow(id, { env = null, night = false } = {}) {
   };
   const car = assemble({ body: [mesh(d.geometry.body)], wheel: (i, s) => (d.track ? new THREE.Group() : mesh(d.geometry.wheel[s > 0 ? 0 : 1])), axles: d.axles, lamps: d.lamps, sizes: d.sizes, scale: d.scale });
   if (d.track) addBelt(car, car.children[0], { pieces: d.moving, mesh: (i) => mesh(d.geometry.moving[i]), track: d.track, link: d.geometry.link, material });
+  addBeacons(car, d.beacons);
   car.userData.level = "low";
   return car;
 }

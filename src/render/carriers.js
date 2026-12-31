@@ -156,9 +156,9 @@ class CarrierView {
     scene.add(this.flash);
     this.reset();
   }
-  setModel(base) {
+  setModel(base, fleet = null) {
     const old = this.car;
-    this.car = paint(copyVan(base), this.palette);
+    this.car = fleet ? fleet.carrier(this.palette, base.userData.coin) : paint(copyVan(base), this.palette);
     this.car.position.copy(old.position);
     this.car.rotation.copy(old.rotation);
     this.car.visible = old.visible;
@@ -247,7 +247,12 @@ export class CarrierRenderer {
     if (want === (this.gfx || null)) return;
     this.gfx = want;
     this.base = want ? want.model(targetCar) : targetCar();
-    for (const v of this.views) v.setModel(this.base);
+    for (const v of this.views) v.setModel(this.base, this.fleet);
+  }
+  // The new look (fleet/fleet.js), or null.
+  setFleet(fleet) {
+    this.fleet = fleet;
+    for (const v of this.views) v.setModel(this.base, fleet);
   }
   reset() {
     for (const v of this.views) v.reset();

@@ -2,11 +2,13 @@
 // pictures of the HIGH model on a transparent ground (picture) and the LOW
 // model's texture, drawn from it (atlas). Data URLs.
 import * as THREE from "three";
-import { loadHigh, buildHigh, sculptMaterial, glossEnvironment } from "../render/vehicles/high.js";
+import { loadHigh as load, showHigh, HIGH_VEHICLES, buildHigh, sculptMaterial, glossEnvironment } from "../render/vehicles/high.js";
 import { bakeMaterials } from "../render/vehicles/material.js";
 import { atlasLayout, uncut } from "../render/vehicles/atlas.js";
 import { IMAGE_VIEWS, FRAME } from "../render/vehicles/images.js";
 
+// (A city car's display model is there only while the tool runs.)
+const loadHigh = async (id) => (HIGH_VEHICLES.includes(id) || showHigh(id, (await import(/* @vite-ignore */ `/src/render/fleet/${id}/high.js`)).default), load(id));
 const gl = (extra) => new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, ...extra });
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 

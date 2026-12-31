@@ -72,15 +72,23 @@ export class TargetRenderer {
     const want = gfx?.on ? gfx : null;
     if (want === (this.gfx || null)) return;
     this.gfx = want;
-    const old = this.car;
-    this.car = want ? want.model(semiTruck) : semiTruck();
+    this.rebuild();
+  }
+  // The new look (fleet/fleet.js), or null.
+  setFleet(fleet) {
+    this.fleet = fleet;
+    this.rebuild();
+  }
+  rebuild() {
+    const want = this.gfx, old = this.car;
+    this.car = this.fleet ? this.fleet.target("target") : want ? want.model(semiTruck) : semiTruck();
     this.car.position.copy(old.position);
     this.car.rotation.copy(old.rotation);
     this.car.visible = old.visible;
     this.group.remove(old);
     this.group.add(this.car);
     const oldT = this.trailer;
-    this.trailer = want ? want.model(containerTrailer) : containerTrailer();
+    this.trailer = this.fleet ? this.fleet.target("trailer") : want ? want.model(containerTrailer) : containerTrailer();
     this.trailer.position.copy(oldT.position);
     this.trailer.rotation.copy(oldT.rotation);
     this.trailerRoot.remove(oldT);

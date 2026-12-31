@@ -11,6 +11,8 @@ export { sculptMaterial, glassMaterial, glossEnvironment };
 export const PALETTE = Object.freeze({ paint: 0xdc8a16, accent: 0xf6f5f2, bumper: 0x222126, rim: 0xcfccc4, cap: 0xb9bcc2 });
 const SLOTS = ["paint", "accent", "bumper", "rim", "cap"]; // (sculpt.js)
 const LOAD = { starter: () => import("./starter/high.js"), super: () => import("./super/high.js"), mini: () => import("./mini/high.js"), monster: () => import("./monster/high.js"), boss: () => import("./boss/high.js"), armored: () => import("./armored/high.js") };
+// (The tool shows its own: the city's cars keep no display model.)
+export const showHigh = (id, model) => models.set(id, model);
 export const HIGH_VEHICLES = Object.freeze(Object.keys(LOAD));
 const models = new Map(), geometries = new Map();
 

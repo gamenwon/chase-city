@@ -7,12 +7,13 @@ import * as THREE from "three";
 import { bakedMaterial } from "./parts.js";
 
 export class PropBatch {
-  constructor(scene) {
+  // material: another than the one every flat-coloured piece shares.
+  constructor(scene, material = bakedMaterial) {
     this.maxV = 60000;
     this.maxI = 512;
     this.usedV = 0;
     this.usedI = 0;
-    this.mesh = new THREE.BatchedMesh(this.maxI, this.maxV, 0, bakedMaterial);
+    this.mesh = new THREE.BatchedMesh(this.maxI, this.maxV, 0, material);
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false; // per-instance culling instead
     this.mesh.perObjectFrustumCulled = true;
@@ -61,8 +62,9 @@ export class PropBatch {
 // draw a BatchedMesh one instance at a time): one InstancedMesh per model,
 // same interface. Hidden instances are scaled to nothing.
 export class PropInstances {
-  constructor(scene) {
+  constructor(scene, material = bakedMaterial) {
     this.scene = scene;
+    this.material = material;
     this.models = [];
     this.byKey = new Map();
     this.handles = [];
@@ -83,7 +85,7 @@ export class PropInstances {
     return model.groups.get(key);
   }
   grow(model, grp, cap) {
-    const mesh = new THREE.InstancedMesh(model.g, bakedMaterial, cap);
+    const mesh = new THREE.InstancedMesh(model.g, this.material, cap);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
     mesh.castShadow = mesh.receiveShadow = true;
     if (grp.key === "all") mesh.frustumCulled = false;

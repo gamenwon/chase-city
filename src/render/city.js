@@ -178,7 +178,9 @@ export class CityLifeRenderer {
     this.carMeshes = {};
     this.carMesh = (t) => {
       if (this.carMeshes[t]) return this.carMeshes[t];
-      const m = gfx ? new InstancedSet(this, gfx.trafficParts(t), 40) : this.instanced(trafficGeometry(t), carMat, 40);
+      // (A new look for the city's cars, if one is set: fleet/fleet.js.)
+      const own = gfx && this.fleet?.traffic(t, 40);
+      const m = gfx ? new InstancedSet(this, own || gfx.trafficParts(t), 40) : this.instanced(trafficGeometry(t), carMat, 40);
       m.count = 0;
       return (this.carMeshes[t] = m);
     };
@@ -191,6 +193,11 @@ export class CityLifeRenderer {
     if (!this.carMeshes || !this.ready) return;
     for (const m of Object.values(this.carMeshes)) this.dropMesh(m);
     this.buildCars();
+  }
+  setFleet(fleet) {
+    const gfx = this.gfx;
+    this.fleet = fleet;
+    if (gfx) this.setGfx(null), this.setGfx(gfx);
   }
   dropMesh(mesh) {
     if (mesh.meshes) {
@@ -482,6 +489,7 @@ export class CityLifeRenderer {
       this.q.setFromEuler(this.e);
       this.m.compose(this.v.set(t.x, Math.max(t.y || 0, gy) + hop, t.z), this.q, this.s.set(1, t.burned ? 0.9 : 1, 1).multiplyScalar(look.car));
       mesh.setMatrixAt(slot, this.m);
+      if (this.fleet && mesh.meshes) this.fleet.paint(mesh, slot, t.id);
       if (recolor) {
         // (The type carries its own paint; the instance colour only
         // darkens it: dented and dirty, scorched, charred.)

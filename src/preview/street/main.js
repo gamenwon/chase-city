@@ -25,6 +25,8 @@ import { LOW_VEHICLES } from "../../render/vehicles/low.js";
 import { poseRig } from "../../render/vehicles/rig.js";
 import { destroyerTruck } from "../../render/cartoon.js";
 import { GAME_SCALE } from "../starter/stage.js";
+import { LINEUPS, arrange, clear } from "./lineup.js";
+import { Fleet } from "../../render/fleet/fleet.js";
 import { panel } from "./panel.js";
 
 const query = new URLSearchParams(location.search), testing = query.get("bench");
@@ -51,7 +53,7 @@ sim.cameraRig = view.cameraRig;
 view.attachLocations(sim);
 const gameRatio = R.getPixelRatio();
 
-export const state = { preset: "old", night: false, drive: false, zoom: 1, size: 1, hull: false, outer: "low", vehicle: "starter", tier: "auto", ...PRESETS.old };
+export const state = { preset: "old", night: false, drive: false, zoom: 1, size: 1, hull: false, outer: "low", vehicle: "starter", fleet: true, lineup: null, tier: "auto", ...PRESETS.old };
 const post = new Post(R), raw = R.render.bind(R);
 let look = null, hero = null, fx = null, set = null, dt = 0, tier = null, lamps = null;
 R.info.autoReset = false;
@@ -79,7 +81,7 @@ async function prepare() {
 }
 const police = view.addPoliceCar.bind(view), proposal = view.starterProposal.bind(view), time = view.applyTimeOfDay.bind(view);
 view.addPoliceCar = () => {
-  if (!state.on || !state.police) return police();
+  if (view.fleet || !state.on || !state.police) return police();
   const car = slimPolice(view, look.env);
   return view.scene.add(car), car;
 };
@@ -122,7 +124,7 @@ function fineness(at) {
   look.shadow = state.fit ? { half: phone ? 38 : 46, map: tier.shadow } : { half: 90, map: tier.shadow };
   look.setShadow(look.shadow.half, look.shadow.map, state.fit ? -0.0004 : -0.001, state.fit ? 0.05 : 0);
 }
-let wanted = 0;
+let wanted = 0, fleet = null;
 export async function apply(next) {
   const me = ++wanted;
   if (next.preset && next.preset !== state.preset) next = { ...PRESETS[next.preset], tier: "auto", ...next };
@@ -137,6 +139,7 @@ export async function apply(next) {
   // (A proposal has no in-game models yet: its display model stands in.)
   if (state.car !== "old" && !LOW_VEHICLES.includes(state.vehicle)) state.car = "high";
   view.starterDesign = { old: state.vehicle === "starter" ? null : "old", high: "retro-high", low: "retro", mid: "mid" }[state.car], (view.playerModelId = null);
+  view.setFleet(state.fleet && state.car !== "old" ? (fleet ||= await Fleet.load(view.gfx.vehicleMats)) : null);
   if (state.night !== was.night) sim.fixedTimeOfDay = sim.timeOfDay = state.night ? "night" : "day";
   if (state.on !== was.on || state.police !== was.police) {
     for (const m of view.police) view.scene.remove(m);
@@ -160,7 +163,10 @@ export async function apply(next) {
   if (state.preset !== was.preset || state.tier !== was.tier || state.on !== was.on) governor.reset(state.tier === "auto" ? steps : 1, state.tier === "auto" ? 0 : Math.min(state.tier, steps - 1));
   fineness(governor.at);
   if (state.drive && !was.drive) restart(!!script);
+  // (Cars brought together stand where they are put until this ends.)
+  if (state.lineup || was.lineup) clear(tools), restart(), state.lineup && (clear(tools), Object.assign(sim.player, HERE), view.cameraRig.reset(), view.cameraRig.update(sim.player, 5), arrange(tools, state.lineup));
 }
+const HERE = { x: START.x, z: START.z + 20.5, angle: START.angle }; // (the open crossing behind the start)
 const poolOpacity = view.night.pools.material.opacity;
 // Drawn size and closeness only; the rules never see them.
 function resizeLook() {
@@ -244,6 +250,6 @@ if (testing) bench(tools, testing, query).catch((e) => (console.error(e), parent
 else {
   sim.start(), restart();
   ui = panel(tools);
-  tools.ready = apply({ preset: PRESETS[query.get("preset")] ? query.get("preset") : "standard", zoom: 1.2, night: query.has("night"), ...(query.get("car") && { car: query.get("car") }) }).then(() => (ui.changed(), requestAnimationFrame(frame)));
+  tools.ready = apply({ preset: PRESETS[query.get("preset")] ? query.get("preset") : "standard", zoom: 1.2, night: query.has("night"), ...(query.get("car") && { car: query.get("car") }), ...(query.get("show") in LINEUPS && { lineup: query.get("show") }) }).then(() => (ui.changed(), requestAnimationFrame(frame)));
 }
 if (import.meta.env.DEV) window.__STREET__ = tools;

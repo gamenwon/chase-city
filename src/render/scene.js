@@ -372,12 +372,14 @@ export class CityRenderer {
     this.carrierView?.setGfx(on ? this.gfx : null);
     this.destroyerView?.setGfx(on ? this.gfx : null);
     // Police cars too: drop them all, the render loop builds new ones.
-    if (this.police) {
-      for (const m of this.police) this.scene.remove(m);
-      for (const slot of this.policeVariants || []) for (const m of Object.values(slot || {})) this.scene.remove(m);
-      this.police = [];
-      this.policeVariants = [];
-    }
+    this.dropPolice();
+  }
+  dropPolice() {
+    if (!this.police) return;
+    for (const m of this.police) this.scene.remove(m);
+    for (const slot of this.policeVariants || []) for (const m of Object.values(slot || {})) this.scene.remove(m);
+    this.police = [];
+    this.policeVariants = [];
   }
   // Vehicle collection: swap the player's car model (TOON_MODELS id, or
   // the classic car).
@@ -467,6 +469,7 @@ export class CityRenderer {
     const loc = new LocationsRuntime(this.scene, sim, this, sim.layout);
     loc.layout = sim.layout;
     this.locations = loc;
+    if (this.fleet) loc.setFleet(this.fleet);
     // Night: the park and yard lamps light up too.
     this.extraLamps = () => [
       ...loc.items
@@ -521,8 +524,21 @@ export class CityRenderer {
     crown.castShadow = true;
     this.scene.add(crown);
   }
+  // The city's own cars (police, traffic) in another look (fleet/fleet.js),
+  // or the current ones again: null.
+  setFleet(fleet) {
+    if (fleet === (this.fleet || null)) return;
+    this.fleet = fleet;
+    this.cityLife?.setFleet(fleet);
+    this.targetView?.setFleet(fleet);
+    this.carrierView?.setFleet(fleet);
+    this.wreckRenderer?.setFleet(fleet);
+    this.heli?.setFleet(fleet, fleet?.heli);
+    this.locations?.setFleet(fleet);
+    this.dropPolice();
+  }
   addPoliceCar() {
-    const car = (this.gfx?.on && this.gfx.police()) || cartoonPolice();
+    const car = this.fleet?.police() || (this.gfx?.on && this.gfx.police()) || cartoonPolice();
     this.scene.add(car);
     return car;
   }
@@ -613,7 +629,7 @@ export class CityRenderer {
         const slot = (this.policeVariants ||= [])[i] ||= { patrol: this.police[i] };
         this.police[i].visible = false;
         if (!slot[kind]) {
-          slot[kind] = kind === "suv" ? paintToon(policeSuv(), this.gfx) : (this.gfx.on && this.gfx.model(policeArmored)) || policeArmored();
+          slot[kind] = this.fleet?.police(kind) || (kind === "suv" ? paintToon(policeSuv(), this.gfx) : (this.gfx.on && this.gfx.model(policeArmored)) || policeArmored());
           slot[kind].userData.kind = kind;
           this.scene.add(slot[kind]);
         }

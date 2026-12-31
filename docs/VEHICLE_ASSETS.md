@@ -99,3 +99,23 @@ img.src = vehicleImage("starter", "front34");
 - LOW와 MID의 궤도는 메시 하나다. `poseRig`를 부르지 않으면 게임이 돌리는 `userData.wheels`(빈 그룹)를 따라 저절로 돈다. 그래서 ARMORED는 게임 코드를 바꾸지 않아도 된다.
 - 보스는 차대와 큐브의 그림을 따로 받는다 (`bounds.beside`). 큐브가 돌면 차대 윗면이 드러나기 때문이다.
 - 게임의 보스는 아직 기존 모델이다 (`src/render/destroyer.js`). 언제 돌고 쏘는지, 언제 새 모델로 바꾸는지는 게임 쪽(Claude A)이 정한다. 성능과 충돌 크기는 바꾸지 않았다.
+
+## 경찰, 일반, 공사, 미션 차량 (`src/render/fleet`, 시안: 검수 전)
+
+플레이어가 고를 수 없는 차량이다. 게임 안에서만 보이므로 LOW만 만든다 (HIGH, MID, 이미지 없음. 사용자 결정).
+
+| 구분 | 모델 |
+|---|---|
+| 경찰 | `patrol` 기본, `pursuit` 고속 추격, `riot` 중장갑, 헬기 도색(`site.js`) |
+| 일반 | `sedan`, `compact`, `taxi`, `van`, `bus`, `cargo` |
+| PORT | `harbour`, `fish`, `flatbed`, `barrels`, `utility` |
+| 주차, 공사 | `longvan`, `pickup`, `icevan`, `dump`, 승용차, 굴착기와 지게차(`site.js`) |
+| 미션 | `semi`와 `trailer`(타깃), `carrier`(코인 수송차) |
+| 잔해 | `wreck.js`: 각 차량의 LOW를 눌러 만든 불탄 껍데기 |
+
+- 다시 만들기: `CHROMIUM=... node scripts/vehicle-assets.mjs <id>`. 결과는 `<id>/low.js`와 256 px 텍스처. 1대에 1,500 삼각형 이하 (바퀴 6개인 `semi`, `dump`는 1,750 이하).
+- 공통 틀: `coach.js`(차체), `saloon.js`(승용차형), `boxy.js`(밴), `hauler.js`(트럭), `police.js`(경찰 도색과 경광등), `marks.js`(글자와 문양). 새 차는 이 틀에 치수, 색, 짐만 적는다.
+- 청록색 `0x2f8f86`으로 칠한 부분은 차마다 다른 색으로 바뀐다 (`fleet.js`의 `PAINTS`). 노란색과 주황색은 플레이어, 택시와 헷갈려서 뺐다.
+- 드로콜: 도로 위 일반 차량은 종류마다 1번, 주차와 공사 차량은 텍스처 한 장으로 합쳐 모두 1번, 잔해는 종류마다 1번.
+- 켜기: `CityRenderer.setFleet(await Fleet.load(gfx.vehicleMats))`, 끄기: `setFleet(null)`. 게임은 아직 부르지 않는다. 크기, 충돌, 이동 규칙은 읽지도 바꾸지도 않는다.
+- 확인: 그래픽 테스트 구역의 "차량 모아 보기" (`street.html?show=police|traffic|port|lot|mission|wreck`).
