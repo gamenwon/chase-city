@@ -125,9 +125,9 @@ test("the four other cars: bought, their own licence at once (its item's button 
     expect(await page.evaluate(() => [window.__CHASE__.sim.vehicleId, window.__CHASE__.sim.licence.tasks.length, window.__CHASE__.sim.licence.tasks.at(-1).item])).toEqual([id, 6, item]);
     // (On to its own item: the third button is marked while it is asked for.)
     await page.evaluate(() => { const L = window.__CHASE__.sim.licence; L.done = L.tasks.slice(0, 5).map((t) => `${t.area}:${t.id}`); L.index = 4; L.phase = "ok"; L.until = 0; });
-    await expect(page.locator("body")).toHaveAttribute("data-coach-item", "clear");
+    await expect(page.locator("body")).toHaveAttribute("data-coach-item", "own");
     await expect(page.locator("#coach-title")).toHaveText(item.toUpperCase());
-    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#items [data-item="clear"]')).outlineStyle)).toBe("solid");
+    expect(await page.evaluate(() => [...document.querySelectorAll("#items .item")].filter((b) => getComputedStyle(b).outlineStyle === "solid").map((b) => b.dataset.item))).toEqual([item]);
     expect(await drive(page)).toBe("success");
     await expect(page.locator("#license-done-title")).toHaveText("라이센스 취득!", { timeout: 60000 });
     await page.locator("#license-done-ok").click();

@@ -121,9 +121,9 @@ export const COURSES = Object.freeze({
       }),
       TASK.avoid({
         text: "서 있는 차에 부딪히지 말고 화살표 쪽으로 빠져나가세요.",
-        start: at(-36, 46, "N"),
-        route: [at(-32.6, 18, "N", 5), at(-39.4, -9, "N", 5), at(-36, -29, "N")],
-        cars: [[-37.6, 18], [-40.4, 18], [-34.4, -9], [-31.6, -9]],
+        start: at(36, 46, "N"),
+        route: [at(39.4, 18, "N", 5), at(32.6, -9, "N", 5), at(36, -29, "N")],
+        cars: [[34.4, 18], [31.6, 18], [37.6, -9], [40.4, -9]],
       }),
       TASK.ram({
         text: "막힌 길은 들이받아 뚫을 수 있습니다. 대신 속도가 줄어듭니다.",
@@ -165,15 +165,15 @@ export const COURSES = Object.freeze({
         id: "corner",
         title: "빠른 코너 돌기",
         text: "빠른 만큼 크게 돕니다. 코너보다 한발 먼저 돌리세요.",
-        start: at(-36, 40, "N"),
-        route: [at(-36, 0, "N"), at(-14, -36, "E"), at(18, -36, "E"), at(36, -12, "S")],
+        start: at(36, 40, "N"),
+        route: [at(36, 0, "N"), at(16, -36, "W"), at(0, -14, "S")],
       }),
       TASK.avoid({
         title: "고속으로 피하기",
         text: "빠를수록 장애물이 금방 다가옵니다. 멀리 보고 살짝만 돌리세요.",
-        start: at(-46, 36, "E"),
-        route: [at(-12, 32.8, "E", 5), at(24, 39.2, "E", 5)],
-        cars: [...row("x", -12, [37.8, 40.6], "E"), ...row("x", 24, [34.2, 31.4], "E")],
+        start: at(46, -36, "W"),
+        route: [at(12, -39.2, "W", 5), at(-22, -32.8, "W", 5)],
+        cars: [...row("x", 12, [-34.2, -31.4], "E"), ...row("x", -22, [-37.8, -40.6], "E")],
       }),
     ],
     item: [
@@ -181,8 +181,8 @@ export const COURSES = Object.freeze({
       TASK.shield({ text: "이 차는 부딪히면 크게 느려집니다. 피할 수 없을 때 SHIELD를 켜세요." }),
       TASK.own("bomb", {
         text: "경찰이 바로 뒤에 붙었습니다. BOMB를 떨어뜨려 떼어 내세요.",
-        start: at(-46, 0, "E"),
-        police: [[-52, 0, "E"]],
+        start: at(0, 44, "N"),
+        police: [[0, 50, "N"]],
         tail: PACE.tail,
         check: (sim, st) => {
           if (st.police.some((c) => c.state !== "active" || c.doomed)) return "ok";
@@ -197,8 +197,8 @@ export const COURSES = Object.freeze({
       TASK.steer({
         title: "급하게 꺾기",
         text: "짧고 민첩한 차입니다. 화살표를 따라 바로바로 꺾으세요.",
-        start: at(-36, 20, "N"),
-        route: [at(-36, -2, "N", 6), at(-26, -14, "E", 6), at(-14, -24, "N", 6), at(-24, -36, "W", 6)],
+        start: at(0, 20, "N"),
+        route: [at(0, -2, "N", 6), at(-10, -14, "W", 6), at(-22, -24, "N", 6), at(-12, -36, "E", 6)],
       }),
       TASK.avoid({
         id: "gap",
@@ -221,8 +221,8 @@ export const COURSES = Object.freeze({
       TASK.shield(),
       TASK.own("decoy", {
         text: "경찰이 쫓아옵니다. DECOY를 눌러 가짜 차를 쫓게 하세요.",
-        start: at(-46, 0, "E"),
-        police: [[-52, 0, "E"]],
+        start: at(0, 44, "N"),
+        police: [[0, 50, "N"]],
         tail: PACE.tail,
         check: (sim, st) => (used(sim, st, "decoy") && sim.elapsed > sim.items.decoy.lastUsedAt + PACE.see ? "ok" : null),
       }),
@@ -241,9 +241,9 @@ export const COURSES = Object.freeze({
         id: "climb",
         title: "밟고 넘어가기",
         text: "큰 바퀴로 잔해를 밟고 넘을 수 있습니다. 피하지 말고 그대로 가세요.",
-        start: at(-36, 46, "N"),
-        route: [at(-36, -4, "N")],
-        cars: row("z", 14, [-40.8, -37.6, -34.4, -31.2], "N"),
+        start: at(36, 46, "N"),
+        route: [at(36, -4, "N")],
+        cars: row("z", 14, [31.2, 34.4, 37.6, 40.8], "N"),
         wreck: true,
         check: CHECK.climb("잔해를 피하지 말고 그대로 밟고 넘어 보세요."),
       }),
@@ -275,7 +275,7 @@ export const COURSES = Object.freeze({
         title: "느린 출발과 회전",
         text: "출발은 느리지만 제자리에서 돌듯 짧게 돕니다. 화살표를 따라가세요.",
         start: at(0, 30, "N"),
-        route: [at(0, 8, "N"), at(-16, 0, "W"), at(-36, 16, "S")],
+        route: [at(0, 8, "N"), at(16, 0, "E"), at(36, 16, "S")],
       }),
       TASK.ram({
         id: "head",

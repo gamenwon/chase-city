@@ -103,7 +103,7 @@ export function updateCoach(sim, onMood = null) {
   const box = $("coach");
   box.hidden = !v;
   document.body.classList.toggle("practicing", !!v);
-  if (v?.item) document.body.dataset.coachItem = v.item === "repair" || v.item === "shield" ? v.item : "clear"; // (the third slot's button, whatever the car's own item)
+  if (v?.item) document.body.dataset.coachItem = v.item === "repair" || v.item === "shield" ? v.item : "own"; // (its slot: the third is the car's own item)
   else delete document.body.dataset.coachItem;
   if (!v) return;
   $("coach-kicker").textContent = v.kicker;
