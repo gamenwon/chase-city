@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 // V2.0 art: the redesigned menus as a player uses them - the title's
 // buttons, the car page over the title, buying a car, the mission page's
-// car arrows, PRACTICE - and every page inside the screen on phones
+// car arrows, LICENSE - and every page inside the screen on phones
 // (upright and turned) and PC.
 async function title(page, query = "?debug&title&seed=3&lockcars&lockchaos") {
   await page.goto(`/${query}`);
@@ -68,11 +68,11 @@ test("PLAY -> map -> mission: the arrows change the car, START plays with it", a
   expect(await page.evaluate(() => { const s = window.__CHASE__.sim; return [s.vehicleId, s.missionId, s.mapId]; })).toEqual(["super", "targetHunt", "port"]);
 });
 
-test("PRACTICE opens the lessons with one chosen; back is the title, and PLAY is the map again", async ({ page }) => {
+test("LICENSE opens the lessons with one chosen; back is the title, and PLAY is the map again", async ({ page }) => {
   test.setTimeout(240000);
   await title(page);
   await page.locator("#tp-practice").click();
-  await expect(page.locator("#home-map h2")).toHaveText("PRACTICE");
+  await expect(page.locator("#home-map h2")).toHaveText("LICENSE");
   await expect(page.locator("#home-missions .hm-card[aria-current]")).toHaveCount(1);
   await page.locator("#home-back").click();
   await expect(page.locator("#title-page")).toBeVisible();

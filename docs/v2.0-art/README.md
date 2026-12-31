@@ -8,7 +8,8 @@
 |---|---|
 | 디자인 시스템(색·서체·버튼·화면) | `src/ui/art-v20.css` (모두 `.v2` 아래, `style.css` 다음에 로드) |
 | 아이콘 | `src/ui/icons.js` (`data-ic` / `icon(name)`) |
-| 서체·로고 | `src/ui/fonts/`, `public/menu/logo.svg` — `scripts/fonts.py`로 생성, 모두 OFL |
+| 서체·로고 | `src/ui/fonts/`, 서체는 `scripts/fonts.py`, 로고 CRASH & DASH는 `scripts/logo.py`로 생성, 서체는 모두 OFL |
+| 시작화면 배경(임시) | `public/menu/title-portrait.webp`, `title-wide.webp` — 전달받은 레퍼런스 이미지. 최종 이미지로 교체: `python3 scripts/title-bg.py <세로 그림> [<가로 그림>]` |
 | 차량 모델 | `src/render/cars-v20.js` (플레이어 5종, 순찰차) |
 | 메뉴 그림 | `public/menu/*.webp`, `public/vehicles/*.webp` — `scripts/art.cjs`로 실제 모델을 미리 렌더 |
 | 화면 구조·동작 | `index.html`(메뉴 부분), `src/ui/menus.js`, `src/ui/shop.js`, `src/ui/trophy.js` |
@@ -18,7 +19,7 @@
 
 ## 화면 흐름의 변경
 
-- 메인: PLAY(맵) / CAR / SHOP / PRACTICE(훈련), 좌상단 코인, 우상단 설정(소리).
+- 메인: PLAY(맵) 한 줄, CAR / SHOP / LICENSE(훈련) 한 줄, 좌상단 코인, 우상단 설정(소리).
 - CAR를 메인·미션 화면에서 열면 버튼은 SELECT(저장 후 복귀), 결과·다음 미션에서 열면 START.
 - 맵 카드와 미션 카드는 탭하면 선택만 된다. SELECT MAP / START가 진행한다. (R10은 미션 카드가 곧장 차량 화면을 열었다.)
 - 차량 구매 확인 창에 차량·가격·구매 후 잔액이 나온다. 가격과 저장 데이터는 그대로다.

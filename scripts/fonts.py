@@ -1,4 +1,4 @@
-"""Builds the menus' web fonts and the logo (offline; the results are committed).
+"""Builds the menus' web fonts (offline; the logo: scripts/logo.py; the results are committed).
 
   pip install fonttools brotli
   python3 scripts/fonts.py <dir with the OFL sources>
@@ -123,40 +123,3 @@ subset(b, latin)
 metrics(b, cap(b))
 rename(b, "Chase Button")
 save(b, "chase-button")
-
-# ---- the logo: two slanted lines rising to the right, a speed cut through
-# the letters, the lime // and the two lime strokes.
-f = teko()
-gs, cmap, C = f.getGlyphSet(), f.getBestCmap(), cap(f)
-
-
-def word(w, x, y, size, track=0):
-    s, d = size / C, ""
-    for ch in w:
-        g = cmap[ord(ch)]
-        pen = SVGPathPen(gs, lambda v: f"{v:.1f}".rstrip("0").rstrip("."))
-        gs[g].draw(TransformPen(pen, (s, 0, 0, -s, x, y)))
-        d += pen.getCommands()
-        x += gs[g].width * s + track
-    return d, x
-
-
-a, ax = word("CHASE", 0, 0, 150, 3)
-b, bx = word("CITY", 0, 0, 150, 3)
-CREAM, LIME = "#f8efda", "#dcff2e"
-
-
-def bar(x, y, h, w):
-    return f"M{x:.1f} {y:.1f}h{w}v{-h}h{-w}z"
-
-
-logo = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="-26 -22 700 440" role="img" aria-label="CHASE CITY">
-<defs><mask id="c" maskUnits="userSpaceOnUse" x="-60" y="-220" width="800" height="460"><path fill="#fff" d="M-60-220H760V260H-60z"/><path stroke="#000" stroke-width="6" d="M-40-62 {ax:.0f}-84M-40 104 {bx + 20:.0f} 82"/></mask></defs>
-<g transform="translate(320 200) rotate(-5) skewX(-14) translate({-ax / 2:.1f} -14)">
-<g transform="translate(0 8)" fill="#05090c" stroke="#05090c" stroke-width="16" stroke-linejoin="round"><path d="{a}"/><path transform="translate(8 166)" d="{b}{bar(bx + 14, 0, 150, 30)}{bar(bx + 58, 0, 150, 30)}"/></g>
-<g mask="url(#c)"><path fill="{CREAM}" d="{a}"/><path fill="{CREAM}" transform="translate(8 166)" d="{b}"/></g>
-<path fill="{LIME}" transform="translate(8 166)" d="{bar(bx + 14, 0, 150, 30)}{bar(bx + 58, 0, 150, 30)}"/>
-<path fill="{LIME}" d="M-62-112-26-176H{ax + 30:.0f}l-40 8H-20l-30 56zM{ax + 10:.0f} 192H-20l-14 8H{ax - 40:.0f}z"/>
-</g></svg>'''
-open(os.path.join(root, "public/menu/logo.svg"), "w").write(logo)
-print("logo", len(logo), ax, bx)

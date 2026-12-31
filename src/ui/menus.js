@@ -1,4 +1,4 @@
-// Player-facing menus. Game flow: title (PLAY / CAR / SHOP / PRACTICE) ->
+// Player-facing menus. Game flow: title (PLAY / CAR / SHOP / LICENSE) ->
 // map select -> mission select (one map's modes, the car, START) -> play ->
 // result. One page at a time (this.page); every page is built once, its
 // lists are re-rendered in place (no listeners or loops added per visit).
@@ -6,11 +6,11 @@
 // rendered offline from the game's own models (scripts/art.cjs), so no
 // menu holds a second WebGL renderer.
 //
-//   title           coins, settings (sound), PLAY, CAR, SHOP, PRACTICE
+//   title           coins, settings (sound), PLAY, CAR, SHOP, LICENSE
 //   map page        a card per map: picture, progress, trophies; SELECT MAP
 //   mission page    (#home) the map's modes - a tap chooses, START plays -
 //                   and the car (arrows change it, a tap opens its page);
-//                   PRACTICE shows the lessons here instead
+//                   LICENSE shows the lessons here instead
 //   car page        (#garage) the five cars, the figures from the vehicle
 //                   config, what only it does, its records. SELECT (from the
 //                   title / mission page) saves the car and goes back; from
@@ -139,7 +139,7 @@ export class Menus {
     $("home-pause").addEventListener("click", () => this.showOptions(this.sound, "home"));
     for (const kind of ["bgm", "sfx"])
       $(`opt-${kind}`).addEventListener("click", () => this.cb.onSound(kind, $(`opt-${kind}`).getAttribute("aria-pressed") !== "true"));
-    // The map's modes, or the lessons (title -> PRACTICE).
+    // The map's modes, or the lessons (title -> LICENSE).
     this.tab = "main";
     $("dev-close")?.addEventListener("click", () => this.toggleDev(false));
     $("dev-open")?.addEventListener("click", () => this.toggleDev(true));
@@ -217,7 +217,7 @@ export class Menus {
     this.page = "missions";
     this.tab = "main";
     const map = this.mapPick || this.map;
-    // (Coming from PRACTICE no mode of the map is chosen: it is entered anew.)
+    // (Coming from LICENSE no mode of the map is chosen: it is entered anew.)
     if (map === this.map && this.lastHome.missions.some((m) => m.map === map && m.current)) this.render();
     else this.cb.onMap?.(map);
   }
@@ -241,7 +241,7 @@ export class Menus {
     const missions = lessons ? training : main.length ? main : all;
     const top = $("home-map");
     top.innerHTML = `<h2></h2><small></small><span class="ms-trophies"></span>`;
-    top.querySelector("h2").textContent = lessons ? "PRACTICE" : MAP_TITLE[this.map] || head?.title || "MISSION";
+    top.querySelector("h2").textContent = lessons ? "LICENSE" : MAP_TITLE[this.map] || head?.title || "MISSION";
     top.querySelector("small").textContent = lessons ? "훈련 모드" : head?.title || "";
     if (head) {
       const { done, total } = progressOf(all, this.map);

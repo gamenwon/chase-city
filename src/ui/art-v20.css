@@ -64,8 +64,9 @@
 .v2-top > .v2-ibtn:first-child { margin-left: -4px; }
 .v2-h { margin: 0; display: flex; align-items: center; gap: 12px; font: italic 900 38px/1 var(--disp); color: var(--cream); letter-spacing: 0.5px; }
 .v2-h::before { content: ""; width: 3px; height: 34px; background: var(--lime); transform: skewX(-20deg); }
-.v2-mark { font: italic 900 25px/1 var(--disp); color: var(--cream); white-space: nowrap; letter-spacing: 0.3px; }
-.v2-mark::after { content: ""; display: inline-block; vertical-align: -0.02em; margin-left: 0.18em; width: 1.05em; height: 0.66em; background: repeating-linear-gradient(90deg, var(--lime) 0 0.2em, transparent 0.2em 0.42em); transform: skewX(-28deg); }
+.v2-mark { font: italic 900 clamp(17px, 5.2vw, 25px)/1 var(--disp); color: var(--cream); white-space: nowrap; letter-spacing: 0.3px; }
+.v2-mark::after { content: ""; display: inline-block; vertical-align: -0.02em; margin-left: 0.18em; width: 1.05em; height: 0.66em; background: linear-gradient(90deg, var(--sel) 0 0.2em, transparent 0.2em 0.42em, #ff4b3e 0.42em 0.62em, transparent 0.62em); transform: skewX(-28deg); }
+.v2-mark b { color: #ff4b3e; font-weight: inherit; }
 .v2-coins {
   margin-left: auto; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 2px 4px; height: 34px;
   font: 400 19px/1 var(--btn); color: #fff; text-shadow: var(--o); font-variant-numeric: tabular-nums; border: 2.5px solid var(--edge); border-radius: 9px; background: #0b1526; box-shadow: inset 0 2px 0 #ffffff1f;
@@ -140,39 +141,45 @@
 .v2 .trophy.platinum.earned { color: #6fe3f0; }
 
 /* ---- title ---- */
-#title-page { align-items: stretch; justify-content: flex-start; gap: 0; background: #0b141a; }
+#title-page { align-items: stretch; justify-content: flex-start; gap: 0; background: #26262c; }
 /* (The picture ends behind PLAY: the cars stay clear of the buttons.) */
-.tp-art { position: absolute; inset: 0 0 clamp(150px, 25vh, 230px); z-index: -1; background: url("/menu/key-portrait.webp") 50% 100% / cover no-repeat; -webkit-mask: linear-gradient(#000 0 82%, transparent); mask: linear-gradient(#000 0 82%, transparent); }
+.tp-art { position: absolute; inset: 0 0 clamp(150px, 25vh, 230px); z-index: -1; background: url("/menu/title-portrait.webp") 58% 100% / cover no-repeat; -webkit-mask: linear-gradient(#000 0 86%, transparent); mask: linear-gradient(#000 0 86%, transparent); }
 #title-page { isolation: isolate; }
-#title-page::before { content: ""; position: absolute; inset: 0 0 auto; height: 45%; z-index: -1; background: linear-gradient(#0b141acc, #0b141a88 60%, transparent); }
+#title-page::before { content: ""; position: absolute; inset: 0 0 auto; height: 110px; z-index: -1; background: linear-gradient(#0b2a5c88, transparent); }
 .tp-top::after { display: none; }
 .tp-top .v2-coins { margin: 0 0 0 6px; height: 38px; font-size: 21px; }
 .tp-top .v2-coins .coin-icon { width: 36px; height: 36px; margin-left: -10px; }
 .v2 .tp-top .v2-ibtn { margin-left: auto; width: 52px; height: 55px; font-size: 29px; }
-.v2.menu-screen .tp-brand { margin: 0; align-self: center; width: min(100%, 37vh, 420px); line-height: 0; }
+.v2.menu-screen .tp-brand { margin: -10px 0 0; align-self: center; width: min(96%, 42vh, 440px); line-height: 0; }
 .tp-brand img { width: 100%; height: auto; }
 .tp-foot { margin-top: auto; width: 100%; max-width: 480px; align-self: center; }
 .v2 .tp-wallet { margin: 0 0 8px; min-height: 0; color: var(--cyan); font: 700 13px/1.3 var(--text); text-align: center; text-shadow: 0 1px 3px #000; }
 .v2 .tp-wallet:empty { display: none; }
-.v2 .tp-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.v2 .tp-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: 100%; }
 .v2 .tp-buttons button { min-width: 0; }
-.tp-buttons .v2-play, .tp-buttons .wide { grid-column: 1 / -1; }
+.tp-buttons .v2-play { grid-column: 1 / -1; }
+/* CAR / SHOP / LICENSE: one row, the picture over the word. */
+.v2 .tp-buttons .v2-oct { padding: 7px 4px 9px; min-height: clamp(84px, 11.4vh, 108px); font-size: clamp(20px, 2.9vh, 27px); }
+.v2 .tp-buttons .v2-oct > span { display: grid; justify-items: center; gap: 2px; line-height: 1; }
+.v2 .tp-buttons .v2-oct .ic { width: 2em; height: 2em; margin: 0; }
 @media (min-aspect-ratio: 1/1) {
-  .tp-art { inset: 0; background-image: url("/menu/key-wide.webp"); background-position: 70% 50%; -webkit-mask: none; mask: none; }
-  #title-page::before { inset: 0; height: auto; background: linear-gradient(90deg, #0b141af2 0 24%, #0b141a99 42%, transparent 62%); }
+  .tp-art { inset: 0; background-image: url("/menu/title-wide.webp"); background-position: 100% 50%; -webkit-mask: none; mask: none; }
+  #title-page::before { inset: 0; height: auto; background: linear-gradient(90deg, #0b1f3f88, transparent 46%); }
   .v2.menu-screen .tp-brand { align-self: flex-start; margin: auto 0; width: min(40vw, 58vh, 620px); }
   .tp-foot { align-self: flex-start; margin: 0; width: min(42vw, 520px); }
 }
 @media (min-width: 1100px) and (min-height: 620px) { #title-page { padding-left: 6vw; padding-right: 4vw; padding-bottom: 7vh; padding-top: 4vh; } }
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) {
+  .tp-art { background-position: 100% 88%; }
   .v2.menu-screen .tp-brand { margin: 0; flex: 1; min-height: 0; width: 40vw; }
   .tp-brand img { height: 100%; object-fit: contain; object-position: left center; }
   .v2 .tp-buttons { flex-direction: unset; gap: 7px; width: 100%; }
   .v2 .tp-buttons .v2-play { min-height: 62px; font-size: 38px; }
-  .v2 .tp-buttons .v2-oct { min-height: 48px; font-size: 19px; }
+  .v2 .tp-buttons .v2-oct { min-height: 50px; padding: 4px 6px 6px; font-size: 18px; }
+  .v2 .tp-buttons .v2-oct > span { display: inline-flex; align-items: center; gap: 5px; }
+  .v2 .tp-buttons .v2-oct .ic { width: 1.6em; height: 1.6em; }
   .tp-foot { width: min(49vw, 520px); }
-  .v2 .tp-buttons { grid-template-columns: 1fr 1.05fr 1.4fr; }
-  .tp-buttons .wide { grid-column: auto; }
+  .v2 .tp-buttons { grid-template-columns: 1fr 1.05fr 1.35fr; }
 }
 
 /* ---- maps ---- */
