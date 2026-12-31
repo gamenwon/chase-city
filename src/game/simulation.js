@@ -735,6 +735,8 @@ export class Simulation {
   // play on from where it happened. Returns false if not allowed.
   // Use an item from its slot (items.js): validated, applied, consumed.
   useItem(id) {
+    // (12th round: pressing an item is the player's input too.)
+    if (this.player) this.player.inputAt = this.elapsed;
     return useItem(this, id);
   }
   revive() {
@@ -916,6 +918,9 @@ export class Simulation {
     const ctl = controlMode(this.controlMode);
     const assist = ctl.id === "B" ? ctl : null;
     const steering = controlSteering(this, input, p);
+    // (12th round: when the player last steered - CHAOS MODE's escape gate
+    // counts destruction done hands off at a share, chaos-open.js GATE.)
+    if (steering) p.inputAt = this.elapsed;
     // Vehicle collection (vehicles.js): steering response, turn rate,
     // acceleration and top speed per car.
     const car = this.vehicle.stats;

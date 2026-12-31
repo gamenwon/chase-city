@@ -575,6 +575,9 @@ export function chaosRunView(sim) {
     heat: W ? W.heat : null,
     multLevel: W ? W.multLevel : null,
     gate: run.gate || null,
+    // (12th round: the progress toward the gate - the destruction score,
+    // hands-off destruction at a share.)
+    gateScore: run.gateScore ?? null,
     escaped: run.escapedAt != null,
     // (9th round: the run's own clock and police level.)
     length: run.length,

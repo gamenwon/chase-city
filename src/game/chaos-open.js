@@ -67,8 +67,10 @@ export const WANTED = Object.freeze({
   // (x the car's evade: light cars sooner) - the pursuit loses the car: the
   // heat falls `cut` of the way to the current level's drop line, the level
   // drops at once (no hold) and the calm starts. At most once per `cooldown`
-  // s; never during an arrest countdown or with the boss in sight.
-  shake: Object.freeze({ after: 5, cut: 1, below: 0.8, cooldown: 18, from: 2 }),
+  // s; never during an arrest countdown or with the boss in sight; only
+  // while the player is driving (steered within `input` s: a car left to
+  // auto-forward does not evade anyone - it only drifts out of view).
+  shake: Object.freeze({ after: 5, cut: 1, below: 0.8, cooldown: 18, from: 2, input: 3 }),
   // DUST (12th round): a building brought down raises a dust cloud of
   // `radius` m for `seconds` s that the police cannot see through - a
   // collapse is also a way to break the line of sight.
@@ -183,7 +185,15 @@ export const COMBO = Object.freeze({ window: 3, lightWindow: 4, step: 0.15, maxM
 // pile up the bigger scores, heat and multipliers. After `easeFrom` s the
 // score needed falls linearly to `easeTo` of it at `easeAt` s (a city with
 // little left to break still gets its chance).
-export const GATE = Object.freeze({ score: 15000, minTime: 40, carNeed: Object.freeze({ starter: 0.6, super: 1, mini: 0.5, monster: 1.15, armored: 0.85 }), easeFrom: 120, easeAt: 240, easeTo: 0.5 });
+// 12th round: the gate counts the destruction score toward `need`, but
+// what the car smashed with no steering from the player for `input` s
+// (auto-forward alone, bouncing off walls round the city) only at
+// `handsOff` of its points: the run's score, records and coins are not
+// touched - only how soon the way out opens. (Bot runs: a car left alone
+// smashes the same mix of things as one driven into them, so what was hit
+// cannot tell them apart - whether anyone was driving can.) An item used
+// counts as input too.
+export const GATE = Object.freeze({ score: 15000, minTime: 40, carNeed: Object.freeze({ starter: 0.6, super: 1, mini: 0.5, monster: 1.15, armored: 0.85 }), easeFrom: 120, easeAt: 240, easeTo: 0.5, input: 3, handsOff: 0.35 });
 export function gateNeed(t, vehicleId = null) {
   const G = GATE, k = Math.min(1, Math.max(0, (t - G.easeFrom) / (G.easeAt - G.easeFrom)));
   return Math.round(G.score * (G.carNeed[vehicleId] ?? 1) * (1 - (1 - G.easeTo) * k));
@@ -249,6 +259,9 @@ export function setupOpenRun(sim, run) {
     // last had a clear line to the car; shakes: the pursuit lost it.)
     act: 0, actLevel: 1, actLog: [{ at: 0, level: 1 }], actLevelAt: 0, seenAt: 0, shakeAt: -99, shakes: 0, drops: 0, rises: 0, dwell: [0, 0, 0, 0, 0] };
   run.ownAt = -99;
+  run.gateScore = 0;
+  run.gateCut = 0;
+  run.handsOff = 0;
   run.credit = { own: 0, live: 0, idle: 0, score: { own: 0, live: 0, idle: 0 } };
   run.gate = null;
   run.escapedAt = null;
@@ -268,6 +281,12 @@ export function setupOpenRun(sim, run) {
   c.wanted = (kind, depth, x, z, byPlayer, gap) => wantedEvent(sim, run, kind, depth, byPlayer, gap, x, z);
   c.onScored = (kind, key, x, z, depth, points) => {
     if (run.lastCredit) run.credit.score[run.lastCredit] += points || 0;
+    // (The gate's progress: the score less the cut on hands-off
+    // destruction - every other score, a boss, a bonus, counts in full.)
+    if (sim.elapsed - (sim.player.inputAt ?? -99) > GATE.input) {
+      run.handsOff += points || 0;
+      run.gateCut += (points || 0) * (1 - GATE.handsOff);
+    }
     destructionDrop(sim, run, kind, depth);
   };
   c.onRewardHeat = (kind, heat) => {
@@ -521,7 +540,7 @@ export function updateOpenRun(sim, run, dev = {}) {
   }
   // SHAKE OFF: the pursuit lost the car.
   const S = WANTED.shake;
-  if (dev.wanted == null && W.level >= S.from && !(sim.arrest > 0) && now - W.seenAt >= S.after / evade && now - W.shakeAt >= S.cooldown && !bossSees(sim)) {
+  if (dev.wanted == null && W.level >= S.from && !(sim.arrest > 0) && now - W.seenAt >= S.after / evade && now - W.shakeAt >= S.cooldown && now - (sim.player.inputAt ?? -99) <= S.input && !bossSees(sim)) {
     const line = WANTED.levels[W.level - 1] * S.below;
     W.shakeAt = now;
     W.shakes++;
@@ -574,7 +593,8 @@ export function updateOpenRun(sim, run, dev = {}) {
   // Survival coins at the level's rate (coins.js; driving required).
   chaosSurvivalCoins(sim, W.level - 1);
   // The gate.
-  if (!run.gate && now + 1e-7 >= GATE.minTime && c.score >= gateNeed(now, sim.vehicleId)) openGate(sim, run);
+  run.gateScore = Math.max(0, Math.round(c.score - run.gateCut));
+  if (!run.gate && now + 1e-7 >= GATE.minTime && run.gateScore >= gateNeed(now, sim.vehicleId)) openGate(sim, run);
 }
 
 // Wrecked police are not replaced during a calm, or while the fleet on

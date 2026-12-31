@@ -61,11 +61,11 @@ export function objectiveView(sim) {
       // 11th round open run: WANTED, the destruction score toward the gate
       // (its bar), then the open gate and the escape multiplier.
       if (v.open) {
-        const score = Math.round(sim.chaos?.score || 0), stars = "★".repeat(v.wanted) + "☆".repeat(5 - v.wanted);
+        const score = Math.round(v.gateScore ?? sim.chaos?.score ?? 0), stars = "★".repeat(v.wanted) + "☆".repeat(5 - v.wanted);
         const mult = multiplierFor(v.multLevel || 1), need = gateNeed(sim.elapsed, sim.vehicleId);
         if (!v.gate)
           return { label: `WANTED ${stars}`, value: `${score.toLocaleString("en-US")} / ${need.toLocaleString("en-US")}`, bar: { share: Math.min(1, score / need), kind: "progress" }, time: null, note: `파괴로 게이트 열기 · ${formatTime(sim.elapsed)}`, chaos: true, free: true, wanted: v.wanted };
-        return { label: `WANTED ${stars}`, value: score.toLocaleString("en-US"), bar: null, time: null, note: `게이트 열림 · ×${mult} · ${formatTime(sim.elapsed)}`, chaos: true, free: true, wanted: v.wanted, gate: true };
+        return { label: `WANTED ${stars}`, value: Math.round(sim.chaos?.score || 0).toLocaleString("en-US"), bar: null, time: null, note: `게이트 열림 · ×${mult} · ${formatTime(sim.elapsed)}`, chaos: true, free: true, wanted: v.wanted, gate: true };
       }
       // 9th round: no sub-missions - the time left to CHAOS CLEAR (big,
       // with its bar: orange / red at the end) and the police level.

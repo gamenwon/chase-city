@@ -9,9 +9,10 @@ import assert from "node:assert/strict";
 import { Simulation } from "../src/game/simulation.js";
 import { mapGenerator } from "../src/world/maps.js";
 import { random } from "../scripts/autoplay.js";
-import { WANTED, CREDIT, CORDON, PAYOUT, DESTRUCTION_SCORE, cordonMinCars, levelStage, creditOf, policeSee, payLevel, stepLevel, settleOpenRun } from "../src/game/chaos-open.js";
+import { WANTED, CREDIT, CORDON, PAYOUT, DESTRUCTION_SCORE, GATE, gateNeed, cordonMinCars, levelStage, creditOf, policeSee, payLevel, stepLevel, settleOpenRun } from "../src/game/chaos-open.js";
 import { chaosDestroyed, chaosNextPoliceKind } from "../src/game/chaos.js";
 import { Progress } from "../src/game/progress.js";
+import { chaosRunView } from "../src/game/chaos-run.js";
 
 const make = (seed = 3, map = "downtown", vehicle = "starter") => {
   const s = new Simulation(mapGenerator(seed, map), { mission: "chaosMode", city: true, cityProfile: "mobile", cityGenerator: mapGenerator, random: random(seed), seed, stageMap: map, vehicle });
@@ -142,6 +143,9 @@ test("shake off: out of every police car's sight long enough, the pursuit loses 
   s.elapsed = 60;
   W.heat = W.act = WANTED.levels[2] + 20;
   W.lastGainAt = W.seenAt = s.elapsed;
+  // (The player is driving: steering now and then.)
+  const drive = () => (s.player.inputAt = s.elapsed);
+  drive();
   s.mission.definition.update(s);
   assert.equal(W.level, 3);
   const after = S.after / WANTED.evade.starter;
@@ -150,8 +154,13 @@ test("shake off: out of every police car's sight long enough, the pursuit loses 
   s.mission.definition.update(s);
   assert.equal(W.level, 3);
   assert.equal(W.shakes, 0);
-  // Unseen long enough: shaken off.
+  // Unseen long enough, but nobody driving (auto-forward only): no shake.
   s.elapsed += 0.4;
+  s.player.inputAt = s.elapsed - S.input - 0.5;
+  s.mission.definition.update(s);
+  assert.equal(W.shakes, 0, "a hands-off car does not shake anyone off");
+  // Driving: shaken off.
+  drive();
   s.mission.definition.update(s);
   assert.equal(W.shakes, 1);
   assert.equal(W.level, 2, "one level down at once, without the hold");
@@ -167,6 +176,7 @@ test("shake off: out of every police car's sight long enough, the pursuit loses 
   assert.equal(W.shakes, 1);
   // Never during an arrest countdown, never below level `from`.
   s.elapsed = W.shakeAt + S.cooldown + 1;
+  drive();
   s.arrest = 1;
   s.mission.definition.update(s);
   assert.equal(W.shakes, 1);
@@ -232,4 +242,48 @@ test("records: best score, best combo and the highest WANTED escaped at - each i
   assert.deepEqual(b2.records, { map: {}, vehicle: {} });
   assert.deepEqual(again.chaosRecords("downtown"), { score: 100, combo: 2 });
   assert.equal(again.chaosRecord("downtown").score, 9000);
+});
+
+test("the gate: destruction done hands off (no steering for GATE.input s) counts only GATE.handsOff toward it; the score itself is untouched", () => {
+  const s = make(12, "downtown", "armored");
+  const run = s.chaosRun, c = s.chaos, p = s.player;
+  s.elapsed = 50;
+  // Hands off: nobody has steered yet.
+  p.inputAt = -99;
+  const before = c.score;
+  chaosDestroyed(s, "building", key("building"), p.x, p.z, 0, true);
+  // (The collapse's own points; a reward the collapse drops - an item or,
+  // slots full, a score bonus - is not destruction and counts in full.)
+  const pts = run.handsOff;
+  assert.ok(pts >= DESTRUCTION_SCORE.building);
+  s.mission.definition.update(s);
+  assert.equal(run.gateScore, Math.round(c.score - pts * (1 - GATE.handsOff)), "hands off: a share toward the gate");
+  assert.ok(run.gateScore < c.score);
+  // Driving (steered a moment ago): in full.
+  s.elapsed = 60;
+  p.inputAt = 59;
+  c.combo.until = -1;
+  const b2 = c.score;
+  chaosDestroyed(s, "building", key("building"), p.x, p.z, 0, true);
+  assert.ok(c.score > b2);
+  s.mission.definition.update(s);
+  assert.equal(run.handsOff, pts, "driving: nothing more cut");
+  assert.equal(run.gateScore, Math.round(c.score - pts * (1 - GATE.handsOff)));
+  // Steering is what sets the input time (an item press too).
+  s.update(1 / 60, { left: true });
+  assert.equal(p.inputAt, s.elapsed);
+  s.elapsed += 5;
+  s.useItem("repair");
+  assert.equal(p.inputAt, s.elapsed);
+  // The gate opens on that progress, not on the raw score.
+  run.gateCut = c.score;
+  c.score = gateNeed(s.elapsed, s.vehicleId) + 10;
+  run.gateCut = c.score - (gateNeed(s.elapsed, s.vehicleId) - 1);
+  s.mission.definition.update(s);
+  assert.equal(run.gate, null, "the raw score is enough, the progress is not");
+  run.gateCut = 0;
+  s.mission.definition.update(s);
+  assert.ok(run.gate, "progress reached: open");
+  // The HUD bar reads the progress.
+  assert.equal(chaosRunView(s).gateScore, run.gateScore);
 });
