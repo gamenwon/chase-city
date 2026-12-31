@@ -154,9 +154,28 @@ const lampRound = (s, x, y, z, r, opt = M) => {
     s.add(box(0.009, l, 0.01, x + k * r, y, z - 0.04, 0.003), BLACK, S.satin, opt), s.add(box(l, 0.009, 0.01, x, y + k * r, z - 0.04, 0.003), BLACK, S.satin, opt);
   }
 };
+// Five round lamps on the roof, each under a yellow cover with a grin (our
+// own face, no lamp maker's). Small amber markers along the roof's front.
+function roofLamps(s) {
+  const R = 0.128, y = 3.225, z = 0.42, YEL = 0xffb300, COVER = [0.3, 0, 1, 0.14];
+  s.add(pipe([[-0.56, 3.085, z + 0.03], [0.56, 3.085, z + 0.03]], 0.024, 1, 8), BLACK, S.satin);
+  for (const x of [-0.36, 0.36]) s.add(box(0.05, 0.05, 0.12, x, 3.075, z + 0.03, 0.01), BLACK, S.kit);
+  for (let i = -2; i <= 2; i++) {
+    const one = new Sculpture(), face = (g) => at(g, 0, 0, 0, Math.PI); // (towards the front)
+    one.add(face(lathe([[0.001, -0.085], [R * 0.62, -0.075], [R * 0.96, -0.02], [R * 0.96, 0.015]], 22, "z")), BLACK, S.satin);
+    one.add(face(lathe([[R * 0.95, 0], [R, 0.006], [R, 0.03], [R * 0.9, 0.044], [R * 0.5, 0.052], [0.001, 0.055]], 26, "z")), YEL, COVER);
+    for (const e of [-1, 1]) one.add(at(ball(1, 8, 6).scale(0.0165, 0.029, 0.008), e * 0.042, 0.034, -0.054), BLACK, S.satin);
+    const grin = Array.from({ length: 9 }, (_, k) => { const a = Math.PI * (1.1 + (0.8 * k) / 8); return V3(Math.cos(a) * 0.078, Math.sin(a) * 0.07 + 0.006, -0.05); });
+    one.add(tube(grin, 0.0095, 5, 12), BLACK, S.satin);
+    for (const e of [-1, 1]) one.add(at(ball(0.0125, 6, 5), e * 0.0745, -0.015, -0.049), BLACK, S.satin);
+    one.add(box(0.03, 0.06, 0.03, 0, -R - 0.012, 0.02, 0.006), BLACK, S.kit);
+    s.parts.push(one.geometry().rotateX(0.14).translate(i * 0.262, y, z)); // (leaning back a little)
+  }
+  for (let i = -2; i <= 2; i++) s.add(box(0.075, 0.034, 0.075, i * 0.185, 3.082, -0.41, 0.012), 0xff7a10, S.amber);
+}
 function details() {
   const s = new Sculpture();
-  chassis(s);
+  chassis(s), roofLamps(s);
   const ring = (proj, pts, opt) => s.add(strip(proj, swellRound(pts, 0.01), 0.04, { closed: true, lift: 0.007, round: 0.003 }), BLACK, S.kit, opt);
   ring(D, WIN.door, M), ring(D, WIN.quarter, M), ring(F, WIN.screen), ring(R, WIN.rear);
   const line = (proj, pts, w, color, surf, lift = 0.008, opt = M) => s.add(strip(proj, run(pts, 0.05), w, { lift, round: lift * 0.4 }), color, surf, opt);
@@ -239,7 +258,7 @@ export default {
   palette: { paint: 0x8a3df2, accent: 0xff8a00, rim: 0xb9bbc0, cap: 0x8a3df2 },
   age: 0, // (bought with coins: clean)
   budget: { panels: [11000, 0.002], parts: [12000, 0.004], wheel: [5000, 0.004] }, // (its tread is half of the car)
-  bounds: { x: 1.36, y: [0, 3.08], z: [-1.8, 1.8], skip: [0.76, 2.05] },
+  bounds: { x: 1.36, y: [0, 3.36], z: [-1.8, 1.8], skip: [0.76, 2.05] },
   high() {
     const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));
     return { dense: dense().occlude(full).parts, exact: details().occlude(full).geometry(), glass: glass(), wheels, lamps: LAMPS, plate: { rear: [0, 1.24, 1.56] } };

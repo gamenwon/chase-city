@@ -79,6 +79,6 @@ img.src = vehicleImage("starter", "front34");
 ## MONSTER 시안 (검수 전)
 
 - 코드: `src/render/vehicles/monster/design.js`, 생성물 `monster/high.js`. 다시 만들기: `node scripts/vehicle-assets.mjs monster high`
-- 보라색 차체와 주황 포인트, 블록 무늬의 큰 바퀴, 드러난 스프링과 차축, 윈치가 달린 튜브 범퍼, 롤바와 뒤쪽 예비 타이어. 짧은 보닛과 높은 창은 공통 규칙이다. 지붕 위에는 아무것도 없다.
+- 보라색 차체와 주황 포인트, 블록 무늬의 큰 바퀴, 드러난 스프링과 차축, 윈치가 달린 튜브 범퍼, 롤바와 뒤쪽 예비 타이어. 짧은 보닛과 높은 창은 공통 규칙이다. 지붕 위에 노란 스마일 라이트 5개와 작은 주황 등 5개(사용자 요청, 얼굴은 자체 디자인).
 - 크기와 바퀴 위치는 기존 MONSTER에 맞췄다 (폭 약 2.7 m, 높이 약 3 m).
 - 전시용(HIGH)만 있다. MID, LOW는 디자인 승인 뒤에 만든다.
