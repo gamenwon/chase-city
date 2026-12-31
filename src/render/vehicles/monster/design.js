@@ -1,16 +1,17 @@
-// MONSTER proposal (in review, not approved): the big one. The family's
+// MONSTER: the big one. The family's
 // stub of a bonnet and tall glasshouse, on a small body carried high over
 // four huge block-treaded tyres: springs, axles and links in plain sight, a
 // tube bumper with a winch and two lamps, a roll hoop and a spare tyre
 // behind. CHASE CITY's own design, no real car, brand or race truck.
 // Metres, front is -z, wheels on y = 0. Visual only.
 import * as THREE from "three";
-import { Sculpture, meshField, rmax, rmin, sdBox, mix, projector, strip, cut, softBox, plate, lathe, tube, ball, at } from "../sculpt.js";
+import { Sculpture, meshField, rmax, rmin, sdBox, mix, projector, strip, cut, softBox, plate, lathe, tube, ball, at, indexed } from "../sculpt.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BLACK, KIT, WELL, TYRE, CHROME, STEEL, HIDE, S, V3, plane, prof, sect, plan, solid, poly2, run, swellRound, swell, flat, box, M } from "../planes.js";
 
 const GLOSS = [0.32, 0, 1, 0], RED = 0xc8201a, TREAD = 0x2b2a2e;
 const WHEELS = [{ z: -0.97, r: 0.82, width: 0.6, x: 1.04 }, { z: 0.97, r: 0.82, width: 0.6, x: 1.04 }];
-// Fenders: flat topped, cut short at the car's two ends (e: which end).
+// Fenders: only a slim lip on the body, the tyres stand free (asked for).
 const arch = (w) => { const e = Math.sign(w.z); return [[-0.8, 1.42], [-0.72, 1.58], [-0.52, 1.76], [0.33, 1.76], [0.45, 1.64], [0.49, 1.46]].map(([a, y]) => [w.z + a * e, y]); };
 const WIN = {
   door: [[-0.755, 1.99], [-0.47, 2.92], [0.14, 2.92], [0.16, 1.99]],
@@ -33,16 +34,16 @@ const cabin = solid(0.026,
   sect(...SIDE), sect(0.54, 3.0, 0.44, 3.065),
   plane([0, -1, 0], [0, 1.88, 0]));
 const scoop = solid(0.014, plane([0, 0.6, -1], [0, 1.92, -1.33]), plane([0, 1, -0.09], [0, 1.95, -1.12]), plane([1, 0.5, 0], [0.33, 1.93, 0]), plane([0, -1, 0], [0, 1.8, 0]), plane([0, 0, 1], [0, 0, -0.85]));
-const arches = WHEELS.map((w) => ({ hole: poly2(arch(w), 0.04), lip: poly2(swell(arch(w), 0.062), 0.05) }));
+const arches = WHEELS.map((w) => ({ hole: poly2(arch(w), 0.04), lip: poly2(swell(arch(w), 0.045), 0.04) }));
 const flares = (x, y, z) => {
   let d = 9;
-  for (const a of arches) d = Math.min(d, rmax(rmax(a.lip(z, y), -a.hole(z, y), 0.008), rmax(x - 1.13, Math.max(0.6 - x, 1.46 - y), 0.012), 0.014));
+  for (const a of arches) d = Math.min(d, rmax(rmax(a.lip(z, y), -a.hole(z, y), 0.008), rmax(x - 0.82, Math.max(0.6 - x, 1.46 - y), 0.012), 0.014));
   return d;
 };
 // Black lining under each fender, a finger proud of it.
 const liners = (x, y, z) => {
   let d = 9;
-  for (const a of arches) d = Math.min(d, rmax(rmax(a.hole(z, y) - 0.012, -a.hole(z, y) - 0.03, 0.004), rmax(x - 1.15, Math.max(0.6 - x, 1.44 - y), 0.006), 0.006));
+  for (const a of arches) d = Math.min(d, rmax(rmax(a.hole(z, y) - 0.012, -a.hole(z, y) - 0.03, 0.004), rmax(x - 0.83, Math.max(0.6 - x, 1.44 - y), 0.006), 0.006));
   return d;
 };
 const skin = (x, y, z) => rmin(rmin(rmin(lower(x, y, z), flares(x, y, z), 0.012), scoop(x, y, z), 0.014), cabin(x, y, z), 0.016);
@@ -109,6 +110,19 @@ function wheel(w) {
   s.add(at(plate([0, 1, 2, 3, 4, 5].map((i) => [Math.cos((i * Math.PI) / 3) * 0.08 * r, Math.sin((i * Math.PI) / 3) * 0.08 * r]), 0.02, "x", 0.004), h * 0.905, 0, 0), "accent", S.paint);
   for (let i = 0; i < 6; i++) { const a = ((i + 0.5) / 6) * Math.PI * 2; s.add(at(lathe(on([[0.018, 0.6], [0.018, 0.74], [0.001, 0.75]]), 6), 0, Math.cos(a) * 0.16 * r, Math.sin(a) * 0.16 * r), CHROME, S.chrome); }
   return s.geometry();
+}
+
+// The same wheel for MID: plain blocks (no undersides), the face drawn on.
+function midWheel({ r, width }) {
+  const h = width / 2, n = 14, q = r - 0.045, out = [], add = (g) => (g.deleteAttribute("uv"), out.push(indexed(g)));
+  add(lathe([[0.001, 0.12], [0.1, 0.24], [0.2, 0.14], [0.46, 0.06], [0.485, 0.27], [0.58, 0.28], [0.66, 0.27], [0.85, 0.285], [0.94, 0.25], [0.945, -0.25], [0.8, -0.28], [0.3, -0.2]].reverse().map(([a, b]) => [a * r, b]), 28));
+  const block = (w, t, d, x, a, tilt = 0) => { const g = new THREE.BoxGeometry(w, t, d); g.setIndex(Array.from(g.index.array).filter((_, i) => i < 18 || i >= 24)); add(at(at(g, 0, 0, 0, 0, 0, tilt), x, Math.cos(a) * q, Math.sin(a) * q, a)); };
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2, half = Math.PI / n, long = r * half * 1.72;
+    block(0.42 * h, 0.09, long, 0, t);
+    for (const e of [-1, 1]) block(0.38 * h, 0.09, long, e * 0.44 * h, t + half), block(0.3 * h, 0.1, long * 0.94, e * 0.84 * h, t, -e * 0.45);
+  }
+  return mergeGeometries(out);
 }
 
 const CELL = [0.0125, 0.0125, 0.0125];
@@ -192,8 +206,8 @@ function details() {
   // Mirrors, square, on two short arms.
   s.add(at(plate([[-0.1, -0.09], [0.09, -0.1], [0.09, 0.1], [-0.07, 0.1]], 0.17, "x", 0.02), 0.86, 2.2, -0.76, 0, Math.PI / 2 - 1.45), KIT, S.kit, M), s.add(box(0.14, 0.16, 0.008, 0.86, 2.2, -0.66, 0.003), CHROME, S.chrome, M);
   for (const y of [2.15, 2.25]) s.add(box(0.2, 0.022, 0.03, 0.72, y, -0.76, 0.006), BLACK, S.kit, M);
-  // Amber lamps on the fenders' front edge.
-  s.add(box(0.17, 0.05, 0.07, 0.96, 1.768, -1.385, 0.016, -0.72), 0xff7a10, S.amber, M);
+  // Amber lamps on the body's front corners.
+  s.add(box(0.05, 0.07, 0.15, 0.7, 1.79, -1.27, 0.014), 0xff7a10, S.amber, M);
   // Wipers, antenna.
   for (const x of [-0.36, 0.12]) s.add(strip(F, run([[x, 2.01], [x + 0.3, 2.12]], 0.06), 0.014, { lift: 0.03, round: 0.004 }), BLACK, S.kit);
   s.add(pipe([[-0.58, 1.88, -1.06], [-0.585, 2.22, -1.04], [-0.6, 2.56, -1.0]], 0.007, 8, 6), BLACK, S.kit), s.add(at(ball(0.018, 10, 8), -0.6, 2.57, -1.0), RED, S.satin);
@@ -257,10 +271,44 @@ export default {
   id: "monster",
   palette: { paint: 0x8a3df2, accent: 0xff8a00, rim: 0xb9bbc0, cap: 0x8a3df2 },
   age: 0, // (bought with coins: clean)
-  budget: { panels: [11000, 0.002], parts: [12000, 0.004], wheel: [5000, 0.004] }, // (its tread is half of the car)
-  bounds: { x: 1.36, y: [0, 3.36], z: [-1.8, 1.8], skip: [0.76, 2.05] },
+  budget: { panels: [10600, 0.002], parts: [12000, 0.004], wheel: [5000, 0.004] }, // (its tread is half of the car)
+  // (Below 0.84 m there is only running gear: plain parts.)
+  bounds: {
+    x: 1.36, y: [0.84, 3.36], z: [-1.8, 1.8], skip: [0.76, 2.05], wheel: 1.7,
+    kit: { x: 0.56, y: [1.46, 2.56], z: [1.49, 1.8] }, // (the spare tyre)
+    apart: [{ x: 0.75, y: [1.955, 2.98], z: [0.93, 1.48] }, { x: 0.4, y: [1.37, 1.73], z: [-1.8, -1.59] }], // (roll hoop, bumper hoop)
+  },
   high() {
     const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));
     return { dense: dense().occlude(full).parts, exact: details().occlude(full).geometry(), glass: glass(), wheels, lamps: LAMPS, plate: { rear: [0, 1.24, 1.56] } };
+  },
+  low(fine) {
+    const bed = [0, 1.93, 1.16, 0.57, 0.18, 0.18, 0.02], inBed = (x, y, z) => sdBox(x, y, z, ...bed), dark = "dark";
+    // A round thing facing the front (e = -1) or the rear, closed by a cone.
+    const disc = (r, d, n, x, y, z, e = -1) => at(at(lathe([[0.001, -d], [r, 0], [r * 0.98, d * 0.4], [0.001, d * 0.4]], n, "z"), 0, 0, 0, e < 0 ? Math.PI : 0), x, y, z);
+    // A bar between two points, square, open at its ends.
+    const bar = (a, b, r, n = 1) => ({ mesh: tube([V3(...a), V3(...a).lerp(V3(...b), 0.5), V3(...b)], r, fine ? 7 : 4, n), color: dark });
+    const both = (p) => ({ ...p, both: true });
+    const spare = at(lathe([[0.001, -0.1], [0.5, -0.1], [0.52, 0.08], [0.3, 0.11], [0.001, 0.12]], fine ? 24 : 10, "z"), 0, 2.0, 1.625);
+    return {
+      shell: meshField((x, y, z) => rmax(skin(x, y, z), -inBed(x, y, z), 0.004), { x1: 1.2, y0: 1.06, y1: 3.12, z0: -1.52, z1: 1.52, cell: [0.02, 0.02, 0.02] }),
+      parts: [
+        ...[-2, -1, 0, 1, 2].map((i) => ({ mesh: disc(0.128, 0.075, fine ? 18 : 8, i * 0.262, 3.225, 0.41) })),
+        { at: [0, 3.085, 0.45], size: [1.1, 0.05, 0.05], color: dark },
+        { mesh: spare, set: "kit-" },
+        both(bar([0.6, 1.9, 1.04], [0.57, 2.8, 1.02], 0.055)), bar([-0.58, 2.86, 1.02], [0.58, 2.86, 1.02], 0.055), both(bar([0.56, 2.72, 1.02], [0.62, 1.9, 1.39], 0.05)),
+        { at: [0, 1.24, -1.56], size: [1.24, 0.22, 0.2] }, { at: [0.31, 1.52, -1.66], size: [0.08, 0.4, 0.08], color: dark }, { at: [0, 1.7, -1.66], size: [0.62, 0.08, 0.08], color: dark },
+        { mesh: disc(0.115, 0.09, fine ? 16 : 6, 0.15, 1.85, -1.62), both: true },
+        { at: [0, 1.22, 1.47], size: [1.2, 0.2, 0.18] },
+        { at: [0.86, 2.2, -0.74], size: [0.18, 0.2, 0.14], color: dark },
+        ...WHEELS.map((w) => ({ at: [0, w.r, w.z], size: [1.6, 0.16, 0.16], color: dark })),
+        ...(fine ? WHEELS.flatMap((w) => [{ mesh: disc(0.2, 0.2, 14, 0, w.r, w.z, Math.sign(w.z)), color: dark }, { at: [0.52, 1.07, w.z], size: [0.2, 0.36, 0.2] }]) : []),
+        { at: [0, 1.04, 0], size: [0.9, 0.16, 2.6], color: dark },
+      ],
+      hidden: (x, y, z) => inBed(Math.abs(x), y, z) < 0.015 && y < 1.92,
+      wheel: { r: WHEELS[0].r, width: WHEELS[0].width, front: 0.6, ...(fine && { mesh: midWheel(WHEELS[0]) }) },
+      axles: WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z })),
+      lamps: LAMPS,
+    };
   },
 };

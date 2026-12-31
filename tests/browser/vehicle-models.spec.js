@@ -16,7 +16,7 @@ const look = (page) => page.evaluate(() => {
   return { level: P.userData.level ?? null, scale: P.userData.baseScale, wheels: P.userData.wheels.length };
 });
 
-for (const [id, scale] of [["super", 1], ["mini", 0.66]]) test(`${id}: its own model with ?starter=retro`, async ({ page }) => {
+for (const [id, scale] of [["super", 1], ["mini", 0.66], ["monster", 1]]) test(`${id}: its own model with ?starter=retro`, async ({ page }) => {
   test.setTimeout(240000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));

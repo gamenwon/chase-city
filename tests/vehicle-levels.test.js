@@ -22,10 +22,11 @@ function webp(path) {
 
 // Design proposals: only the display model until the design is approved. Once
 // it is, take the name off this list and the checks below apply to it too.
-const PROPOSALS = ["monster"];
+const PROPOSALS = ["boss"];
 for (const id of PROPOSALS) test(`${id} (proposal): display model only`, () => {
   const high = model(id, "high");
-  assert.ok((high.body.i + high.glass.i + high.wheels.reduce((n, w) => n + w.i * 2, 0)) / 3 <= 50000, "at most 50,000 triangles");
+  const moving = (high.moving || []).reduce((n, p) => n + p.i, 0) + (high.track ? high.track.i * high.track.links.length * 2 : 0);
+  assert.ok((high.body.i + high.glass.i + high.wheels.reduce((n, w) => n + w.i * 2, 0) + moving) / 3 <= 50000, "at most 50,000 triangles");
   assert.equal(fs.existsSync(new URL(`src/render/vehicles/${id}/low.js`, root)), false, "approved? then off the list");
 });
 for (const id of VEHICLES.filter((v) => !PROPOSALS.includes(v))) {

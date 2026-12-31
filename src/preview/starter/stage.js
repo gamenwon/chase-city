@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { MaterialPass } from "../../render/pbr.js";
 import { MAPS, DEFAULT_MAP } from "../../world/maps.js";
+import { destroyerTruck } from "../../render/cartoon.js";
 import { loadHigh, buildHigh, sculptMaterial, glossEnvironment } from "../../render/vehicles/high.js";
 import { loadLow, buildLow, LOW_VEHICLES } from "../../render/vehicles/low.js";
 
@@ -12,7 +13,8 @@ export const loadCars = () => Promise.all([loadHigh("starter"), loadLow("starter
 // The other vehicles, the same three ways; a proposal (no in-game model
 // yet) beside STARTER instead.
 export const proposed = (id) => !LOW_VEHICLES.includes(id);
-export const carSet = (id) => (proposed(id) ? [`${id}-old`, `${id}-high`, "high"] : ["old", "high", "low"].map((l) => `${id}-${l}`));
+// (The boss beside ARMORED, which it must never be taken for.)
+export const carSet = (id) => (id === "boss" ? ["boss-old", "boss-high", "armored-old"] : proposed(id) ? [`${id}-old`, `${id}-high`, "high"] : ["old", "high", "low"].map((l) => `${id}-${l}`));
 export const loadCar = (id) => Promise.all([loadHigh(id), proposed(id) ? loadHigh("starter") : loadLow(id)]);
 // The size in the game of what was modelled at another (design.js: scale;
 // the in-game models carry it themselves).
@@ -55,7 +57,7 @@ export class Stage {
     const key = id;
     if (!this.cars.has(key)) {
       const [name, level] = id.split("-");
-      const m = level === "low" ? buildLow(name, { env: this.gfx.env }) : id.endsWith("-old") ? this.gfx.vehicle(id.slice(0, -4)) : level === "high" ? buildHigh(name, { material: this.material }) : id === "old" ? this.gfx.vehicle("starter") : id === "low" ? buildLow("starter", { env: this.gfx.env }) : buildHigh("starter", { material: this.material });
+      const m = level === "low" ? buildLow(name, { env: this.gfx.env }) : id === "boss-old" ? this.gfx.model(destroyerTruck) : id.endsWith("-old") ? this.gfx.vehicle(id.slice(0, -4)) : level === "high" ? buildHigh(name, { material: this.material }) : id === "old" ? this.gfx.vehicle("starter") : id === "low" ? buildLow("starter", { env: this.gfx.env }) : buildHigh("starter", { material: this.material });
       if (level === "high") m.scale.setScalar(GAME_SCALE[name] || 1);
       this.cars.set(key, m);
     }
@@ -88,7 +90,7 @@ export function aim(camera, az, el, dist = 9, target = TARGET) {
 export function triangles(o) {
   let n = 0, d = 0;
   o.traverse((m) => {
-    if (m.isMesh && !m.userData.xray) (n += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3), d++;
+    if (m.isMesh && !m.userData.xray) (n += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3) * (m.isInstancedMesh ? m.count : 1), d++;
   });
   return { triangles: n, meshes: d };
 }

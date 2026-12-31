@@ -8,6 +8,7 @@ const LOAD = {
   starter: () => import("./starter/low.js"),
   super: () => import("./super/low.js"),
   mini: () => import("./mini/low.js"),
+  monster: () => import("./monster/low.js"),
 };
 export const LOW_VEHICLES = Object.freeze(Object.keys(LOAD));
 const models = new Map();

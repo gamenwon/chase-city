@@ -3,13 +3,14 @@
 // paint. Never imported by the game's road renderer; see low.js.
 import * as THREE from "three";
 import { sculptMaterial, glassMaterial, glossEnvironment } from "./material.js";
+import { addRig } from "./rig.js";
 import { bytes, head, tail, attribute, mirrored, assemble } from "./unpack.js";
 export { sculptMaterial, glassMaterial, glossEnvironment };
 
 // Faded ochre yellow, dull silver wheels.
 export const PALETTE = Object.freeze({ paint: 0xdc8a16, accent: 0xf6f5f2, bumper: 0x222126, rim: 0xcfccc4, cap: 0xb9bcc2 });
 const SLOTS = ["paint", "accent", "bumper", "rim", "cap"]; // (sculpt.js)
-const LOAD = { starter: () => import("./starter/high.js"), super: () => import("./super/high.js"), mini: () => import("./mini/high.js"), monster: () => import("./monster/high.js") };
+const LOAD = { starter: () => import("./starter/high.js"), super: () => import("./super/high.js"), mini: () => import("./mini/high.js"), monster: () => import("./monster/high.js"), boss: () => import("./boss/high.js") };
 export const HIGH_VEHICLES = Object.freeze(Object.keys(LOAD));
 const models = new Map(), geometries = new Map();
 
@@ -48,7 +49,7 @@ function geometry(id, palette) {
   if (!geometries.has(key)) {
     const d = models.get(id), pal = { ...PALETTE, ...d.palette, ...palette };
     if (palette?.paint != null && palette.cap == null) pal.cap = palette.paint;
-    geometries.set(key, { body: decode(d.body, pal, d.age), glass: decode(d.glass, pal), wheels: d.wheels.map((w) => { const r = decode(w, pal, d.age); return [r, mirrored(r)]; }) });
+    geometries.set(key, { body: decode(d.body, pal, d.age), glass: decode(d.glass, pal), wheels: d.wheels.map((w) => { const r = decode(w, pal, d.age); return [r, mirrored(r)]; }), moving: (d.moving || []).map((p) => decode(p, pal, d.age)), link: d.track && decode(d.track, pal, d.age) });
   }
   return geometries.get(key);
 }
@@ -86,6 +87,10 @@ export function buildHigh(id, { material, palette = null } = {}) {
   const body = [mesh(g.body), panes];
   if (d.plate) body.push(plateMesh(d.plate));
   const car = assemble({ body, wheel: (i, s) => mesh(g.wheels[i][s > 0 ? 0 : 1]), axles: d.axles, lamps: d.lamps });
+  if (d.moving) addRig(car, car.children[0], {
+    pieces: d.moving, mesh: (i) => mesh(g.moving[i]), track: d.track, rollers: d.axles.map((w) => w.r),
+    linkMesh: (n) => Object.assign(new THREE.InstancedMesh(g.link, material, n), { castShadow: true, receiveShadow: true }),
+  });
   car.userData.level = "high";
   return car;
 }

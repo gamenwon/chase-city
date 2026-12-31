@@ -7,7 +7,8 @@ const PAD = 0.05;
 export const SWATCHES = ["dark", "paint", "chrome", "tyre"];
 // kit: the box of what stands on the body and would hide it (an engine). It
 // is left out of the body's pictures and gets five small ones of its own.
-export function atlasLayout({ x, y, z, kit }) {
+// wheel: the size of the wheel's picture (m), for wheels over 0.8 m.
+export function atlasLayout({ x, y, z, kit, wheel = 0.8 }) {
   const L = z[1] - z[0], W = x * 2, H = y[1] - y[0], cy = (y[0] + y[1]) / 2, cz = (z[0] + z[1]) / 2;
   const size = Math.max(L + W, H * 2 + W) + PAD * 3, views = {};
   const view = (name, f, u, w, h, c, px, py) => {
@@ -19,16 +20,16 @@ export function atlasLayout({ x, y, z, kit }) {
   view("right", [1, 0, 0], [0, 1, 0], L, H, [0, cy, cz], 0, H + PAD);
   view("rear", [0, 0, -1], [0, 1, 0], W, H, [0, cy, cz], L + PAD, H + PAD);
   view("top", [0, -1, 0], [1, 0, 0], L, W, [0, cy, cz], 0, (H + PAD) * 2);
-  view("wheel", [-1, 0, 0], [0, 1, 0], 0.8, 0.8, [0, 0, 0], L + PAD, (H + PAD) * 2);
+  view("wheel", [-1, 0, 0], [0, 1, 0], wheel, wheel, [0, 0, 0], L + PAD, (H + PAD) * 2);
   if (kit) {
-    const l = kit.z[1] - kit.z[0], w = kit.x * 2, h = kit.y[1] - kit.y[0], c = [0, (kit.y[0] + kit.y[1]) / 2, (kit.z[0] + kit.z[1]) / 2], x0 = L + PAD, y0 = (H + PAD) * 2 + 0.8 + PAD;
+    const l = kit.z[1] - kit.z[0], w = kit.x * 2, h = kit.y[1] - kit.y[0], c = [0, (kit.y[0] + kit.y[1]) / 2, (kit.z[0] + kit.z[1]) / 2], x0 = L + PAD, y0 = (H + PAD) * 2 + wheel + PAD;
     view("kit-left", [-1, 0, 0], [0, 1, 0], l, h, c, x0, y0);
     view("kit-right", [1, 0, 0], [0, 1, 0], l, h, c, x0 + l + PAD, y0);
     view("kit-front", [0, 0, 1], [0, 1, 0], w, h, c, x0 + (l + PAD) * 2, y0);
     view("kit-rear", [0, 0, -1], [0, 1, 0], w, h, c, x0 + (l + PAD) * 2 + w + PAD, y0);
     view("kit-top", [0, -1, 0], [1, 0, 0], l, w, c, x0, y0 + h + PAD);
   }
-  const swatches = Object.fromEntries(SWATCHES.map((k, i) => [k, { x: (L + PAD + 0.9 + (i % 2) * 0.3) / size, y: ((H + PAD) * 2 + 0.05 + (i >> 1) * 0.3) / size, w: 0.26 / size }]));
+  const swatches = Object.fromEntries(SWATCHES.map((k, i) => [k, { x: (L + PAD + wheel + 0.1 + (i % 2) * 0.3) / size, y: ((H + PAD) * 2 + 0.05 + (i >> 1) * 0.3) / size, w: 0.26 / size }]));
   return { size, views, swatches };
 }
 // What a view leaves out, as a test on the car's own point (GLSL): parts

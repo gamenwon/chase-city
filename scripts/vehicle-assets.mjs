@@ -194,8 +194,8 @@ function lowModel(design, budget = LOW) {
     if (i > 1) wheel.tri(back[0], back[i], back[i - 1], "dark");
   }
   if (budget.wheel) {
-    // (HIGH's own wheel, thinned: what faces outward is drawn from its picture.)
-    const h = design.high(), t = thin(h.wheels[0].geometry, budget.wheel, 0.006), at = (i) => { const v = t.use[i]; return [t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2]]; };
+    // (HIGH's own wheel, thinned, or the design's own: what faces outward is drawn from its picture.)
+    const h = design.high(), own = d.wheel.mesh, t = own ? { idx: own.index.array, pos: own.attributes.position.array } : thin(h.wheels[0].geometry, budget.wheel, 0.006), at = (i) => { const v = own ? i : t.use[i]; return [t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2]]; };
     wheel.faces.length = 0, wheel.round.clear();
     for (let i = 0; i < t.idx.length; i += 3) {
       const [a, b, c] = [0, 1, 2].map((k) => at(t.idx[i + k])), u = b.map((q, k) => q - a[k]), v = c.map((q, k) => q - a[k]);
@@ -218,11 +218,19 @@ if (does("high")) {
   const d = design.high(), B = { ...HIGH, ...design.budget }, total = d.dense.reduce((a, g) => a + g.index.count, 0) / 3;
   const panels = d.dense.map((g) => crisp(thin(g, Math.round((B.panels[0] * g.index.count) / 3 / total), B.panels[1])));
   const exact = thin(d.exact, ...B.parts), wheels = d.wheels.map((w) => thin(w.geometry, ...B.wheel));
-  const model = { id, ...(design.palette && { palette: design.palette }), ...(design.age != null && { age: design.age }), body: pack(join([...panels, exact])), glass: pack(thin(d.glass, Infinity, 0)), wheels: wheels.map(pack), axles: d.wheels.map((w) => ({ x: w.x, y: w.y, z: w.z })), lamps: d.lamps, plate: d.plate.rear };
+  const model = { id, ...(design.palette && { palette: design.palette }), ...(design.age != null && { age: design.age }), body: pack(join([...panels, exact])), glass: pack(thin(d.glass, Infinity, 0)), wheels: wheels.map(pack), axles: d.wheels.map((w) => ({ x: w.x, y: w.y, z: w.z, ...(w.r && { r: w.r }) })), lamps: d.lamps, plate: d.plate.rear };
+  // Pieces that move by themselves share their budget by size; a track is one link.
+  let more = 0;
+  if (d.moving) {
+    const all = d.moving.reduce((a, p) => a + p.geometry.index.count, 0);
+    // (skin: its dense armour, flat panels kept flat as on the body.)
+    model.moving = d.moving.map(({ geometry, skin, ...p }) => { const small = thin(geometry, Math.round((B.moving[0] * geometry.index.count) / all), B.moving[1]), m = skin ? join([crisp(thin(skin, ...B.skin)), small]) : small; more += n(m); return { ...p, ...pack(m) }; });
+  }
+  if (d.track) { const { geometry, links, ...t } = d.track, m = thin(geometry, ...B.link); more += n(m) * links.length * 2; model.track = { ...t, links: [...links], long: links.long, ...pack(m) }; }
   const text = `${NOTE}export default ${JSON.stringify(model)};\n`;
   fs.writeFileSync(new URL("high.js", DIR(id)), text);
   console.log("(wheel", n(wheels[0]), "parts", n(exact), ")");
-  console.log("HIGH", panels.reduce((a, m) => a + n(m), 0) + n(exact) + wheels.reduce((a, w) => a + n(w) * 2, 0), "triangles,", kb(text));
+  console.log("HIGH", panels.reduce((a, m) => a + n(m), 0) + n(exact) + wheels.reduce((a, w) => a + n(w) * 2, 0) + more, "triangles,", kb(text));
 }
 if (does("low")) {
   const { body, wheel, error, model } = lowModel(design);

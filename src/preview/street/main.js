@@ -22,6 +22,8 @@ import { bench } from "./bench.js";
 import { stress, weaken, STRESS } from "./stress.js";
 import { loadHigh } from "../../render/vehicles/high.js";
 import { LOW_VEHICLES } from "../../render/vehicles/low.js";
+import { poseRig } from "../../render/vehicles/rig.js";
+import { destroyerTruck } from "../../render/cartoon.js";
 import { GAME_SCALE } from "../starter/stage.js";
 import { panel } from "./panel.js";
 
@@ -86,7 +88,7 @@ view.addPoliceCar = () => {
 view.starterProposal = (design) => {
   const night = view.tod === "night", env = state.on && state.env ? look.env : view.gfx.env;
   const id = state.vehicle;
-  if (design === "old") return view.gfx.vehicle(id);
+  if (design === "old") return id === "boss" ? view.gfx.model(destroyerTruck) : view.gfx.vehicle(id);
   if (design === "retro-high" && id !== "starter") {
     const H = view.starterHigh, M = (view.superMaterial ||= H.sculptMaterial(H.glossEnvironment(R)));
     (M.envMapIntensity = night ? 0.3 : 0.6);
@@ -207,8 +209,18 @@ export function step(input = script ? script(elapsed) : keys) {
 }
 export function draw(d, running = true) {
   dt = d;
-  view.locations?.render(d, sim), hulls(), R.info.reset();
+  view.locations?.render(d, sim), hulls(), runRig(d), R.info.reset();
   view.render(sim, d, running);
+}
+// The boss proposal stands in for the player's car here (its look on the
+// road only): tracks turn with the speed, the launcher sweeps slowly.
+const rig = { t: 0, left: 0, right: 0 };
+function runRig(d) {
+  const car = view.player;
+  if (!car?.userData.rig) return;
+  const p = sim.player, turn = (p.turn || 0) * 1.2;
+  (rig.t += d), (rig.left += (p.speed || 0) * d - turn * d), (rig.right += (p.speed || 0) * d + turn * d);
+  poseRig(car, { aim: Math.sin(rig.t * 0.7) * 0.9, pitch: 0.08, beacon: rig.t * 6, left: rig.left, right: rig.right });
 }
 export const tools = { sim, view, state, post, apply, restart, step, draw, clock, phone, R, elapsed: () => elapsed, get look() { return look; }, get hero() { return hero; }, get fx() { return fx; }, governor, TIER_NAMES, setScript: (s) => (script = s), scripted: () => !!script, script: () => script, length, hard, steps: () => (state.on ? TIERS[state.tiers](phone).length : 1), tierNow: () => tier };
 

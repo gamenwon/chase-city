@@ -9,6 +9,7 @@ const LOAD = {
   starter: () => import("./starter/mid.js"),
   super: () => import("./super/mid.js"),
   mini: () => import("./mini/mid.js"),
+  monster: () => import("./monster/mid.js"),
 };
 const ready = new Map();
 function decode(part, uvs = true) {

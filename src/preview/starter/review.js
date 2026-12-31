@@ -4,11 +4,12 @@
 import * as THREE from "three";
 import { Stage, makeRenderer, loadCars, loadCar, carSet, proposed, triangles, CARS as STARTER_CARS, VIEWS, aim } from "./stage.js";
 import { MODELS } from "./measure-models.js";
+import { poseRig } from "../../render/vehicles/rig.js";
 import { IMAGE_VIEWS, vehicleImage } from "../../render/vehicles/images.js";
 
 const $ = (s) => document.querySelector(s), press = (b, on) => b.setAttribute("aria-pressed", String(on));
 // (?car=super, ?car=mini: the other vehicles, on the same stage.)
-const ID = new URLSearchParams(location.search).get("car"), CAR = { super: { name: "SUPER", back: 2.1 }, mini: { name: "MINI", back: 0.6 }, monster: { name: "MONSTER", back: 4.4, middle: 1.45 } }[ID], CARS = CAR ? carSet(ID) : STARTER_CARS;
+const ID = new URLSearchParams(location.search).get("car"), CAR = { super: { name: "SUPER", back: 2.1 }, mini: { name: "MINI", back: 0.6 }, monster: { name: "MONSTER", back: 4.4, middle: 1.45 }, boss: { name: "보스", back: 5.4, middle: 1.5, beside: "ARMORED" } }[ID], CARS = CAR ? carSet(ID) : STARTER_CARS;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const NOTE = {
   high: "전시용 모델입니다. 끌어서 돌리고, 휠이나 두 손가락으로 확대합니다.",
@@ -20,7 +21,7 @@ const NOTE = {
 };
 const canvas = $("#stage"), cam = new THREE.PerspectiveCamera(26, 1, 0.1, 80);
 const MIDDLE = new THREE.Vector3(0, CAR?.middle ?? 1.1, 0); // (of both cars' height)
-let mode = "high", az = VIEWS.quarter.az, el = VIEWS.quarter.el, zoom = 1, to = null, spin = !calm.matches, dirty = true, renderer, stage;
+let mode = "high", az = VIEWS.quarter.az, el = VIEWS.quarter.el, zoom = 1, to = null, spin = !calm.matches, move = !calm.matches, dirty = true, renderer, stage;
 
 // ------------------------------------------------------------- the studio
 function setView(name) {
@@ -78,7 +79,20 @@ function frame(ms) {
     (az += (to.az - az) * k), (el += (to.el - el) * k), (dirty = true);
     if (Math.abs(to.az - az) + Math.abs(to.el - el) < 0.002) (az = to.az), (el = to.el), (to = null);
   }
+  if (move && rigged) pose((clock += dt)), (dirty = true);
   if (dirty) (dirty = false), draw();
+}
+// The boss's moving pieces, shown off: the launcher looks left and right,
+// lifts its tube and returns; lamps and tracks run on. (A demonstration
+// only: what they do in the game is not decided here.)
+let rigged = null, clock = 0;
+function pose(t) {
+  const u = (t % 12) / 12, ease = (a, b) => { const k = clamp((u - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+  poseRig(rigged, {
+    aim: 0.95 * (ease(0.08, 0.2) - 2 * ease(0.36, 0.56) + ease(0.74, 0.88)),
+    pitch: 0.04 + 0.26 * (ease(0.2, 0.27) - ease(0.31, 0.37) + ease(0.56, 0.63) - ease(0.68, 0.75)),
+    beacon: t * 5, left: t * 0.8, right: t * 0.8,
+  });
 }
 const pointers = new Map();
 canvas.addEventListener("pointerdown", (e) => {
@@ -168,6 +182,7 @@ $("#night").onclick = () => change({ night: !game.night });
 $("#turn").onclick = () => change({ turn: game.turn + Math.PI / 4, drive: false });
 $("#drive").onclick = () => (change({ drive: !game.drive }), view?.focus());
 $("#spin").onclick = () => setSpin(!spin);
+$("#move").onclick = () => press($("#move"), (move = !move));
 // --------------------------------------------------------------- pictures
 const TITLE = { front34: "대표 (front34)", rear34: "뒤 3/4 (rear34)", side: "측면 (side)", front: "정면 (front)", rear: "후면 (rear)", card: "목록용 (card)" };
 for (const [name, title] of Object.entries(TITLE)) {
@@ -243,17 +258,20 @@ new ResizeObserver(() => ((dirty = true), fitGame())).observe($("main"));
 
 press($("#spin"), spin), press($('[data-view=quarter]'), !spin), gameButtons(), setMode("high");
 if (CAR) {
-  document.title = $("h1").textContent = `${CAR.name} 차량`;
-  $("#status").textContent = proposed(ID) ? "시안 1, 검수 전" : ID === "super" ? "비율 수정, 재검수" : "디자인 승인, 인게임 모델 검수";
+  document.title = $("h1").textContent = ID === "boss" ? "보스 차량" : `${CAR.name} 차량`;
+  $("#status").textContent = proposed(ID) ? "시안 1, 검수 전" : "디자인 승인, 인게임 모델 검수";
   for (const m of ["game", "size", ...(proposed(ID) ? ["low", "images"] : [])]) $(`[data-mode=${m}]`).hidden = true;
   $("#names").children[0].textContent = `기존 ${CAR.name}`;
-  if (proposed(ID)) ($("[data-mode=high]").textContent = $("#names").children[1].textContent = `${CAR.name} 시안`), ($("#names").children[2].textContent = "STARTER");
+  if (proposed(ID)) ($("[data-mode=high]").textContent = $("#names").children[1].textContent = `${CAR.name} 시안`), ($("#names").children[2].textContent = CAR.beside || "STARTER");
+  if (ID === "boss") NOTE.high += " 발사 장치, 경고등, 궤도의 움직임은 구조 확인용 시연입니다.";
+  $("#note").textContent = NOTE.high;
   canvas.setAttribute("aria-label", `${CAR.name} 3D 모델. 끌거나 방향키로 돌리고, 휠이나 + − 키로 확대합니다.`);
 }
 try {
   renderer = makeRenderer(canvas);
   stage = new Stage(renderer);
   await (CAR ? loadCar(ID) : loadCars());
+  if (ID === "boss") (rigged = stage.car("boss-high")), ($("#move").hidden = false), press($("#move"), move);
   const n = (id) => Math.round(triangles(stage.car(id)).triangles).toLocaleString("ko-KR");
   document.querySelectorAll("#names span").forEach((s, i) => (s.textContent += ` · ${n(CARS[i])}`));
   $("#loading").hidden = true;

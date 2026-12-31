@@ -59,7 +59,7 @@ img.src = vehicleImage("starter", "front34");
 
 ## 확인용 옵션 (기본값은 모두 꺼짐)
 
-- `?starter=retro`: 게임에서 STARTER, SUPER, MINI가 LOW를 사용 (MINI의 미끼 차량 포함). `?starter=retro-high`: 비교용 HIGH.
+- `?starter=retro`: 게임에서 STARTER, SUPER, MINI, MONSTER가 LOW를 사용 (MINI의 미끼 차량 포함). `?starter=retro-high`: 비교용 HIGH.
 - `?viewtest=A|B|C`: 모든 차량(플레이어, 경찰, 일반, 주차, 타깃, 보스, 잔해)의 크기와 카메라 시안 (`src/render/view-test.js`). A 기존, B 모든 차량 125%, C 모든 차량 115%와 화면 확대 110%. 그리기만 바뀐다. 충돌, 속도, 경찰 등장 계산은 원래 카메라와 크기를 쓴다.
 
 ## SUPER, MINI
@@ -76,9 +76,18 @@ img.src = vehicleImage("starter", "front34");
 - 앞뒤 바퀴 크기가 다르면 `sizes`로 정한다.
 - MID는 검수 화면에서만 쓴다. 게임 코드는 LOW만 불러온다.
 
-## MONSTER 시안 (검수 전)
+## MONSTER (디자인 승인: 2026-12-31)
 
-- 코드: `src/render/vehicles/monster/design.js`, 생성물 `monster/high.js`. 다시 만들기: `node scripts/vehicle-assets.mjs monster high`
-- 보라색 차체와 주황 포인트, 블록 무늬의 큰 바퀴, 드러난 스프링과 차축, 윈치가 달린 튜브 범퍼, 롤바와 뒤쪽 예비 타이어. 짧은 보닛과 높은 창은 공통 규칙이다. 지붕 위에 노란 스마일 라이트 5개와 작은 주황 등 5개(사용자 요청, 얼굴은 자체 디자인).
-- 크기와 바퀴 위치는 기존 MONSTER에 맞췄다 (폭 약 2.7 m, 높이 약 3 m).
-- 전시용(HIGH)만 있다. MID, LOW는 디자인 승인 뒤에 만든다.
+- 다시 만들기: `CHROMIUM=... node scripts/vehicle-assets.mjs monster`, MID는 `... monster mid`. LOW 1,480 삼각형.
+- 보라색 차체와 주황 포인트, 블록 무늬의 큰 바퀴, 드러난 스프링과 차축, 윈치가 달린 튜브 범퍼, 롤바와 뒤쪽 예비 타이어. 지붕 위에 노란 스마일 라이트 5개(얼굴은 앞면만, 자체 디자인)와 작은 주황 등 5개.
+- 펜더는 차체에 붙은 얇은 테두리만 둔다. 타이어 윗면이 그대로 보인다 (사용자 요청).
+- 크기와 바퀴 위치는 기존 MONSTER에 맞췄다 (폭 약 2.7 m).
+- 큰 바퀴는 `bounds.wheel`로 텍스처의 바퀴 그림 크기를 정하고, MID 바퀴는 `low(fine)`의 `wheel.mesh`로 따로 만든다.
+
+## 보스 시안 (검수 전)
+
+- 코드: `src/render/vehicles/boss/design.js`, 생성물 `boss/high.js`. 다시 만들기: `node scripts/vehicle-assets.mjs boss high`
+- 사용자 기준: 레퍼런스의 형태(모서리를 깎은 큐브, 궤도를 덮는 옆 장갑, 정면의 굵은 포 하나)를 지키고, 위장 무늬 없이 올블랙. 장난감 같은 짧고 통통한 비율. 창문은 없다. 큐브 몸체 전체가 돈다.
+- 문양은 자체 디자인이다 (육각 방패 위의 장수풍뎅이). 실제 경찰, 군, 브랜드의 표식을 쓰지 않는다.
+- 움직이는 부품은 `design.js`의 `moving`(`launcher` 큐브 몸체, `tube` 발사관, `beaconR`, `beaconL`)과 `track`(궤도 한 칸과 놓이는 자리)으로 나눈다. `rig.js`의 `poseRig(car, { aim, pitch, beacon, left, right })`가 자세를 정한다. 그림만 바꾸며, 언제 돌고 쏘는지는 게임 쪽(Claude A)이 정한다.
+- 전시용(HIGH)만 있다. 인게임 모델은 디자인 승인 뒤에 만든다. 게임의 보스는 아직 기존 모델이다.
