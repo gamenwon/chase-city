@@ -55,3 +55,9 @@ img.src = vehicleImage("starter", "front34");
 
 - `?starter=retro`: 게임에서 LOW 사용. `?starter=retro-high`: 비교용 HIGH.
 - `?viewtest=A|B|C`: 모든 차량(플레이어, 경찰, 일반, 주차, 타깃, 보스, 잔해)의 크기와 카메라 시안 (`src/render/view-test.js`). A 기존, B 모든 차량 125%, C 모든 차량 115%와 화면 확대 110%. 그리기만 바뀐다. 충돌, 속도, 경찰 등장 계산은 원래 카메라와 크기를 쓴다.
+
+## SUPER 시안 (검수 전)
+
+- 코드: `src/render/vehicles/super/design.js`, 생성물 `super/high.js`. 다시 만들기: `CHROMIUM=/opt/pw-browsers/chromium node scripts/vehicle-assets.mjs super high`
+- STARTER와 함께 쓰는 도구: `src/render/vehicles/planes.js`. 색은 `palette`, 낡은 정도는 `age`로 차마다 정한다.
+- 전시용(HIGH)만 있다. MID, LOW는 디자인 승인 뒤에 만든다. 게임은 이 모델을 쓰지 않는다.

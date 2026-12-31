@@ -10,7 +10,7 @@ const $ = (s) => document.querySelector(s), press = (b, on) => b.setAttribute("a
 // (?car=super: the SUPER proposal, on the same stage.)
 const SUPER = new URLSearchParams(location.search).get("car") === "super", CARS = SUPER ? SUPER_CARS : STARTER_CARS;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const NOTE = SUPER ? { high: "전시용 시안입니다. 주행 모습은 그래픽 테스트 구역의 세부 설정에서 내 차량을 SUPER 시안으로 바꿔 확인합니다.", pair: "기존 SUPER, 새 시안, STARTER가 같은 카메라, 조명, 거리로 함께 돌아갑니다." } : {
+const NOTE = SUPER ? { high: "전시용 시안입니다. 주행 모습은 그래픽 테스트 구역의 세부 설정에서 차량 모델을 SUPER 시안으로 바꿔 확인합니다.", pair: "기존 SUPER, 새 시안, STARTER가 같은 카메라, 조명, 거리로 함께 돌아갑니다." } : {
   high: "전시용 모델입니다. 끌어서 돌리고, 휠이나 두 손가락으로 확대합니다.",
   low: "인게임용 모델입니다. 가까이 보면 단순하지만, 게임에서는 작게만 보입니다.",
   pair: "세 대가 같은 카메라, 조명, 거리로 함께 돌아갑니다.",
@@ -59,7 +59,7 @@ function draw() {
     cam.updateProjectionMatrix();
     // Far enough for the whole length of the car, whatever the shape.
     const tan = Math.tan((cam.fov * Math.PI) / 360), fit = Math.max(1.42 / tan, 1.85 / (tan * cam.aspect));
-    aim(cam, az, el, (fit + 0.9) / zoom, MIDDLE);
+    aim(cam, az, el, (fit + (SUPER ? 2.1 : 0.9)) / zoom, MIDDLE);
     stage.show(id);
     renderer.setViewport(x, y, vw, vh);
     renderer.setScissor(x, y, vw, vh);
