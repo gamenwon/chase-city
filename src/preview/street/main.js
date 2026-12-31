@@ -21,6 +21,7 @@ import { replay, REPLAY } from "./replay.js";
 import { bench } from "./bench.js";
 import { stress, weaken, STRESS } from "./stress.js";
 import { loadHigh } from "../../render/vehicles/high.js";
+import { LOW_VEHICLES } from "../../render/vehicles/low.js";
 import { GAME_SCALE } from "../starter/stage.js";
 import { panel } from "./panel.js";
 
@@ -125,12 +126,14 @@ export async function apply(next) {
   if (next.preset && next.preset !== state.preset) next = { ...PRESETS[next.preset], tier: "auto", ...next };
   const now = { ...state, ...next };
   if (now.on) await prepare();
-  if (now.car === "high") await view.loadStarterDesign("retro-high"), await loadHigh(now.vehicle);
-  if (now.car === "low") await view.loadStarterDesign("retro");
-  if (now.car === "mid") await loadMid(now.vehicle);
+  if (now.car === "high" || (now.car !== "old" && !LOW_VEHICLES.includes(now.vehicle))) await view.loadStarterDesign("retro-high"), await loadHigh(now.vehicle);
+  if (now.car === "low" && LOW_VEHICLES.includes(now.vehicle)) await view.loadStarterDesign("retro");
+  if (now.car === "mid" && LOW_VEHICLES.includes(now.vehicle)) await loadMid(now.vehicle);
   if (me !== wanted && !("preset" in next)) return;
   const was = { ...state };
   Object.assign(state, now);
+  // (A proposal has no in-game models yet: its display model stands in.)
+  if (state.car !== "old" && !LOW_VEHICLES.includes(state.vehicle)) state.car = "high";
   view.starterDesign = { old: state.vehicle === "starter" ? null : "old", high: "retro-high", low: "retro", mid: "mid" }[state.car], (view.playerModelId = null);
   if (state.night !== was.night) sim.fixedTimeOfDay = sim.timeOfDay = state.night ? "night" : "day";
   if (state.on !== was.on || state.police !== was.police) {

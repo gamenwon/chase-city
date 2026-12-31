@@ -2,13 +2,13 @@
 // alone or beside the current STARTER (same camera, light and ground),
 // the display pictures, and all of it in the real game (starter-drive.html).
 import * as THREE from "three";
-import { Stage, makeRenderer, loadCars, loadCar, triangles, CARS as STARTER_CARS, VIEWS, aim } from "./stage.js";
+import { Stage, makeRenderer, loadCars, loadCar, carSet, proposed, triangles, CARS as STARTER_CARS, VIEWS, aim } from "./stage.js";
 import { MODELS } from "./measure-models.js";
 import { IMAGE_VIEWS, vehicleImage } from "../../render/vehicles/images.js";
 
 const $ = (s) => document.querySelector(s), press = (b, on) => b.setAttribute("aria-pressed", String(on));
 // (?car=super, ?car=mini: the other vehicles, on the same stage.)
-const ID = new URLSearchParams(location.search).get("car"), CAR = { super: { name: "SUPER", back: 2.1 }, mini: { name: "MINI", back: 0.6 } }[ID], CARS = CAR ? ["old", "high", "low"].map((l) => `${ID}-${l}`) : STARTER_CARS;
+const ID = new URLSearchParams(location.search).get("car"), CAR = { super: { name: "SUPER", back: 2.1 }, mini: { name: "MINI", back: 0.6 }, monster: { name: "MONSTER", back: 4.4, middle: 1.45 } }[ID], CARS = CAR ? carSet(ID) : STARTER_CARS;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const NOTE = {
   high: "전시용 모델입니다. 끌어서 돌리고, 휠이나 두 손가락으로 확대합니다.",
@@ -19,7 +19,7 @@ const NOTE = {
   game: "실제 게임 엔진과 카메라 그대로이며, 확대는 같은 각도에서 당겨 본 화면입니다. 주행 중에는 화면 좌우를 누르거나 ← → 키로 방향을 바꿉니다.",
 };
 const canvas = $("#stage"), cam = new THREE.PerspectiveCamera(26, 1, 0.1, 80);
-const MIDDLE = new THREE.Vector3(0, 1.1, 0); // (of both cars' height)
+const MIDDLE = new THREE.Vector3(0, CAR?.middle ?? 1.1, 0); // (of both cars' height)
 let mode = "high", az = VIEWS.quarter.az, el = VIEWS.quarter.el, zoom = 1, to = null, spin = !calm.matches, dirty = true, renderer, stage;
 
 // ------------------------------------------------------------- the studio
@@ -244,9 +244,10 @@ new ResizeObserver(() => ((dirty = true), fitGame())).observe($("main"));
 press($("#spin"), spin), press($('[data-view=quarter]'), !spin), gameButtons(), setMode("high");
 if (CAR) {
   document.title = $("h1").textContent = `${CAR.name} 차량`;
-  $("#status").textContent = "디자인 승인, 인게임 모델 검수";
-  for (const m of ["game", "size"]) $(`[data-mode=${m}]`).hidden = true;
+  $("#status").textContent = proposed(ID) ? "시안 1, 검수 전" : ID === "super" ? "비율 수정, 재검수" : "디자인 승인, 인게임 모델 검수";
+  for (const m of ["game", "size", ...(proposed(ID) ? ["low", "images"] : [])]) $(`[data-mode=${m}]`).hidden = true;
   $("#names").children[0].textContent = `기존 ${CAR.name}`;
+  if (proposed(ID)) ($("[data-mode=high]").textContent = $("#names").children[1].textContent = `${CAR.name} 시안`), ($("#names").children[2].textContent = "STARTER");
   canvas.setAttribute("aria-label", `${CAR.name} 3D 모델. 끌거나 방향키로 돌리고, 휠이나 + − 키로 확대합니다.`);
 }
 try {

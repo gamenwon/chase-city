@@ -10,12 +10,12 @@ import { BLACK, KIT, WELL, TYRE, CHROME, STEEL, HIDE, S, V3, plane, prof, sect, 
 const WHEELS = [{ z: -0.9, r: 0.295, width: 0.26, x: 0.79 }, { z: 0.88, r: 0.33, width: 0.34, x: 0.8 }];
 const arch = (w, g = 0) => { const k = w.r / 0.295; return [[-0.36, -0.3], [-0.345, 0.1], [-0.19, 0.3], [0.19, 0.3], [0.345, 0.1], [0.36, -0.3]].map(([a, b]) => [w.z + a * k + Math.sign(a) * g, w.r + b * k + (b > 0 ? g * 0.7 : 0)]); };
 const WIN = {
-  door: [[-0.665, 0.875], [-0.335, 1.93], [0.17, 1.93], [0.225, 0.875]],
-  quarter: [[0.315, 0.875], [0.265, 1.93], [0.375, 1.93], [0.76, 0.98], [0.755, 0.875]],
-  screen: [[-0.665, 0.86], [-0.445, 1.94], [0.445, 1.94], [0.665, 0.86]],
-  rear: [[-0.62, 1.05], [-0.44, 1.92], [0.44, 1.92], [0.62, 1.05]],
+  door: [[-0.87, 0.875], [-0.48, 2.07], [0.2, 2.07], [0.255, 0.875]],
+  quarter: [[0.345, 0.875], [0.295, 2.07], [0.6, 2.07], [0.92, 0.98], [0.915, 0.875]],
+  screen: [[-0.665, 0.86], [-0.445, 2.08], [0.445, 2.08], [0.665, 0.86]],
+  rear: [[-0.625, 1.0], [-0.44, 2.06], [0.44, 2.06], [0.625, 1.0]],
 };
-const SIDE = [0.79, 0.83, 0.535, 1.98], SCREEN = [-0.79, 0.77, -0.43, 1.985], REAR = [0.48, 1.985, 0.95, 0.85];
+const SIDE = [0.79, 0.83, 0.535, 2.12], SCREEN = [-1.0, 0.77, -0.58, 2.125], REAR = [0.72, 2.125, 1.1, 0.84];
 const sideX = (y) => mix(SIDE[0], SIDE[2], (y - SIDE[1]) / (SIDE[3] - SIDE[1]));
 const screenZ = (y) => mix(SCREEN[0], SCREEN[2], (y - SCREEN[1]) / (SCREEN[3] - SCREEN[1]));
 const rearZ = (y) => mix(REAR[0], REAR[2], (REAR[1] - y) / (REAR[1] - REAR[3]));
@@ -31,8 +31,8 @@ const lower = solid(0.012,
   sect(0.82, 0.09, 0.845, 0.3), sect(0.845, 0.3, 0.895, 0.56),
   plane([0.3, 0.1, -0.008], [0.895, 0.56, 0]));
 const cabin = solid(0.014,
-  prof(...SCREEN), prof(-0.43, 1.985, -0.35, 2.035), prof(-0.35, 2.035, 0.38, 2.04), prof(0.38, 2.04, 0.48, 1.985), prof(...REAR),
-  sect(...SIDE), sect(0.535, 1.98, 0.45, 2.035),
+  prof(...SCREEN), prof(-0.58, 2.125, -0.5, 2.175), prof(-0.5, 2.175, 0.62, 2.18), prof(0.62, 2.18, 0.72, 2.125), prof(...REAR),
+  sect(...SIDE), sect(0.535, 2.12, 0.45, 2.175),
   plane([0, -1, 0], [0, 0.72, 0]));
 const arches = WHEELS.map((w) => ({ hole: poly2(arch(w), 0.05), lip: poly2(arch(w, 0.06), 0.06) }));
 // Square hips, standing well out over wide wheels.
@@ -58,7 +58,7 @@ const CARVE = [
   [0, 0.2, -1.5, 0.4, 0.06, 0.14, 0.012], // intake in the dam
   [0, 0.6, 1.44, 0.72, 0.105, 0.08, 0.012], // tail panel
   [0, 0.2, 1.4, 0.56, 0.1, 0.16, 0.012],
-  [0, 0.8, -1.07, 0.27, 0.12, 0.24, 0.02], // the hole for the engine
+  [0, 0.8, -1.2, 0.27, 0.12, 0.2, 0.02], // the hole for the engine
 ];
 const full = (x, y, z) => {
   let d = rmax(skin(x, y, z), -well(x, y, z), 0.01);
@@ -112,7 +112,7 @@ function shell(s, f, b, color, surf) {
 }
 function dense() {
   const s = new Sculpture();
-  shell(s, (x, y, z) => Math.max(full(x, y, z), -inSill(x, y, z)), { x1: 1.02, y0: 0.07, y1: 2.08, z0: -1.54, z1: 1.48 }, null);
+  shell(s, (x, y, z) => Math.max(full(x, y, z), -inSill(x, y, z)), { x1: 1.02, y0: 0.07, y1: 2.22, z0: -1.54, z1: 1.48 }, null);
   shell(s, sill, { x1: 1.0, y0: 0.07, y1: 0.31, z0: -0.8, z1: 0.8 }, KIT, S.kit);
   shell(s, damF, { x1: 1.0, y0: 0.04, y1: 0.45, z0: -1.62, z1: -1.24 }, "accent", S.paint);
   shell(s, damR, { x1: 1.0, y0: 0.04, y1: 0.5, z0: 1.23, z1: 1.54 }, "accent", S.paint);
@@ -153,9 +153,9 @@ function details() {
   ring(D, WIN.door, M), ring(D, WIN.quarter, M), ring(F, WIN.screen), ring(R, WIN.rear);
   const line = (proj, pts, w, color, surf, lift = 0.008, opt = M) => s.add(strip(proj, run(pts), w, { lift, round: lift * 0.4 }), color, surf, opt);
   const seam = (proj, pts, opt = M) => s.add(strip(proj, run(pts, 0.03), 0.011, { lift: 0.0035 }), WELL, S.well, opt);
-  line(D, [[-0.64, 0.832], [1.0, 0.838]], 0.016, CHROME, S.chrome);
-  seam(D, [[-0.5, 0.82], [-0.5, 0.56], [-0.47, 0.28]]), seam(D, [[0.262, 0.82], [0.262, 0.56], [0.25, 0.28]]);
-  seam(A, [[0.62, -1.42], [0.68, -0.8]]), seam(A, [[-0.62, 1.0], [0.62, 1.0]], {}), seam(A, [[0.62, 1.0], [0.66, 1.36]]);
+  line(D, [[-0.84, 0.828], [1.12, 0.84]], 0.016, CHROME, S.chrome);
+  seam(D, [[-0.62, 0.82], [-0.61, 0.66]]), seam(D, [[0.3, 0.82], [0.3, 0.56], [0.28, 0.28]]);
+  seam(A, [[0.62, -1.42], [0.66, -1.03]]), seam(A, [[-0.62, 1.15], [0.62, 1.15]], {}), seam(A, [[0.62, 1.15], [0.65, 1.36]]);
   for (const w of WHEELS) {
     const l = swellRound(arch(w), 0.01), low = l.findIndex((p, i) => p[1] < 0.13 && l[(i + 1) % l.length][1] >= 0.13);
     s.add(strip(D, [...l.slice(low + 1), ...l.slice(0, low + 1)].filter((p) => p[1] >= 0.13), 0.036, { lift: 0.007, round: 0.004 }), BLACK, S.kit, M);
@@ -163,13 +163,13 @@ function details() {
   // Side: handle, mirrors like STARTER's.
   const sh = Math.atan2(0.05, 0.26);
   s.add(box(0.014, 0.05, 0.16, 0.879, 0.715, 0.13, 0.004, 0, 0, sh * 1.6), BLACK, S.kit, M), s.add(box(0.022, 0.022, 0.13, 0.892, 0.72, 0.13, 0.006, 0, 0, sh * 1.6), CHROME, S.chrome, M);
-  s.add(at(plate([[-0.07, -0.045], [0.055, -0.055], [0.055, 0.055], [-0.035, 0.045]], 0.15, "x", 0.012), 0.93, 0.965, -0.52), KIT, S.kit, M);
-  s.add(box(0.125, 0.082, 0.006, 0.93, 0.965, -0.463, 0.002), CHROME, S.chrome, M), s.add(box(0.14, 0.03, 0.05, 0.82, 0.905, -0.52, 0.008), BLACK, S.kit, M);
+  s.add(at(plate([[-0.07, -0.045], [0.055, -0.055], [0.055, 0.055], [-0.035, 0.045]], 0.15, "x", 0.012), 0.93, 0.965, -0.74), KIT, S.kit, M);
+  s.add(box(0.125, 0.082, 0.006, 0.93, 0.965, -0.683, 0.002), CHROME, S.chrome, M), s.add(box(0.14, 0.03, 0.05, 0.82, 0.905, -0.74, 0.008), BLACK, S.kit, M);
   // Bonnet pins, wipers.
   for (const [x, z] of [[0.5, -1.33]]) s.add(at(lathe([[0.03, 0], [0.03, 0.006], [0.012, 0.008], [0.012, 0.022], [0.001, 0.024]], 14), x, hoodY(z) + 0.006, z, 0, 0, Math.PI / 2), CHROME, S.chrome, M);
   // (Bigger than any bonnet could hide.)
   const e = new Sculpture();
-  engine(e), s.parts.push(e.geometry().translate(0, -0.77, 0.98).scale(1.2, 1.2, 1.16).translate(0, 0.768, -0.985));
+  engine(e), s.parts.push(e.geometry().translate(0, -0.77, 0.825).scale(1.2, 1.2, 0.82).translate(0, 0.768, -0.97));
 
   // ---- face: STARTER's round lamps in square cells, between them a slatted grille
   const fz = -1.42;
@@ -199,7 +199,7 @@ function details() {
   s.add(box(0.06, 0.02, 1.0, 0.93, 0.085, 0.0, 0.006), BLACK, S.kit, M);
 
   // ---- the hoop wing: two leaning legs and a deep blade
-  const leg = [[1.02, 0.83], [1.36, 0.83], [1.62, 1.44], [1.62, 1.53], [1.27, 1.53], [1.24, 1.47], [1.36, 1.44], [1.21, 1.02]];
+  const leg = [[1.15, 0.83], [1.39, 0.83], [1.62, 1.44], [1.62, 1.53], [1.27, 1.53], [1.24, 1.47], [1.38, 1.44], [1.29, 1.02]];
   s.add(at(plate(leg.map(([z, y]) => [z, y]), 0.075, "x", 0.02), 0.66, 0, 0), "cap", S.paint, M);
   s.add(at(plate([[1.24, 1.455], [1.6, 1.5], [1.63, 1.545], [1.6, 1.56], [1.26, 1.525]], 1.4, "x", 0.012), 0, 0, 0), "cap", S.paint);
   s.add(box(1.3, 0.05, 0.02, 0, 1.578, 1.615, 0.006, -0.2), BLACK, S.kit);
@@ -220,11 +220,11 @@ function details() {
     for (const k of [-1, 1]) s.add(box(0.065, 0.36, 0.15, x + k * 0.18, 0.86, 0.07, 0.02, 0.22), BLACK, S.kit);
     s.add(box(0.23, 0.14, 0.08, x, 1.35, 0.24, 0.025, 0.22), HIDE, S.hide);
   }
-  s.add(box(1.3, 0.14, 0.2, 0, 0.83, -0.56, 0.03, 0.1), BLACK, S.kit), s.add(box(0.32, 0.06, 0.15, -0.32, 0.92, -0.49, 0.02), KIT, S.kit);
+  s.add(box(1.3, 0.14, 0.2, 0, 0.83, -0.74, 0.03, 0.1), BLACK, S.kit), s.add(box(0.32, 0.06, 0.15, -0.32, 0.92, -0.67, 0.02), KIT, S.kit);
   const rimW = new THREE.TorusGeometry(0.115, 0.013, 6, 22);
   rimW.deleteAttribute("uv");
-  s.add(at(rimW, -0.32, 0.96, -0.34, -0.4), BLACK, S.satin), s.add(box(0.21, 0.02, 0.012, -0.32, 0.96, -0.34, 0.004, -0.4), STEEL, S.steel);
-  s.add(box(0.2, 0.05, 0.02, 0, 1.87, -0.4, 0.008), BLACK, S.kit);
+  s.add(at(rimW, -0.32, 0.96, -0.5, -0.4), BLACK, S.satin), s.add(box(0.21, 0.02, 0.012, -0.32, 0.96, -0.5, 0.004, -0.4), STEEL, S.steel);
+  s.add(box(0.2, 0.05, 0.02, 0, 2.01, -0.52, 0.008), BLACK, S.kit);
   return s;
 }
 function glass() {
@@ -240,7 +240,7 @@ export default {
   // Yellow all over (accent: the aprons, cap: the wing), warmer than STARTER's.
   palette: { paint: 0xf28c00, accent: 0xf28c00, rim: 0xb9bbc0, cap: 0xf28c00 },
   age: 0, // (clean: no rust, scratches or dirt)
-  bounds: { x: 1.04, y: [0, 2.08], z: [-1.68, 1.68], skip: [0.86, 0.93], kit: { x: 0.3, y: [0.81, 1.35], z: [-1.48, -0.79] }, apart: [{ x: 0.86, y: [0.86, 1.7], z: [1.0, 1.7] }] },
+  bounds: { x: 1.04, y: [0, 2.22], z: [-1.68, 1.68], skip: [0.86, 0.93], kit: { x: 0.3, y: [0.81, 1.35], z: [-1.48, -0.962] }, apart: [{ x: 0.86, y: [0.86, 1.7], z: [1.14, 1.7] }] },
   high() {
     const wheels = WHEELS.map((w) => ({ x: w.x, y: w.r, z: w.z, geometry: wheel(w) }));
     return { dense: dense().occlude(full).parts, exact: details().occlude(full).geometry(), glass: glass(), wheels, lamps: LAMPS, plate: { rear: [0, 0.6, 1.425] } };
@@ -253,12 +253,12 @@ export default {
     // Outlines (x, y) of the blower's two drums and of the belt.
     const drums = [[-0.214, 0.93], [-0.214, 1.03], [-0.16, 1.112], [0.16, 1.112], [0.214, 1.03], [0.214, 0.93], [0.16, 0.8], [-0.16, 0.8]], belt = [[-0.05, 0.8], [-0.078, 0.9], [-0.06, 1.02], [0.024, 1.07], [0.108, 1.02], [0.126, 0.9], [0.1, 0.8]];
     const b = fine ? 0.012 : 0, kit = (g) => ({ mesh: g, set: "kit-" }), pipe = lathe([[0.072, -0.12], [0.072, 0.078], [0.001, 0.078]], fine ? 14 : 6, "z");
-    const wing = [[1.24, 1.455], [1.6, 1.5], [1.63, 1.545], [1.6, 1.56], [1.26, 1.525]], leg = [[1.02, 0.83], [1.36, 0.83], [1.62, 1.44], [1.62, 1.53], [1.27, 1.5], [1.36, 1.44], [1.21, 1.02]];
+    const wing = [[1.24, 1.455], [1.6, 1.5], [1.63, 1.545], [1.6, 1.56], [1.26, 1.525]], leg = [[1.15, 0.83], [1.39, 0.83], [1.62, 1.44], [1.62, 1.53], [1.27, 1.5], [1.38, 1.44], [1.29, 1.02]];
     return {
-      shell: meshField(field, { x1: 1.02, y0: 0.05, y1: 2.08, z0: -1.62, z1: 1.54, cell: [0.02, 0.02, 0.02] }),
+      shell: meshField(field, { x1: 1.02, y0: 0.05, y1: 2.22, z0: -1.62, z1: 1.54, cell: [0.02, 0.02, 0.02] }),
       parts: [
-        kit(at(plate(drums, 0.52, "z", b), 0, 0, -1.066)), kit(at(plate(belt, 0.11, "z", b), 0, 0, -1.414)),
-        kit(box(0.27, 0.14, 0.44, 0, 1.15, -1.055, 0.001)), ...(fine ? [-1.188, -0.933] : [-1.0605]).map((z) => kit(softBox(0.492, 0.13, fine ? 0.24 : 0.494, b).translate(0, 1.262, z))),
+        kit(at(plate(drums, 0.37, "z", b), 0, 0, -1.155)), kit(at(plate(belt, 0.09, "z", b), 0, 0, -1.405)),
+        kit(box(0.27, 0.14, 0.31, 0, 1.15, -1.146, 0.001)), ...(fine ? [-1.241, -1.06] : [-1.15]).map((z) => kit(softBox(0.492, 0.13, fine ? 0.17 : 0.35, b).translate(0, 1.262, z))),
         { mesh: at(plate(leg, 0.075, "x", b), 0.66, 0, 0), both: true, color: "paint" }, { mesh: plate(wing, 1.4, "x", b), color: "paint" }, { at: [0, 1.578, 1.615], size: [1.3, 0.05, 0.02], color: "dark" },
         { at: [0, 0.066, -1.47], size: [1.8, 0.022, 0.32], color: "dark" },
         { mesh: at(pipe, 0.42, 0.19, 1.48), both: true, color: "chrome" },
