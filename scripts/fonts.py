@@ -1,7 +1,7 @@
 """Builds the menus' web fonts (offline; the logo: scripts/logo.py; the results are committed).
 
   pip install fonttools brotli
-  python3 scripts/fonts.py <dir with the OFL sources>
+  python3 scripts/fonts.py <dir with the OFL sources> [button]   (button: that font only)
 
 Sources (SIL Open Font License 1.1, google/fonts):
   teko_Teko-wght.ttf              -> chase-display(.woff2, -italic.woff2)
@@ -22,6 +22,7 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 
 src = sys.argv[1]
+ONLY_BUTTON = sys.argv[2:] == ["button"]
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 out = os.path.join(root, "src/ui/fonts")
 SLANT = math.tan(math.radians(11))
@@ -99,7 +100,29 @@ def cap(font):
     return g.yMax
 
 
-for it in (False, True):
+def arrow(font):
+    """Lilita One has no arrow: a chunky one as heavy as its letters."""
+    k, m, base = cap(font) / 700, cap(font) / 2, "arrowright"
+    pts = [(40, -75), (330, -75), (330, -270), (690, 0), (330, 270), (330, 75), (40, 75)]
+    pen, R = TTGlyphPen(None), 45
+    for i, (x, y) in enumerate(reversed(pts)):
+        q = list(reversed(pts))
+        (ax, ay), (bx, by) = q[i - 1], q[(i + 1) % len(q)]
+        la, lb = math.hypot(ax - x, ay - y), math.hypot(bx - x, by - y)
+        P = lambda u, v: (round(u * k), round(m + v * k))
+        (pen.lineTo if i else pen.moveTo)(P(x + (ax - x) * R / la, y + (ay - y) * R / la))
+        pen.qCurveTo(P(x, y), P(x + (bx - x) * R / lb, y + (by - y) * R / lb))
+    pen.closePath()
+    font.setGlyphOrder([*font.getGlyphOrder(), base])
+    font["glyf"][base] = pen.glyph()
+    font["glyf"][base].recalcBounds(font["glyf"])
+    font["hmtx"][base] = (round(730 * k), round(40 * k))
+    for t in font["cmap"].tables:
+        if t.isUnicode():
+            t.cmap[0x2192] = base
+
+
+for it in () if ONLY_BUTTON else (False, True):
     f = teko()
     c = cap(f)
     if it:
@@ -114,12 +137,15 @@ for it in (False, True):
     metrics(k, round(k["head"].unitsPerEm * 0.70))
     rename(k, "Chase KR Display")
     save(k, "chase-kr-display" + ("-italic" if it else ""))
-n = instantiateVariableFont(TTFont(f"{src}/notosanskr_NotoSansKR-wght.ttf"), {"wght": 700})
-subset(n, hangul | latin | set("「」“”‘’₩"))
-rename(n, "Chase KR Text")
-save(n, "chase-kr-text")
+if not ONLY_BUTTON:
+    n = instantiateVariableFont(TTFont(f"{src}/notosanskr_NotoSansKR-wght.ttf"), {"wght": 700})
+    subset(n, hangul | latin | set("「」“”‘’₩"))
+    rename(n, "Chase KR Text")
+    save(n, "chase-kr-text")
 b = TTFont(f"{src}/lilitaone_LilitaOne-Regular.ttf")
 subset(b, latin)
+if 0x2192 not in b.getBestCmap():
+    arrow(b)
 metrics(b, cap(b))
 rename(b, "Chase Button")
 save(b, "chase-button")
