@@ -188,7 +188,9 @@ export const COMBO = Object.freeze({ window: 3, lightWindow: 4, step: 0.15, maxM
 // (12th round carNeed: re-fitted with the "hunt" bot - the stronger stand-in
 // for a player who goes looking for destruction - to a first gate in about
 // 60-90 s for each car: ARMORED opened at 40 s and MINI at 115 s with the
-// 11th-round values.)
+// 11th-round values. ARMORED 1.0, not the 1.2 the hunt bot pointed to: at
+// 1.2 the plain escape bot was busted before its gate in 60 % of the runs
+// - a heavy car raises WANTED fast and sheds it slowly.)
 // 12th round: the gate counts the destruction score toward `need`, but
 // what the car smashed with no steering from the player for `input` s
 // (auto-forward alone, bouncing off walls round the city) only at
@@ -197,7 +199,7 @@ export const COMBO = Object.freeze({ window: 3, lightWindow: 4, step: 0.15, maxM
 // smashes the same mix of things as one driven into them, so what was hit
 // cannot tell them apart - whether anyone was driving can.) An item used
 // counts as input too.
-export const GATE = Object.freeze({ score: 15000, minTime: 40, carNeed: Object.freeze({ starter: 0.6, super: 1.15, mini: 0.4, monster: 1.3, armored: 1.2 }), easeFrom: 120, easeAt: 240, easeTo: 0.5, input: 3, handsOff: 0.35 });
+export const GATE = Object.freeze({ score: 15000, minTime: 40, carNeed: Object.freeze({ starter: 0.6, super: 1.15, mini: 0.4, monster: 1.3, armored: 1.0 }), easeFrom: 120, easeAt: 240, easeTo: 0.5, input: 3, handsOff: 0.35 });
 export function gateNeed(t, vehicleId = null) {
   const G = GATE, k = Math.min(1, Math.max(0, (t - G.easeFrom) / (G.easeAt - G.easeFrom)));
   return Math.round(G.score * (G.carNeed[vehicleId] ?? 1) * (1 - (1 - G.easeTo) * k));
