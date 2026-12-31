@@ -20,8 +20,8 @@ import { slimPolice, FAR, fleetMaterial } from "./fleet.js";
 import { replay, REPLAY } from "./replay.js";
 import { bench } from "./bench.js";
 import { stress, weaken, STRESS } from "./stress.js";
-import { Outer } from "./outer.js";
 import { loadHigh } from "../../render/vehicles/high.js";
+import { MINI_SCALE } from "../starter/stage.js";
 import { panel } from "./panel.js";
 
 const query = new URLSearchParams(location.search), testing = query.get("bench");
@@ -48,15 +48,14 @@ sim.cameraRig = view.cameraRig;
 view.attachLocations(sim);
 const gameRatio = R.getPixelRatio();
 
-export const state = { preset: "old", night: false, drive: false, zoom: 1, size: 1, hull: false, outer: "now", tier: "auto", ...PRESETS.old };
+export const state = { preset: "old", night: false, drive: false, zoom: 1, size: 1, hull: false, outer: "low", tier: "auto", ...PRESETS.old };
 const post = new Post(R), raw = R.render.bind(R);
-const outer = new Outer(view, layout);
 let look = null, hero = null, fx = null, set = null, dt = 0, tier = null, lamps = null;
 R.info.autoReset = false;
 R.render = (scene, camera) => {
   if (scene !== view.scene || R.getRenderTarget()) return raw(scene, camera);
   if (look) dress();
-  outer.set(state.outer);
+  view.backdrop.setStyle({ now: "full", none: "none", low: "low" }[state.outer]);
   if (post.on) post.render(raw, scene, camera);
   else raw(scene, camera);
 };
@@ -81,13 +80,16 @@ view.addPoliceCar = () => {
   const car = slimPolice(view, look.env);
   return view.scene.add(car), car;
 };
+// Display models in review, at the size they have in the game.
+const PROPOSALS = { super: 1, mini: MINI_SCALE };
 view.starterProposal = (design) => {
   const night = view.tod === "night", env = state.on && state.env ? look.env : view.gfx.env;
-  if (design === "super") {
+  if (PROPOSALS[design]) {
     // (The proposal, to see it on the road; its driving is STARTER's here.)
     const H = view.starterHigh, M = (view.superMaterial ||= H.sculptMaterial(H.glossEnvironment(R)));
     (M.envMapIntensity = night ? 0.3 : 0.6);
-    return H.buildHigh("super", { material: M });
+    const car = H.buildHigh(design, { material: M });
+    return car.scale.setScalar(PROPOSALS[design]), car;
   }
   if (design === "mid") { const car = buildMid("starter", { env }); return car.traverse((o) => o.isMesh && o.material.userData.env && (o.material.envMapIntensity = night ? 0.8 : 0.85)), car; }
   const car = proposal(design);
@@ -123,13 +125,13 @@ export async function apply(next) {
   const now = { ...state, ...next };
   if (now.on) await prepare();
   if (now.car === "high") await view.loadStarterDesign("retro-high");
-  if (now.car === "super") await view.loadStarterDesign("retro-high"), await loadHigh("super");
+  if (PROPOSALS[now.car]) await view.loadStarterDesign("retro-high"), await loadHigh(now.car);
   if (now.car === "low") await view.loadStarterDesign("retro");
   if (now.car === "mid") await loadMid("starter");
   if (me !== wanted && !("preset" in next)) return;
   const was = { ...state };
   Object.assign(state, now);
-  view.starterDesign = { old: null, high: "retro-high", low: "retro", mid: "mid", super: "super" }[state.car], (view.playerModelId = null);
+  view.starterDesign = { old: null, high: "retro-high", low: "retro", mid: "mid", super: "super", mini: "mini" }[state.car], (view.playerModelId = null);
   if (state.night !== was.night) sim.fixedTimeOfDay = sim.timeOfDay = state.night ? "night" : "day";
   if (state.on !== was.on || state.police !== was.police) {
     for (const m of view.police) view.scene.remove(m);

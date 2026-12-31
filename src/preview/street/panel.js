@@ -40,7 +40,7 @@ export function cityTable(r) {
   return el("div", { className: "wide" }, el("table", {}, el("thead", {}, el("tr", {}, ...CITY.map(([n]) => el("th", { textContent: n })))), el("tbody", {}, ...r.legs.map((l) => el("tr", {}, ...CITY.map(([, f]) => el("td", { textContent: f(l) })))))));
 }
 const cityLine = (r) => `주행 ${r.metres.toLocaleString()} m, 경찰차 폭발 ${r.explosions}회(연쇄 ${r.chains}회), 무너진 벽 ${r.broken}/${r.cells}칸, 남은 잔해 차량 ${r.wrecks}대`;
-const OUTER = { now: "기존", none: "외곽 제거", low: "저폴리곤 배경" };
+const OUTER = { now: "이전", none: "외곽 제거", low: "저폴리곤(적용)" };
 export function panel(T) {
   const { state, view, sim } = T, root = document.querySelector("#ui"), syncs = [];
   let busy = false, sheet = null, working = Promise.resolve();
@@ -86,7 +86,7 @@ export function panel(T) {
     const row = (name, control) => el("div", { className: "row" }, el("span", { textContent: name }), control), onoff = [[true, "켬"], [false, "끔"]];
     const off = !state.on;
     const box = el("div", {},
-      row("차량 모델", seg("차량 모델", [["old", "기존"], ["low", "LOW"], ["mid", "MID"], ["high", "HIGH"], ["super", "SUPER 시안"]], () => state.car, (v) => set({ car: v }))),
+      row("차량 모델", seg("차량 모델", [["old", "기존"], ["low", "LOW"], ["mid", "MID"], ["high", "HIGH"], ["super", "SUPER 시안"], ["mini", "MINI 시안"]], () => state.car, (v) => set({ car: v }))),
       row("차량 크기", seg("차량 크기", [[1, "100%"], [1.1, "110"], [1.15, "115"], [1.25, "125"]], () => state.size, (v) => set({ size: v }))),
       row("맵 밖 배경", seg("맵 밖 배경", Object.entries(OUTER), () => state.outer, (v) => set({ outer: v }))),
       row("충돌 범위", seg("충돌 범위 표시", onoff, () => state.hull, (v) => set({ hull: v }))),
@@ -126,7 +126,7 @@ export function panel(T) {
     }
     await T.apply({ ...was, drive: false }), T.restart(), (busy = false);
     const names = Object.entries(OUTER), shots = (i) => el("div", { className: `shots three ${tall ? "tall" : ""}` }, ...names.map(([k, n]) => el("figure", {}, el("img", { src: out[k][i].src, alt: n }), el("figcaption", { textContent: `${n} · 드로콜 ${out[k][i].calls} · 삼각형 ${Math.round(out[k][i].tris / 1000)}천` }))));
-    open("외곽 비교", el("p", { textContent: "차가 갈 수 없는 맵 밖 배경만 바꿨습니다. 울타리, 맵 경계, 주행 가능 구역은 세 버전이 같습니다. 고른 버전으로 주행하려면 세부 설정의 ‘맵 밖 배경’에서 바꿉니다." }), el("h3", { textContent: "북쪽 출구 앞" }), shots(0), el("h3", { textContent: "북서쪽 모서리" }), shots(1));
+    open("외곽 비교", el("p", { textContent: "차가 갈 수 없는 맵 밖 배경만 바꿨습니다. 울타리, 맵 경계, 주행 가능 구역은 세 버전이 같습니다. 저폴리곤 배경이 적용된 버전이며, 이전 배경은 비교용입니다. 다른 버전으로 주행하려면 세부 설정의 ‘맵 밖 배경’에서 바꿉니다." }), el("h3", { textContent: "북쪽 출구 앞" }), shots(0), el("h3", { textContent: "북서쪽 모서리" }), shots(1));
   }
   function measure() {
     const list = [el("p", { textContent: "네 가지 그래픽으로 똑같은 13초 주행(건물 돌파, 경찰차 폭발 2회 포함)을 차례로 돌려 이 기기에서 잽니다. 1분 반쯤 걸리며, 그동안 화면을 켜 두세요. 각 그래픽의 가장 선명한 단계로 잽니다." }), act("이 기기에서 측정 시작", run, "go"),
@@ -150,7 +150,7 @@ export function panel(T) {
     document.body.append(stage);
     let failed = null;
     for (const k of which) {
-      const frame = el("iframe", { title: NAMES[k], src: `${location.pathname}?bench=${k}&zoom=${zoomed}${night ? "&night" : ""}${state.outer === "now" ? "" : `&outer=${state.outer}`}${extra}` });
+      const frame = el("iframe", { title: NAMES[k], src: `${location.pathname}?bench=${k}&zoom=${zoomed}${night ? "&night" : ""}${state.outer === "low" ? "" : `&outer=${state.outer}`}${extra}` });
       say.textContent = `${NAMES[k]} 준비 중`, stage.prepend(frame);
       results[k] = await new Promise((done) => {
         // (Given up only when nothing has been heard for a while.)

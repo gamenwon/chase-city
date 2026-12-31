@@ -1,8 +1,8 @@
 # 그래픽 기준 테스트 구역
 
-상태: **승인 전 제안.** 검수 화면(`street.html`)에만 있다. 게임 본체는 이 코드를 쓰지 않으며 `tests/street-district.test.js`가 확인한다. 승인 전에는 다른 차량이나 건물로 넓히지 않는다.
+상태: **승인 전 제안.** 검수 화면(`street.html`)에만 있다. 게임 본체는 `src/preview/street/`의 코드를 쓰지 않으며 `tests/street-district.test.js`가 확인한다. 승인 전에는 다른 차량이나 건물로 넓히지 않는다.
 
-- 코드: `src/preview/street/` (구역 `site.js`, 건물 `building.js`·`hero.js`, 조명 `look.js`, 후처리 `post.js`, 소품 `set.js`, 경찰차 `fleet.js`, 품질 옵션 `presets.js`, 맵 밖 배경 `outer.js`, 측정 `bench.js`·`stress.js`)
+- 코드: `src/preview/street/` (구역 `site.js`, 건물 `building.js`·`hero.js`, 조명 `look.js`, 후처리 `post.js`, 소품 `set.js`, 경찰차 `fleet.js`, 품질 옵션 `presets.js`, 맵 밖 배경 `src/render/outskirts.js`, 측정 `bench.js`·`stress.js`)
 - 구운 그림: `CHROMIUM=/opt/pw-browsers/chromium node scripts/street-assets.mjs`
 - 차량 MID: `CHROMIUM=/opt/pw-browsers/chromium node scripts/vehicle-assets.mjs starter mid`
 - 검수용 빌드: `npx vite build --config vite.starter.config.js`
@@ -71,13 +71,13 @@
 
 ## 맵 밖 배경
 
-차가 갈 수 없는 곳(중심에서 124~276 m)에 집 373채, 나무 345그루, 도로 48개, 공원 26개가 있다. 주행 가능 구역(±106 m)과 울타리는 바꾸지 않았다. 게임 본체의 배경도 그대로이며, 이 화면에서만 바꿔 본다.
+차가 갈 수 없는 곳(중심에서 124~276 m)에 집 373채, 나무 345그루, 도로 48개, 공원 26개가 있다. 주행 가능 구역(±106 m)과 울타리는 바꾸지 않았다. 2026-12-31 사용자 결정으로 이 브랜치의 게임에 저폴리곤 배경을 적용했다(`src/render/outskirts.js`, `BackgroundRenderer`의 `style: "low"`). PORT CITY의 바다와 배는 그대로다. 이전 배경(`full`)과 외곽 제거(`none`)는 비교용으로 남겼다.
 
 | 버전 | 맵 가장자리에서 드로콜 | 삼각형 |
 |---|---|---|
 | 기존 | 144~179 | 228~298천 |
 | 외곽 제거 | 110~144 | 210~278천 |
-| 저폴리곤 배경 (메시 1개) | 110~144 | 215~282천 |
+| 저폴리곤 배경 (적용, 메시 1개) | 110~144 | 215~282천 |
 
 처리 시간 차이는 측정 오차 안이다. 맵 안쪽에서는 외곽이 거의 보이지 않아 이득도 작다.
 
@@ -117,7 +117,7 @@ STANDARD의 파괴 장면 한 장(휴대폰 화면, 1배)에서 하나씩 바꿔
 | 남 | 0.7 | 0.6 | 0.5 | 0.4 |
 | 서 | 0.7 | 0.5 | 0.6 | 0.4 |
 
-남쪽과 서쪽은 100%에서도 짧고 120%에서 더 줄어든다. 특히 SUPER는 진행 방향으로 화면을 미리 밀어 주는 보정이 필요하다. 게임 카메라는 Claude A의 영역이므로 여기서는 바꾸지 않았다.
+남쪽과 서쪽은 100%에서도 짧고 120%에서 더 줄어든다. 특히 SUPER는 진행 방향으로 화면을 미리 밀어 주는 보정이 필요하다. 게임 카메라는 Claude A가 맡는다. 협의 기록: `docs/CAMERA_COORDINATION.md`.
 
 ## 차량 크기와 충돌 범위
 

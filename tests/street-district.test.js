@@ -9,7 +9,7 @@ import { buildingGeometry, SIZE } from "../src/preview/street/building.js";
 import { siteLayout, HERO } from "../src/preview/street/site.js";
 import { Governor, TIERS } from "../src/preview/street/presets.js";
 import { createBuildingCells } from "../src/game/buildings.js";
-import { surroundings } from "../src/preview/street/outer.js";
+import { surroundings } from "../src/render/outskirts.js";
 import { mapGenerator } from "../src/world/maps.js";
 
 const area = (g) => {

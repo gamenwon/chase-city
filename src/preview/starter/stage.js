@@ -11,7 +11,9 @@ export const CARS = ["old", "high", "low"];
 export const loadCars = () => Promise.all([loadHigh("starter"), loadLow("starter")]);
 // The SUPER proposal (in review): today's SUPER, the proposal, STARTER beside it.
 export const SUPER_CARS = ["super-old", "super", "high"];
-export const loadSuper = () => Promise.all([loadHigh("super"), loadHigh("starter")]);
+// The MINI proposal, the same way; beside the others at its size in the game.
+export const MINI_CARS = ["mini-old", "mini-game", "high"], MINI_SCALE = 0.66;
+export const loadProposal = (id) => Promise.all([loadHigh(id), loadHigh("starter")]);
 
 export function makeRenderer(canvas, extra = {}) {
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, ...extra });
@@ -49,7 +51,8 @@ export class Stage {
   car(id) {
     const key = id;
     if (!this.cars.has(key)) {
-      const m = id === "super-old" ? this.gfx.vehicle("super") : id === "super" ? buildHigh("super", { material: this.material }) : id === "old" ? this.gfx.vehicle("starter") : id === "low" ? buildLow("starter", { env: this.gfx.env }) : buildHigh("starter", { material: this.material });
+      const m = id.endsWith("-old") ? this.gfx.vehicle(id.slice(0, -4)) : /^(super|mini)/.test(id) ? buildHigh(id.split("-")[0], { material: this.material }) : id === "old" ? this.gfx.vehicle("starter") : id === "low" ? buildLow("starter", { env: this.gfx.env }) : buildHigh("starter", { material: this.material });
+      if (id === "mini-game") m.scale.setScalar(MINI_SCALE);
       this.cars.set(key, m);
     }
     return this.cars.get(key);

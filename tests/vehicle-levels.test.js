@@ -22,7 +22,7 @@ function webp(path) {
 
 // Design proposals: only the display model until the design is approved. Once
 // it is, take the name off this list and the checks below apply to it too.
-const PROPOSALS = ["super"];
+const PROPOSALS = ["super", "mini"];
 for (const id of PROPOSALS) test(`${id} (proposal): display model only`, () => {
   const high = model(id, "high");
   const wheels = high.wheels.reduce((n, w) => n + w.i * 2, 0);

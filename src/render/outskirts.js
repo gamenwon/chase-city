@@ -1,9 +1,8 @@
-// What stands outside the map's edge, where no car can go. Three versions,
-// looks only; the edge itself, its fence and the rules are untouched.
-//   now   the game's: 373 houses, 345 trees, a street grid and parks
-//   none  open ground and the roads out of the four gates
-//   low   the same ground with a tree line and plain blocks behind it
-// Ours are one mesh each, one draw call, no pictures.
+// What stands outside DOWNTOWN's edge, where no car can go: open green
+// ground, the roads out of the gates, a loose tree line and plain blocks
+// fading into the haze. One mesh, one draw call, no pictures. Looks only:
+// the edge, its fence and the rules know nothing of it. (city = false:
+// the ground and the roads alone.)
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -27,10 +26,10 @@ function part(g, x, y, z, colour, skip = -1) {
   return q;
 }
 export function surroundings(layout, city) {
-  const H = layout.raster?.half ?? 108, IN = H + 5, OUT = H + 260, parts = [], R = dice(31), c = new THREE.Color();
+  const H = layout.raster?.half ?? 108, IN = H + 5, OUT = H + 260, parts = [], R = dice(31 + (layout.seed | 0) * 7919), c = new THREE.Color();
   const ground = (_, up, x, z) => c.copy(GRASS).lerp(FAR, THREE.MathUtils.smoothstep(Math.max(Math.abs(x), Math.abs(z)), H + 8, H + 130));
   const flat = (w, d, x, z, y, colour, nx = 1, nz = 1) => parts.push(part(new THREE.PlaneGeometry(w, d, nx, nz).rotateX(-Math.PI / 2), x, y, z, colour));
-  for (const s of [-1, 1]) flat(2 * OUT, OUT - IN, 0, (s * (IN + OUT)) / 2, -0.2, ground, 8, 6), flat(OUT - IN, 2 * IN, (s * (IN + OUT)) / 2, 0, -0.2, ground, 6, 4);
+  for (const s of [-1, 1]) flat(2 * OUT, OUT - IN, 0, (s * (IN + OUT)) / 2, -0.2, ground, 26, 12), flat(OUT - IN, 2 * IN, (s * (IN + OUT)) / 2, 0, -0.2, ground, 12, 12);
   const gates = (layout.exits || []).map((e) => ({ dx: e.dx, dz: e.dz, c: e.dx ? e.anchor.z : e.anchor.x }));
   for (const g of gates) flat(g.dx ? 200 : 11, g.dx ? 11 : 200, g.dx ? g.dx * (IN + 98) : g.c, g.dx ? g.c : g.dz * (IN + 98), -0.14, (_, up, x, z) => c.copy(ROAD).lerp(FAR, THREE.MathUtils.smoothstep(Math.max(Math.abs(x), Math.abs(z)), H + 30, H + 180)), g.dx ? 5 : 1, g.dx ? 1 : 5);
   if (city) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -54,17 +53,4 @@ export function surroundings(layout, city) {
   const g = mergeGeometries(parts);
   parts.forEach((p) => p.dispose());
   return g;
-}
-export class Outer {
-  constructor(view, layout) { Object.assign(this, { view, layout, made: {} }); }
-  set(mode) {
-    const { view } = this, group = view.backdrop.group;
-    if (!group) return;
-    group.visible = mode === "now";
-    if (mode !== "now" && !this.made[mode]) {
-      const m = (this.made[mode] = new THREE.Mesh(surroundings(this.layout, mode === "low"), (this.material ||= new THREE.MeshLambertMaterial({ vertexColors: true }))));
-      (m.matrixAutoUpdate = false), view.scene.add(m);
-    }
-    for (const [k, m] of Object.entries(this.made)) m.visible = k === mode;
-  }
 }

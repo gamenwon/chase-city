@@ -9,7 +9,7 @@ export { sculptMaterial, glassMaterial, glossEnvironment };
 // Faded ochre yellow, dull silver wheels.
 export const PALETTE = Object.freeze({ paint: 0xdc8a16, accent: 0xf6f5f2, bumper: 0x222126, rim: 0xcfccc4, cap: 0xb9bcc2 });
 const SLOTS = ["paint", "accent", "bumper", "rim", "cap"]; // (sculpt.js)
-const LOAD = { starter: () => import("./starter/high.js"), super: () => import("./super/high.js") };
+const LOAD = { starter: () => import("./starter/high.js"), super: () => import("./super/high.js"), mini: () => import("./mini/high.js") };
 export const HIGH_VEHICLES = Object.freeze(Object.keys(LOAD));
 const models = new Map(), geometries = new Map();
 
