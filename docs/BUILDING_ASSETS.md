@@ -34,9 +34,12 @@ put it in the test page. The game itself does not use it yet.
   Another building only needs its own `wear` (colours, floor heights, signs).
 - `block.js`: a part that breaks sinks behind its dust in 0.6 to 1 s while the
   heap rises. Drawing only: for the rules it is gone at once.
-- `preview/street/fx.js` + `fx.webp`: dust, fire, its smoke, ring and flash from one
-  picture, pieces and sparks from pools made once. `LIMITS` holds the most of
-  each per option. The more is in the air, the less is added; clouds between
-  the camera and the car, or the road ahead of it, stay thin.
+- `preview/street/fx.js`: solid faceted bunches of puffs like the game's own
+  explosions, one mesh for dust, fire and smoke (fire cools into its smoke),
+  no pictures and nothing see-through, so no sorting and little drawn twice.
+  Pieces, puffs and sparks come from pools made once; `LIMITS` holds the most
+  of each per option (LOW has a coarser puff and no dust shadow). The more is
+  in the air, the less is added; puffs between the camera and the car, or the
+  road ahead of it, stay small.
 - `preview/street/show.js`: the steps for review (whole, struck, partly
   broken, fallen, what is left), by the game's own blows.
