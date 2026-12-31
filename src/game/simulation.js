@@ -934,6 +934,16 @@ export class Simulation {
     p.turnScale = tight * low; // (the screech judges the steering itself, not the scale)
     p.angle += p.turn * dt;
     p.speed += (car.topSpeed - p.speed) * (1 - Math.exp(-(car.accel || 2) * dt));
+    // (12th round: a car with `cornerSpeed` - the SUPER - eases off in a
+    // sharp turn at speed, down to that share of its top speed at full
+    // steering, so its fast car's wide turning circle (speed / turn rate)
+    // tightens into a corner instead of carrying it into the wall; straight
+    // again, its own acceleration brings it back to the lineup's top speed.)
+    if (car.cornerSpeed && !assist) {
+      const sharp = clamp((Math.abs(p.steering) - 0.35) / 0.65, 0, 1);
+      const cap = car.topSpeed * (1 - (1 - car.cornerSpeed) * sharp);
+      if (p.speed > cap) p.speed += (cap - p.speed) * (1 - Math.exp(-(car.cornerRate || 3) * dt));
+    }
     // (B: in a sharp turn the speed eases down; straight again, the car's
     // own acceleration brings it back.)
     if (assist) {

@@ -293,10 +293,40 @@ function makeBot(kindFull, seed, T) {
   // a building 25-130 m off (rammed until it falls, or given up after
   // 14 s), an item crate only when it is within 40 m.)
   const CHAOS = flags.includes("chaos");
+  // 12th round "+hunt" (with +chaos): a stronger stand-in for a player who
+  // goes looking for destruction - an item crate within 70 m first; a heavy
+  // car (rams police: impact > 1) aims straight at a police car 8-35 m
+  // ahead; else a building ahead of the car rather than behind it, rammed
+  // for at most 8 s (hit and move on). Still left / right and items only.
+  const HUNT = flags.includes("hunt");
   let wreckGoal = null;
+  const huntGoal = (sim) => {
+    const p = sim.player, fx = -Math.sin(p.angle), fz = -Math.cos(p.angle);
+    let best = null, bs = Infinity;
+    for (const q of sim.pickups || []) {
+      if (q.taken) continue;
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d < 70 && d < bs) (bs = d), (best = { x: q.x, z: q.z, moving: d < 26 });
+    }
+    if (best) return best;
+    if ((sim.vehicle?.stats?.impact || 1) > 1) {
+      for (const c of sim.police) {
+        if (c.state !== "active") continue;
+        const dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz);
+        if (d < 8 || d > 35 || (dx * fx + dz * fz) / d < 0.5) continue;
+        if (d < bs) (bs = d), (best = { x: c.x, z: c.z, moving: true });
+      }
+      if (best) return best;
+    }
+    return null;
+  };
   const destructGoal = (sim) => {
+    if (HUNT) {
+      const h = huntGoal(sim);
+      if (h) return h;
+    }
     const p = sim.player, seen = sim.chaos?.seen;
-    if (wreckGoal && (seen?.has(`building:${wreckGoal.i}`) || sim.elapsed - wreckGoal.at > 14)) wreckGoal = null;
+    if (wreckGoal && (seen?.has(`building:${wreckGoal.i}`) || sim.elapsed - wreckGoal.at > (HUNT ? 8 : 14))) wreckGoal = null;
     if (!wreckGoal) {
       const bs = sim.layout.buildings;
       let best = null, bd = Infinity;
@@ -305,7 +335,9 @@ function makeBot(kindFull, seed, T) {
         if (!b || b.level || seen?.has(`building:${i}`) || (wreckGoal?.skip || []).includes(i)) continue;
         const d = Math.hypot(b.x - p.x, b.z - p.z);
         if (d < 25 || d > 130) continue;
-        const sc = d + rand() * 30;
+        // (+hunt: a building ahead of the car first.)
+        const ahead = HUNT ? ((b.x - p.x) * -Math.sin(p.angle) + (b.z - p.z) * -Math.cos(p.angle)) / d : 0;
+        const sc = d + rand() * 30 - ahead * 40;
         if (sc < bd) (bd = sc), (best = { i, x: b.x, z: b.z, at: sim.elapsed });
       }
       wreckGoal = best;

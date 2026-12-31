@@ -138,6 +138,9 @@ test("tension and release: heat falls when quiet (faster unseen and for light ca
     s.elapsed = 40;
     W.heat = WANTED.levels[2] + 5;
     W.lastGainAt = s.elapsed;
+    // (12th round: no police in sight would also SHAKE the pursuit off -
+    // its own test; here it is on its cooldown, so only the release runs.)
+    W.shakeAt = s.elapsed + 60;
     s.update(1 / 60, {});
     assert.equal(W.level, 3);
     const h0 = W.heat;
@@ -308,8 +311,10 @@ test("payout: ESCAPE = base + bonus by the level HELD over PAYOUT.hold s; a leve
   const s = make(10);
   const run = s.chaosRun, W = run.wanted;
   s.runCoins = 200;
-  // Level 3 since 20 s, escape at 60 s: x1.5.
+  // Level 3 since 20 s, escape at 60 s: x1.5. (12th round: earned by the
+  // player's own actions - the same log for the actions' level, actLog.)
   W.log = [{ at: 0, level: 1 }, { at: 20, level: 3 }];
+  W.actLog = W.log;
   s.elapsed = 60;
   s.result = "success";
   run.escapedAt = 60;
@@ -331,9 +336,18 @@ test("payout: ESCAPE = base + bonus by the level HELD over PAYOUT.hold s; a leve
   // The multiplier applies to at most bonusBase of the base.
   s.runCoins = 5000;
   W.log = [{ at: 0, level: 5 }];
+  W.actLog = W.log;
   p = settleOpenRun(s);
   assert.equal(p.bonus, Math.round(PAYOUT.bonusBase * 2) + PAYOUT.escape);
   for (let lv = 1; lv <= 5; lv++) assert.equal(multiplierFor(lv), PAYOUT.multipliers[lv - 1]);
+  // 12th round: a WANTED level the clock's floor raised, with the player's
+  // own actions holding less, pays only the actions' level.
+  W.log = [{ at: 0, level: 1 }, { at: 10, level: 4 }];
+  W.actLog = [{ at: 0, level: 1 }, { at: 15, level: 2 }];
+  s.runCoins = 200;
+  p = settleOpenRun(s);
+  assert.equal(p.level, 2);
+  assert.equal(p.multiplier, PAYOUT.multipliers[1]);
 });
 
 test("payout: BUSTED / WRECKED lose the bonus and keep a share of the base; a continue runs on and settles again; never less than paid", () => {

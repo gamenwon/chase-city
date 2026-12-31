@@ -97,6 +97,12 @@ export class RadioDirector {
     for (const e of sim.events || []) {
       if (e.id <= s.event) continue;
       s.event = Math.max(s.event, e.id);
+      // (12th round CHAOS MODE: the pursuit lost the car - "We lost the
+      // suspect", the existing call.)
+      if (e.type === "chaosShake") {
+        out.push("lost");
+        continue;
+      }
       if (e.type !== "explosion" || e.dust) continue;
       if (e.mode) out.push("unitDown"); // (only police cars carry a mode)
       s.booms.push(now + (e.delay || 0));

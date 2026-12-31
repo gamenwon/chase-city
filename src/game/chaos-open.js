@@ -69,6 +69,10 @@ export const WANTED = Object.freeze({
   // drops at once (no hold) and the calm starts. At most once per `cooldown`
   // s; never during an arrest countdown or with the boss in sight.
   shake: Object.freeze({ after: 5, cut: 1, below: 0.8, cooldown: 18, from: 2 }),
+  // DUST (12th round): a building brought down raises a dust cloud of
+  // `radius` m for `seconds` s that the police cannot see through - a
+  // collapse is also a way to break the line of sight.
+  dust: Object.freeze({ radius: 14, seconds: 6 }),
   evade: Object.freeze({ starter: 1.3, super: 1.45, mini: 1.6, monster: 0.75, armored: 0.65 }),
   dropBelow: 0.85, // a level drops when heat < its threshold x this
   hold: 6, // s at a level before it can drop
@@ -261,7 +265,7 @@ export function setupOpenRun(sim, run) {
   c.level = c.maxLevel = 1;
   c.scoreTable = DESTRUCTION_SCORE;
   c.comboRule = { ...COMBO, window: CORDON.lightCars.includes(sim.vehicleId) ? COMBO.lightWindow : COMBO.window };
-  c.wanted = (kind, depth, x, z, byPlayer, gap) => wantedEvent(sim, run, kind, depth, byPlayer, gap);
+  c.wanted = (kind, depth, x, z, byPlayer, gap) => wantedEvent(sim, run, kind, depth, byPlayer, gap, x, z);
   c.onScored = (kind, key, x, z, depth, points) => {
     if (run.lastCredit) run.credit.score[run.lastCredit] += points || 0;
     destructionDrop(sim, run, kind, depth);
@@ -300,8 +304,12 @@ export function creditOf(sim, run, kind, byPlayer, gap) {
   const live = CORDON.lightCars.includes(sim.vehicleId) ? CREDIT.lightLive : CREDIT.live;
   return now - run.ownAt <= live ? "live" : "idle";
 }
-function wantedEvent(sim, run, kind, depth, byPlayer = true, gap = 0) {
+function wantedEvent(sim, run, kind, depth, byPlayer = true, gap = 0, x = null, z = null) {
   const H = WANTED.heat;
+  if (kind === "building" && Number.isFinite(x) && Number.isFinite(z)) {
+    run.dust = (run.dust || []).filter((d) => d.until > sim.elapsed);
+    run.dust.push({ x, z, r: WANTED.dust.radius, until: sim.elapsed + WANTED.dust.seconds });
+  }
   const cls = creditOf(sim, run, kind, byPlayer, gap);
   if (cls === "own") run.ownAt = sim.elapsed;
   run.credit[cls]++;
@@ -455,9 +463,16 @@ export function openGate(sim, run = sim.chaosRun) {
 export const gatePoint = (e) => ({ x: e.anchor.x + e.dx * 16, z: e.anchor.z + e.dz * 16 });
 
 // ---- sight ----
+function segmentNear(a, b, c, r) {
+  const dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.z - a.z) * dz) / L));
+  return Math.hypot(a.x + dx * t - c.x, a.z + dz * t - c.z) < r;
+}
 const seenBy = (sim, q, D = WANTED.decay) => {
   const p = sim.player;
   if (Math.abs(q.x - p.x) > D.seenRange || Math.abs(q.z - p.z) > D.seenRange || Math.hypot(q.x - p.x, q.z - p.z) > D.seenRange) return false;
+  // (A collapse's dust cloud across the line hides the car.)
+  for (const d of sim.chaosRun?.dust || []) if (d.until > sim.elapsed && segmentNear(q, p, d, d.r)) return false;
   const nav = sim.navigation;
   return !nav?.clear || nav.clear({ x: q.x, z: q.z, level: q.level || 0, op: q.op }, { x: p.x, z: p.z, level: p.level || 0, op: p.op }, 0.3);
 };
