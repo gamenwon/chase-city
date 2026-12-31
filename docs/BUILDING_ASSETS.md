@@ -20,6 +20,8 @@ put it in the test page. The game itself does not use it yet.
   floors and rubble, made only when something breaks (cell by cell, by the
   game's own rules). The others fall the way the game already lets them fall,
   in their new walls.
+- In the crossing (phone, whole-city stress run): 197 draw calls and 360,000
+  triangles a frame on average, against 404 and 514,000 in the old look.
 - Budget: under 1,900 triangles a building, 20,000 for the crossing's 19;
   all of them one draw call, road paint one more (`tests/downtown-kit.test.js`).
 - Pictures in memory: about 35 MB, a quarter of that with LOW.

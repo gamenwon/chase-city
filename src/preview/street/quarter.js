@@ -17,7 +17,10 @@ const BASE = 0.4;
 
 export class Quarter {
   constructor(view, layout) {
-    Object.assign(this, { view, layout, on: false, list: Object.keys(QUARTER).map(Number) });
+    Object.assign(this, { view, layout, on: false });
+    // (In the whole-city stress run many buildings break cell by cell: those
+    // are the game's to draw, render/cells.js.)
+    this.list = Object.keys(QUARTER).map(Number).filter((i) => view.world.entries[i]?.batchId !== undefined);
     this.group = new THREE.Group();
     this.group.name = "quarter";
     view.scene.add(this.group);
@@ -35,8 +38,8 @@ export class Quarter {
   build(fine) {
     this.fine = fine;
     if (this.mesh) this.group.remove(this.mesh), this.mesh.geometry.dispose();
-    const L = this.layout, geos = this.list.map((i, n) => {
-      const b = L.buildings[i], g = ordinaryGeometry(b, { wear: QUARTER[i], type: BRANDS[b.brand]?.type, fine, paint: n, cover: covered(b, L.buildings) });
+    const L = this.layout, geos = this.list.map((i) => {
+      const b = L.buildings[i], g = ordinaryGeometry(b, { wear: QUARTER[i], type: BRANDS[b.brand]?.type, fine, paint: Object.keys(QUARTER).indexOf(String(i)), cover: covered(b, L.buildings) });
       return g.translate(b.x, BASE + (b.baseY || 0), b.z);
     });
     let at = 0;
