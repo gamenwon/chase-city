@@ -32,8 +32,7 @@ function sectionPicture() {
   return (t.colorSpace = THREE.SRGBColorSpace), t;
 }
 export async function loadHero(view, sim, fx) {
-  const [art, map, normals, light, mapS, lightS] = await Promise.all([image(artUrl, 1), image(houseUrl, 1), image(normalUrl), image(lightUrl), image(houseUrl, 1, 512), image(lightUrl, 0, 512)]);
-  return new Hero(view, sim, fx, { art, map, normals, light, mapS, lightS });
+  return new Hero(view, sim, fx, {});
 }
 class Hero {
   constructor(view, sim, fx, pictures) {
@@ -78,7 +77,7 @@ class Hero {
   }
   level(id) {
     if (this.levels[id]) return this.levels[id];
-    const P = this.pictures, U = this.view.gfx.uniforms, material = (this.materials ||= {})[id] ||= id === "high" ? highMaterial(P.art, U) : bakedBuildingMaterial(id === "mid" ? P : { map: P.mapS, normals: P.normals, light: P.lightS }, { normal: id === "mid" });
+    const P = this.pictures, U = this.view.gfx.uniforms, material = (this.materials ||= {})[id] ||= id === "high" ? highMaterial(P.art, U) : bakedBuildingMaterial(id === "mid" ? P : { map: P.mapS || P.map, normals: P.normals || null, light: P.lightS || P.light }, { normal: id === "mid" });
     material.userData.glow ||= { value: 0 };
     const geometry = buildingGeometry(id, this.cells), mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = mesh.receiveShadow = true, (mesh.visible = false);
@@ -106,6 +105,17 @@ class Hero {
     l.geometry.setDrawRange(0, n), (l.geometry.index.needsUpdate = true);
     if (moved) pos.needsUpdate = true;
   }
+  // Its pictures, only those the look needs (the others are let go).
+  async load(want) {
+    const need = { high: ["art"], mid: ["map", "normals", "light"], low: ["mapS", "lightS"], auto: ["map", "normals", "light"] }[want], P = this.pictures;
+    const from = { art: [artUrl, 1], map: [houseUrl, 1], normals: [normalUrl], light: [lightUrl, 0, 512], mapS: [houseUrl, 1, 512], lightS: [lightUrl, 0, 256] };
+    await Promise.all(need.map(async (k) => (P[k] ||= await image(...from[k]))));
+    this.want = want;
+    for (const k of Object.keys(P)) if (!need.includes(k)) P[k].dispose(), delete P[k];
+    // (Models made with a picture that has gone are made again when shown.)
+    for (const [id, l] of Object.entries(this.levels)) if (!this.ready(id)) this.group.remove(l.mesh), l.geometry.dispose(), this.materials[id]?.dispose(), delete this.levels[id], delete this.materials[id], this.shown === id && (this.shown = null);
+  }
+  ready(id) { const P = this.pictures; return !!{ high: P.art, mid: P.map, low: P.mapS || P.map }[id]; }
   // Made ready before the first frame, so no switch ever makes it wait.
   prime() { for (const id of this.want === "auto" ? ["mid", "low"] : [this.want]) this.level(id); }
   setEnv(env, night, k) {
@@ -130,8 +140,6 @@ class Hero {
       if (this.env) this.setEnv(...this.env);
       for (const q of Object.values(this.levels)) q.mesh.visible = q === l;
       this.write(l), (this.shown = id);
-      const P = this.pictures;
-      this.view.scene.userData.heroPictures = { high: [P.art], mid: [P.map, P.normals, P.light], low: [P.mapS, P.lightS] }[id];
     }
     if (this.version !== this.source.version) {
       this.version = this.source.version;

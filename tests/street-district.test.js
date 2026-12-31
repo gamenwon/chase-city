@@ -9,6 +9,7 @@ import { buildingGeometry, SIZE } from "../src/preview/street/building.js";
 import { siteLayout, HERO } from "../src/preview/street/site.js";
 import { Governor, TIERS } from "../src/preview/street/presets.js";
 import { createBuildingCells } from "../src/game/buildings.js";
+import { surroundings } from "../src/preview/street/outer.js";
 import { mapGenerator } from "../src/world/maps.js";
 
 const area = (g) => {
@@ -42,7 +43,8 @@ test("only this page's own copy of the city is changed", () => {
   assert.equal(!!mapGenerator(3, "downtown").buildings[HERO].destructible, false);
 });
 test("the quality steps go down when slow, and never flutter", () => {
-  const steps = TIERS.balanced(true), moves = [], g = new Governor((at) => moves.push(at));
+  for (const [name, n] of [["low", 3], ["standard", 3], ["high", 2]]) assert.equal(TIERS[name](true).length, n, name);
+  const steps = TIERS.standard(true), moves = [], g = new Governor((at) => moves.push(at));
   for (let i = 1; i < steps.length; i++) assert.ok(steps[i].pr < steps[i - 1].pr && steps[i].shadow <= steps[i - 1].shadow);
   g.reset(steps.length);
   for (let i = 0; i < 60 * 60; i++) g.frame(1 / 60);
@@ -57,4 +59,15 @@ test("the quality steps go down when slow, and never flutter", () => {
 test("nothing of it is part of the game", () => {
   const files = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : [path.join(d, e.name)])), root = new URL("../src/", import.meta.url).pathname;
   for (const f of files(root)) if (/\.js$/.test(f) && !f.includes("/preview/street/") && !f.endsWith("street-studio.js")) assert.ok(!/preview\/street|vehicles\/mid\.js|\.\/mid\.js"\).*LOW/.test(fs.readFileSync(f, "utf8")), f);
+});
+test("what stands outside the map stays outside it", () => {
+  const L = siteLayout(), H = L.raster?.half ?? 108, before = JSON.stringify(L.buildings);
+  for (const city of [false, true]) {
+    const g = surroundings(L, city), geometry = g.geometry || g, p = geometry.attributes.position.array;
+    let near = Infinity;
+    for (let i = 0; i < p.length; i += 9) near = Math.min(near, Math.min(...[0, 3, 6].map((o) => Math.max(Math.abs(p[i + o]), Math.abs(p[i + o + 2])))));
+    assert.ok(near >= H, `${near} < ${H}`);
+    assert.ok(p.length / 9 < 12000, "one light mesh");
+  }
+  assert.equal(JSON.stringify(L.buildings), before);
 });

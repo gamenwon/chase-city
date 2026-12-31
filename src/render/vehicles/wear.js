@@ -49,7 +49,7 @@ uniform float uWearK;
 varying float vWear;
 varying vec3 vCarP;
 varying vec3 vCarN;`;
-// aWear: 1 paint, 2 bright metal, 3 rubber and trim, 0 left alone.
+// aWear: 1 paint (up to 1.4: so much less rust), 2 bright metal, 3 rubber and trim, 0 left alone.
 export const WEAR_COLOR = /* glsl */ `
 float wRust = 0., wDull = 0.;
 if (vWear > .5 && uWearK > 0.) {
@@ -76,6 +76,7 @@ if (vWear > .5 && uWearK > 0.) {
     m = max(m, up * (.52 * smoothstep(-1.2, -1.47, P.z) + .4 * smoothstep(1.2, 1.44, P.z)) * step(P.y, 1.));
     m = max(m, .26 * smoothstep(.07, .0, abs(P.y - .93 + (big - .5) * .12)));
     m = max(m, .3 * smoothstep(2.08, 2.14, P.y) * smoothstep(.45, .6, abs(P.x)));
+    m *= 2. - vWear;
     float n = w.r * .8 + big * .2 + (w.b - .5) * .16, edge = 1. - m * uWearK;
     float halo = smoothstep(edge - .16, edge + .02, n) * step(.01, m);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.68, .5, .36), halo * .75);

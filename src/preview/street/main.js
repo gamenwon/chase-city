@@ -1,5 +1,5 @@
 // The graphics test district: the real game (rules, driving, damage,
-// camera) with its picture made three ways. Everything new wraps the
+// camera) with its picture made in several ways. Everything new wraps the
 // renderer from outside; no file of the game is changed for it.
 //   ?bench=<preset>  one measured run, reported to the page that framed it
 import * as THREE from "three";
@@ -19,14 +19,26 @@ import { StreetSet } from "./set.js";
 import { slimPolice, FAR, fleetMaterial } from "./fleet.js";
 import { replay, REPLAY } from "./replay.js";
 import { bench } from "./bench.js";
+import { stress, weaken, STRESS } from "./stress.js";
+import { Outer } from "./outer.js";
+import { loadHigh } from "../../render/vehicles/high.js";
 import { panel } from "./panel.js";
 
 const query = new URLSearchParams(location.search), testing = query.get("bench");
+const hard = query.has("city");
 const map = getMap(DEFAULT_MAP), phone = Math.min(innerWidth, innerHeight) < 600, layout = siteLayout(), clock = performance.now.bind(performance);
+if (hard) weaken(layout);
 if (testing) {
+  // (With buffers of its own for the picture the screen needs no smoothing
+  // of its own: what the game would ask for on starting in that option.)
+  const get = HTMLCanvasElement.prototype.getContext;
+  if (PRESETS[testing]?.post) HTMLCanvasElement.prototype.getContext = function (k, a) { return get.call(this, k, this.id === "game" ? { ...a, antialias: false } : a); };
   // (The same dice and the same clock in every measured run.)
-  let s = 12345, t = 0;
-  Math.random = () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
+  // (Two lots of dice: what is drawn must never change what happens.)
+  const s = [12345, 54321];
+  let t = 0, who = 0;
+  Math.random = () => ((s[who] = (Math.imul(s[who] ^ (s[who] >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
+  window.__dice = (k) => (who = k);
   performance.now = () => t, (Date.now = () => 1.7e12 + t), (window.__tick = (ms) => (t += ms));
 }
 const sim = new Simulation(layout, { city: true, cityProfile: phone ? "mobile" : "desktop", mission: "cityChaos", stageMap: map.id, vehicle: "starter", timeOfDay: "day", cityGenerator: () => layout, seed: 3, helicopter: false });
@@ -35,13 +47,15 @@ sim.cameraRig = view.cameraRig;
 view.attachLocations(sim);
 const gameRatio = R.getPixelRatio();
 
-export const state = { preset: "old", night: false, drive: false, zoom: 1, size: 1, hull: false, tier: "auto", ...PRESETS.old };
+export const state = { preset: "old", night: false, drive: false, zoom: 1, size: 1, hull: false, outer: "now", tier: "auto", ...PRESETS.old };
 const post = new Post(R), raw = R.render.bind(R);
+const outer = new Outer(view, layout);
 let look = null, hero = null, fx = null, set = null, dt = 0, tier = null, lamps = null;
 R.info.autoReset = false;
 R.render = (scene, camera) => {
   if (scene !== view.scene || R.getRenderTarget()) return raw(scene, camera);
   if (look) dress();
+  outer.set(state.outer);
   if (post.on) post.render(raw, scene, camera);
   else raw(scene, camera);
 };
@@ -68,6 +82,12 @@ view.addPoliceCar = () => {
 };
 view.starterProposal = (design) => {
   const night = view.tod === "night", env = state.on && state.env ? look.env : view.gfx.env;
+  if (design === "super") {
+    // (The proposal, to see it on the road; its driving is STARTER's here.)
+    const H = view.starterHigh, M = (view.superMaterial ||= H.sculptMaterial(H.glossEnvironment(R)));
+    (M.envMapIntensity = night ? 0.3 : 0.6);
+    return H.buildHigh("super", { material: M });
+  }
   if (design === "mid") { const car = buildMid("starter", { env }); return car.traverse((o) => o.isMesh && o.material.userData.env && (o.material.envMapIntensity = night ? 0.8 : 0.85)), car; }
   const car = proposal(design);
   if (state.on && state.env) car.traverse((o) => { if (o.isMesh && o.material.envMap) (o.material.envMap = env), (o.material.envMapIntensity = design === "retro" ? 0.6 : 0.75), (o.material.needsUpdate = true); });
@@ -79,7 +99,7 @@ view.applyTimeOfDay = (t) => {
 };
 function relight() {
   const night = view.tod === "night", M = view.gfx.vehicleMats;
-  look.set(true, night, state), post.grade(night);
+  look.set(true, night, state), post.grade(night), state.post || (R.toneMappingExposure = post.exposure);
   hero.setEnv(look.env, night, night ? 0.5 : 0.4), set.set(true, night), (set.material.envMap = look.env), (set.material.envMapIntensity = 0.35);
   for (const m of Object.values(M)) (m.envMap = look.env || view.gfx.env), (m.envMapIntensity = (night ? 0.7 : 0.9) * (m.userData.env ?? 1));
   if (fleetMaterial()) fleetMaterial().envMap = look.env, (fleetMaterial().envMapIntensity = night ? 0.45 : 0.4);
@@ -102,21 +122,24 @@ export async function apply(next) {
   const now = { ...state, ...next };
   if (now.on) await prepare();
   if (now.car === "high") await view.loadStarterDesign("retro-high");
+  if (now.car === "super") await view.loadStarterDesign("retro-high"), await loadHigh("super");
   if (now.car === "low") await view.loadStarterDesign("retro");
   if (now.car === "mid") await loadMid("starter");
   if (me !== wanted && !("preset" in next)) return;
   const was = { ...state };
   Object.assign(state, now);
-  view.starterDesign = { old: null, high: "retro-high", low: "retro", mid: "mid" }[state.car], (view.playerModelId = null);
+  view.starterDesign = { old: null, high: "retro-high", low: "retro", mid: "mid", super: "super" }[state.car], (view.playerModelId = null);
   if (state.night !== was.night) sim.fixedTimeOfDay = sim.timeOfDay = state.night ? "night" : "day";
   if (state.on !== was.on || state.police !== was.police) {
     for (const m of view.police) view.scene.remove(m);
     for (const slot of view.policeVariants || []) for (const m of Object.values(slot || {})) view.scene.remove(m);
     (view.police = []), (view.policeVariants = []);
   }
-  post.on = !!state.on;
+  post.on = !!(state.on && state.post), (R.toneMapping = state.on && !state.post ? THREE.CustomToneMapping : THREE.ACESFilmicToneMapping);
+  if (!post.on) post.dispose();
   if (look) {
-    (hero.want = state.house || "auto"), hero.own(!!state.on), state.on && hero.prime(), fx.set(!!state.on, state), set.set(!!state.on, state.night);
+    if (state.on) await hero.load(state.house);
+    hero.own(!!state.on), state.on && hero.prime(), fx.set(!!state.on, state), set.set(!!state.on, state.night);
     if (state.on) relight();
     else if (was.on) {
       look.set(false), (view.night.pools.material.opacity = poolOpacity);
@@ -139,6 +162,7 @@ function resizeLook() {
   view.locations?.vehicles?.list.forEach((v) => view.locations.vehicles.pose(v));
   view.syncCamera();
 }
+const length = hard ? STRESS.seconds : REPLAY.seconds;
 let script = null, elapsed = 0;
 export function restart(scripted = false) {
   sim.reset(sim.missionId, "starter");
@@ -146,7 +170,7 @@ export function restart(scripted = false) {
   view.reset(), sim.start(), fx?.reset(), set?.reset();
   view.locations && ((view.locations.layout = null), view.attachLocations(sim));
   Object.assign(sim.player, { x: START.x, z: START.z, angle: START.angle, vx: 0, vz: 0 });
-  (script = scripted ? replay(sim) : null), (elapsed = 0);
+  (script = scripted ? (hard ? stress(sim) : replay(sim)) : null), (elapsed = 0);
   view.cameraRig.reset(), view.cameraRig.update(sim.player, 5);
 }
 const keys = { left: false, right: false };
@@ -169,15 +193,16 @@ function hulls() {
 }
 // One step of the rules and one picture.
 export function step(input = script ? script(elapsed) : keys) {
+  window.__dice?.(0);
   sim.update(1 / 60, input), view.locations?.step(sim, 1 / 60), (elapsed += 1 / 60);
-  sim.player.health = 100;
+  sim.player.health = 100, window.__dice?.(1);
 }
 export function draw(d, running = true) {
   dt = d;
   view.locations?.render(d, sim), hulls(), R.info.reset();
   view.render(sim, d, running);
 }
-export const tools = { sim, view, state, post, apply, restart, step, draw, clock, phone, R, elapsed: () => elapsed, get look() { return look; }, get hero() { return hero; }, get fx() { return fx; }, governor, TIER_NAMES, setScript: (s) => (script = s), scripted: () => !!script, replay, tierNow: () => tier };
+export const tools = { sim, view, state, post, apply, restart, step, draw, clock, phone, R, elapsed: () => elapsed, get look() { return look; }, get hero() { return hero; }, get fx() { return fx; }, governor, TIER_NAMES, setScript: (s) => (script = s), scripted: () => !!script, script: () => script, length, hard, steps: () => (state.on ? TIERS[state.tiers](phone).length : 1), tierNow: () => tier };
 
 let last = 0, acc = 0, ui = null;
 function frame(ms) {
@@ -188,7 +213,7 @@ function frame(ms) {
   view.resize();
   if (state.drive) {
     for (acc = Math.min(acc + d, 0.1); acc >= 1 / 60; acc -= 1 / 60) step();
-    if (script && elapsed > REPLAY.seconds) (script = null), ui.changed();
+    if (script && elapsed > length) (script = null), ui.changed();
     if (sim.result) restart();
   }
   draw(state.drive ? d : 0, state.drive);
@@ -199,6 +224,6 @@ if (testing) bench(tools, testing, query).catch((e) => (console.error(e), parent
 else {
   sim.start(), restart();
   ui = panel(tools);
-  apply({ preset: query.get("preset") || "balanced", night: query.has("night") }).then(() => (ui.changed(), requestAnimationFrame(frame)));
+  apply({ preset: PRESETS[query.get("preset")] ? query.get("preset") : "standard", zoom: 1.2, night: query.has("night"), ...(query.get("car") && { car: query.get("car") }) }).then(() => (ui.changed(), requestAnimationFrame(frame)));
 }
 if (import.meta.env.DEV) window.__STREET__ = tools;

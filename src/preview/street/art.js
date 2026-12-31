@@ -14,6 +14,7 @@ export const RECTS = {
   poster2: [930, 760, 90, 120],
   arrow: [0, 860, 380, 150],
   roof: [390, 860, 420, 160],
+  tag: [820, 890, 204, 134],
 };
 const FONT = "'Inter Display','Inter',sans-serif";
 const PINK = "#ff2f7d", CYAN = "#23e0ff", GOLD = "#ffc02e", INK = "#17131f";
@@ -109,6 +110,15 @@ export function drawArt(canvas) {
   area(g, "arrow", (w, h) => {
     g.fillStyle = "#0d0a14", g.fillRect(0, 0, w, h);
     tube(g, GOLD, 8, () => { g.beginPath(); for (let i = 0; i < 4; i++) g.moveTo(44 + i * 84, 24), g.lineTo(100 + i * 84, h / 2), g.lineTo(44 + i * 84, h - 24); g.stroke(); });
+  });
+  area(g, "tag", (w, h) => {
+    // (On its own wash of colour: it hangs on a pier between two windows.)
+    g.fillStyle = "#1d1826", g.fillRect(0, 0, w, h);
+    for (const [r, c] of [[62, PINK], [48, GOLD], [33, CYAN]]) (g.fillStyle = c), g.beginPath(), g.ellipse(w / 2, h * 0.52, r * 1.5, r, -0.12, 0, 7), g.fill();
+    text(g, "CD", w / 2, h * 0.55, 104, { fill: "#fff", line: INK, width: 20 });
+    g.strokeStyle = GOLD, (g.lineWidth = 6), g.beginPath(), g.moveTo(64, 26), g.lineTo(74, 8), g.lineTo(88, 22), g.lineTo(102, 5), g.lineTo(116, 21), g.lineTo(131, 7), g.lineTo(138, 25), g.stroke();
+    for (let i = 0; i < 60; i++) (g.fillStyle = [PINK, CYAN, "#fff"][i % 3]), g.beginPath(), g.arc(R() * w, R() * h, R() ** 3 * 4 + 0.5, 0, 7), g.fill();
+    for (let i = 0; i < 7; i++) g.fillRect(40 + R() * 130, h * 0.72, 3, 12 + R() * 26);
   });
   area(g, "roof", (w, h) => {
     g.fillStyle = "#2b2933", g.fillRect(0, 0, w, h);

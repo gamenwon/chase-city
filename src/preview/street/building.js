@@ -24,8 +24,9 @@ const C = { brick: 0xb8452f, brickDark: 0x8c3326, black: 0x1c1a22, steel: 0x3a3a
 class Kit {
   constructor(level) { (this.level = level), (this.parts = []); }
   // o: kind, rough, glow, rx/ry/rz, min (lowest level that has it: 0 low,
-  // 1 mid, 2 high), whole (never cut by the wall cells).
-  put(g, x, y, z, colour, { kind = PLAIN, rough = 0.8, glow = 0, rx = 0, ry = 0, rz = 0, min = 2, whole = null, metal = 0, rect = null } = {}) {
+  // 1 mid, 2 high), whole (never cut by the wall cells), up (hidden from the
+  // street behind something: MID and LOW take its colour from above).
+  put(g, x, y, z, colour, { kind = PLAIN, rough = 0.8, glow = 0, rx = 0, ry = 0, rz = 0, min = 2, whole = null, metal = 0, rect = null, up = false, plain = false } = {}) {
     if (min > this.level) return g.dispose();
     g = g.index ? g.toNonIndexed() : g;
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
@@ -33,6 +34,7 @@ class Kit {
     for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3), s.set([kind, rough, glow, metal], i * 4);
     const uv = g.attributes.uv.array;
     if (rect) { const [a, b, w, h] = RECTS[rect]; for (let i = 0; i < n; i++) (uv[i * 2] = (a + 1 + uv[i * 2] * (w - 2)) / ART), (uv[i * 2 + 1] = 1 - (b + 1 + (1 - uv[i * 2 + 1]) * (h - 2)) / ART); }
+    if ((up || plain) && this.level < 2) uv.fill(plain ? -99 : -9);
     this.parts.push({ pos: g.attributes.position.array, nor: g.attributes.normal.array, uv, col, s, whole });
     g.dispose();
   }
@@ -113,7 +115,8 @@ function shape(k) {
     box(w + 0.3, h + 0.3, 0.12, 0, 0, 0.02, C.black, { min: 1, rough: 0.5 });
     box(w, h, 0.04, 0, 0, 0.08, 0x23303c, { kind: GLASS, rough: 0.06, min: 1 });
     box(w + 0.4, 0.12, 0.3, 0, -h / 2 - 0.2, 0.12, C.trim, { kind: PLASTER, min: 1 });
-    box(w + 0.3, 0.2, 0.2, 0, h / 2 + 0.22, 0.08, C.trim, { kind: PLASTER, min: 2 });
+    for (let i = -3; i < 4; i++) box(0.23, 0.36, i ? 0.2 : 0.34, i * 0.24, h / 2 + 0.3 - Math.abs(i) * 0.028, 0.09, i ? (i & 1 ? C.brickDark : 0xd0603f) : C.trim, { rough: 0.85, ...(face === "z" ? { rz: -i * 0.07 } : { rx: -i * 0.07 }) });
+    for (const s of [-1, 1]) box(0.14, 0.24, 0.24, s * (w / 2 + 0.02), -h / 2 - 0.36, 0.1, C.trim, { kind: PLASTER });
     for (let i = 0; i <= cols; i++) box(0.06, h, 0.1, (i / cols - 0.5) * w, 0, 0.07, C.steel, { metal: 0.4, rough: 0.45 });
     for (let i = 0; i <= rows; i++) box(w, 0.06, 0.1, 0, (i / rows - 0.5) * h, 0.07, C.steel, { metal: 0.4, rough: 0.45 });
   };
@@ -133,6 +136,10 @@ function shape(k) {
   } else k.box(0.3, 2.3, 4.8, X + 0.05, 1.76, 1.2, 0x2b2333, { min: 1 });
   k.box(1, 0.12, 5, X + 0.45, 3.12, 1.2, C.cyan, { min: 1, rough: 0.6, rz: -0.24 });
   k.art(6.4, 3.35, X + 0.035, 6.2, 0.55, "x", "mural", { kind: PAINTED, rough: 0.75, min: 2 });
+  // Three painted bands run out of the mural, round the corner and along
+  // the front under the windows; a throw-up at the far end.
+  [[C.pink, 5.28], [C.yellow, 5.44], [C.cyan, 5.6]].forEach(([c, y], i) => k.box(9.7 - i * 0.7, 0.12, 0.03, X - (9.7 - i * 0.7) / 2, y - 0.02, Z + 0.018, c, { kind: PAINTED, rough: 0.7 }));
+  k.art(1.9, 1.24, -0.05, 6.75, Z + 0.21, "z", "tag", { kind: PAINTED, rough: 0.75, min: 1 });
   // Lamps over the mural.
   for (const z of [2.6, 0.5, -1.6]) k.box(0.55, 0.06, 0.06, X + 0.28, 8.15, z, C.steel), k.box(0.22, 0.12, 0.4, X + 0.55, 8.12, z, C.black), k.box(0.16, 0.04, 0.32, X + 0.55, 8.05, z, C.warm, { kind: LIT, glow: 4 });
   // Fire stairs at the far end.
@@ -154,38 +161,64 @@ function shape(k) {
   k.box(W - 0.4, 0.06, D - 0.4, 0, Y, 0, C.roof, { kind: PLASTER, min: 0, rough: 0.95 });
   k.art(5.1, 1.95, -1.9, Y + 0.045, 2.55, "y", "roof", { kind: PAINTED, rough: 0.9, min: 2 });
   for (let i = 0; i < 12; i++) for (let j = 0; j < 2; j++) if ((i + j) & 1) k.box(0.4, 0.02, 0.4, 4.0 - j * 0.4, Y + 0.04, 3.55 - i * 0.4, 0xf4efe6, { min: 2 });
-  const on = (x, z) => ({ whole: [x, z] });
+  const on = (x, z) => ({ whole: [x, z] }), up = { up: true };
   // Skylight.
-  k.box(2.5, 0.4, 1.5, -2.9, Y + 0.2, -0.1, C.steel, { min: 0, ...on(-2.9, -0.1) }), k.box(2.3, 0.1, 1.3, -2.9, Y + 0.43, -0.1, 0xffd9a0, { kind: LIT, glow: 1.5, min: 0, ...on(-2.9, -0.1) });
+  k.box(2.5, 0.4, 1.5, -2.9, Y + 0.2, -0.1, C.steel, { min: 0, ...up, ...on(-2.9, -0.1) }), k.box(2.3, 0.1, 1.3, -2.9, Y + 0.43, -0.1, 0xffd9a0, { kind: LIT, glow: 1.5, min: 0, ...on(-2.9, -0.1) });
   if (high) { for (let i = 0; i < 5; i++) k.box(0.06, 0.14, 1.4, -4 + i * 0.55, Y + 0.44, -0.1, C.steel, on(-2.9, -0.1)); k.box(2.4, 0.14, 0.06, -2.9, Y + 0.44, -0.1, C.steel, on(-2.9, -0.1)); }
   // Water tank on legs.
   const tx = 3.1, tz = -2.2, T = on(tx, tz);
-  k.tube(1.02, 1.9, tx, Y + 1.95, tz, C.wood, { min: 0, rough: 0.85, seg: high ? 18 : 10, ...T });
-  k.put(new THREE.ConeGeometry(1.18, 0.62, high ? 18 : 10), tx, Y + 3.2, tz, C.pink, { min: 0, rough: 0.5, ...T });
-  for (const a of [0.6, 1.3, 1.9, 2.6]) k.tube(1.05, 0.06, tx, Y + a + 0.42, tz, C.steel, { seg: 18, ...T });
-  for (const a of [-0.68, 0.68]) for (const b of [-0.68, 0.68]) k.box(0.13, 1.05, 0.13, tx + a, Y + 0.5, tz + b, C.steel, { min: 1, ...T });
-  if (high) for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; k.box(0.02, 1.88, 0.03, tx + Math.cos(a) * 1.02, Y + 1.95, tz + Math.sin(a) * 1.02, 0x5d3a20, { ry: -a, ...T }); }
+  // (Seen from above, MID and LOW have the tank's lid on the roof too: covered.)
+  if (!high) k.put(new THREE.PlaneGeometry(2.5, 2.5), tx, Y + 0.03, tz, C.roof, { rx: -Math.PI / 2, min: 0, plain: true, ...T });
+  k.tube(1.02, 1.9, tx, Y + 3.2, tz, C.wood, { min: 0, rough: 0.85, seg: high ? 18 : 10, ...T });
+  k.put(new THREE.ConeGeometry(1.18, 0.62, high ? 18 : 10), tx, Y + 4.45, tz, C.pink, { min: 0, rough: 0.5, ...T });
+  for (const a of [0.6, 1.3, 1.9, 2.6]) k.tube(1.05, 0.06, tx, Y + a + 1.67, tz, C.steel, { seg: 18, ...T });
+  for (const a of [-0.68, 0.68]) for (const b of [-0.68, 0.68]) k.box(0.13, 2.3, 0.13, tx + a, Y + 1.12, tz + b, C.steel, { min: 1, ...T });
+  if (high) for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; k.box(0.02, 1.88, 0.03, tx + Math.cos(a) * 1.02, Y + 3.2, tz + Math.sin(a) * 1.02, 0x5d3a20, { ry: -a, ...T }); }
   // Cooling units with their fans, ducts.
   for (const [x, z, s] of [[0.4, -0.4, 1], [2.2, 0.6, 0.85]]) {
     const o = on(x, z);
-    k.box(1.35 * s, 0.85 * s, 1.1 * s, x, Y + 0.48 * s, z, 0xc9ccd3, { min: 0, rough: 0.45, metal: 0.3, ...o });
+    k.box(1.35 * s, 0.85 * s, 1.1 * s, x, Y + 0.48 * s, z, 0xc9ccd3, { min: 0, rough: 0.45, metal: 0.3, ...up, ...o });
     k.tube(0.42 * s, 0.05, x, Y + 0.93 * s, z, 0x22222a, { min: 1, seg: high ? 16 : 8, ...o });
     if (high) { for (let i = 0; i < 4; i++) k.box(0.78 * s, 0.02, 0.1, x, Y + 0.965 * s, z, 0x5b5e68, { ry: (i * Math.PI) / 4, ...o }); for (let i = 0; i < 6; i++) k.box(1.37 * s, 0.03, 1.12 * s, x, Y + (0.15 + i * 0.12) * s, z, 0x8f939c, o); }
   }
-  k.box(2.4, 0.3, 0.34, -0.9, Y + 0.3, -1.5, 0xa9adb6, { min: 1, metal: 0.5, rough: 0.35, ...on(-0.9, -1.5) }), k.box(0.34, 0.3, 1.1, 0.4, Y + 0.3, -1.2, 0xa9adb6, { min: 1, metal: 0.5, rough: 0.35, ...on(-0.9, -1.5) });
+  k.box(2.4, 0.3, 0.34, -0.9, Y + 0.3, -1.5, 0xa9adb6, { min: 1, ...up, metal: 0.5, rough: 0.35, ...on(-0.9, -1.5) }), k.box(0.34, 0.3, 1.1, 0.4, Y + 0.3, -1.2, 0xa9adb6, { min: 1, ...up, metal: 0.5, rough: 0.35, ...on(-0.9, -1.5) });
   for (const [x, z] of [[-4.2, -1.8], [-3.7, -1.8]]) k.tube(0.13, 0.7, x, Y + 0.35, z, C.grey, { min: 1, ...on(x, z) }), k.tube(0.22, 0.08, x, Y + 0.74, z, C.grey, { min: 1, ...on(x, z) });
   // A hang-out: crates for seats, a cooler, tyres.
   if (high) {
-    for (const [x, z, r] of [[1.2, 2.7, 0.2], [2.1, 3.1, -0.4]]) k.box(0.55, 0.4, 0.55, x, Y + 0.22, z, C.wood, { ry: r, ...on(x, z) });
-    k.box(0.7, 0.4, 0.42, 1.7, Y + 0.22, 2.2, C.cyan, { ry: 0.3, rough: 0.35, ...on(1.7, 2.2) });
-    for (let i = 0; i < 3; i++) k.put(new THREE.TorusGeometry(0.32, 0.14, 8, 16), 3.0, Y + 0.16 + i * 0.26, 2.6, 0x17161b, { rx: Math.PI / 2, ...on(3, 2.6) });
+    for (const [x, z, r] of [[1.0, 1.9, 0.2]]) k.box(0.55, 0.4, 0.55, x, Y + 0.22, z, C.wood, { ry: r, ...on(x, z) });
+    k.box(0.7, 0.4, 0.42, 1.1, Y + 0.22, 2.7, C.cyan, { ry: 0.3, rough: 0.35, ...on(1.1, 2.7) });
+    for (let i = 0; i < 3; i++) k.put(new THREE.TorusGeometry(0.32, 0.14, 7, 14), 4.1, Y + 0.16 + i * 0.26, 0.9, 0x17161b, { rx: Math.PI / 2, ...on(4.1, 0.9) });
+  }
+  // The parapet steps up over the bays, with a round badge: the shape of
+  // the house against the street, not only its lights.
+  const px = -1.2, P = on(px, Z - 0.3), py = H + 0.7;
+  k.box(5.2, 0.62, 0.44, px, py + 0.3, Z - 0.06, C.brickDark, { kind: BRICK, min: 0, ...P }), k.box(5.4, 0.15, 0.62, px, py + 0.66, Z - 0.06, C.trim, { kind: PLASTER, min: 1, ...P });
+  k.box(2.7, 0.7, 0.44, px, py + 1.05, Z - 0.06, C.brickDark, { kind: BRICK, min: 0, ...P }), k.box(2.9, 0.15, 0.62, px, py + 1.46, Z - 0.06, C.trim, { kind: PLASTER, min: 1, ...P });
+  k.tube(0.8, 0.16, px, py + 0.72, Z + 0.24, C.black, { rx: Math.PI / 2, min: 1, seg: high ? 24 : 12, ...P }), k.tube(0.68, 0.1, px, py + 0.72, Z + 0.3, C.yellow, { rx: Math.PI / 2, min: 1, seg: high ? 24 : 12, rough: 0.45, ...P });
+  if (high) for (let i = 0; i < 3; i++) for (const s of [-1, 1]) k.box(0.5, 0.15, 0.07, px + (i - 1) * 0.33 + 0.06, py + 0.72 + s * 0.16, Z + 0.37, i === 1 ? C.pink : C.black, { rz: -s * 0.75, rough: 0.5, ...P });
+  // Corner posts with caps, brackets under the cornice.
+  for (const [x, z] of [[X - 0.06, Z - 0.06], [-X + 0.06, Z - 0.06], [X - 0.06, -Z + 0.06]]) k.box(0.72, 1.15, 0.72, x, H + 0.5, z, C.brickDark, { kind: BRICK, min: 1, ...on(x, z) }), k.box(0.9, 0.18, 0.9, x, H + 1.14, z, C.trim, { kind: PLASTER, min: 1, ...on(x, z) });
+  if (high) { for (let i = 0; i < 19; i++) k.box(0.17, 0.26, 0.2, -X + 0.65 + i * 0.485, H - 0.34, Z + 0.1, C.trim, { kind: PLASTER }); for (let i = 0; i < 15; i++) k.box(0.2, 0.26, 0.17, X + 0.1, H - 0.34, -Z + 0.75 + i * 0.5, C.trim, { kind: PLASTER }); }
+  // A retro yellow car of the house, nose out over the parapet.
+  {
+    const cx = 2.85, cz = Z - 0.75, q = on(cx, Z - 0.6), t = 0.16, y0 = Y + 1.0;
+    const add = (w, h, d, x, y, z, c, o = {}) => k.box(w, h, d, cx + x, y0 + y * Math.cos(t) - z * Math.sin(t), cz + z * Math.cos(t) + y * Math.sin(t), c, { rx: t, min: 1, ...q, ...o });
+    add(1.75, 0.55, 2.7, 0, 0, 0, C.yellow, { min: 0, rough: 0.3 }), add(1.4, 0.85, 1.35, 0, 0.68, -0.3, C.yellow, { min: 0, rough: 0.3 });
+    add(1.22, 0.62, 1.4, 0, 0.7, -0.3, 0x15161d, { rough: 0.1 }), add(1.44, 0.62, 1.12, 0, 0.7, -0.3, 0x15161d, { rough: 0.1 });
+    add(1.5, 0.3, 0.08, 0, 0.06, 1.34, 0x15161d), add(1.84, 0.16, 0.2, 0, -0.24, 1.36, 0x24242c, { rough: 0.4 });
+    for (const s of [-1, 1]) {
+      add(0.3, 0.24, 0.08, s * 0.55, 0.06, 1.38, 0xfff1c4, { kind: LIT, glow: 2.6 });
+      for (const z of [-0.85, 0.85]) k.put(new THREE.CylinderGeometry(0.34, 0.34, 0.26, high ? 16 : 8), cx + s * 0.86, y0 - 0.26 - z * Math.sin(t), cz + z * Math.cos(t), 0x15141a, { rz: Math.PI / 2, min: 1, ...q }), high && k.put(new THREE.CylinderGeometry(0.2, 0.2, 0.28, 12), cx + s * 0.86, y0 - 0.26 - z * Math.sin(t), cz + z * Math.cos(t), 0xcfd2d8, { rz: Math.PI / 2, metal: 0.8, rough: 0.3, ...q });
+      if (high) add(0.05, 0.04, 2.6, s * 0.89, 0.12, 0, C.black), add(0.1, 0.12, 0.2, s * 0.95, 0.45, 0.42, C.black);
+    }
+    if (high) for (const [z, h] of [[-0.8, 0.85], [0.6, 0.6]]) for (const s of [-0.6, 0.6]) k.box(0.1, h, 0.1, cx + s, Y + h / 2, cz + z, C.steel, q);
   }
   // Billboard along the far edge, facing the street, on a frame.
   const bz = -Z + 0.75;
-  k.box(7.1, 2.75, 0.2, -1.2, Y + 2.7, bz, 0x15121c, { min: 0, rough: 0.4 });
-  k.art(6.9, 2.5, -1.2, Y + 2.7, bz + 0.115, "z", "board", { glow: 3, min: 0 });
-  for (const x of [-4.2, -2.2, -0.2, 1.8]) k.box(0.12, 1.4, 0.12, x, Y + 0.7, bz, C.steel, { min: 1 }), k.box(0.08, 2.5, 0.08, x, Y + 1.1, bz - 0.75, C.steel, { rx: 0.62 });
-  if (high) k.box(7.1, 0.07, 0.5, -1.2, Y + 1.28, bz + 0.3, C.steel);
+  k.box(7.1, 2.75, 0.2, -1.2, Y + 3.35, bz, 0x15121c, { min: 0, rough: 0.4 });
+  k.art(6.9, 2.5, -1.2, Y + 3.35, bz + 0.115, "z", "board", { glow: 3, min: 0 });
+  for (const x of [-4.2, -2.2, -0.2, 1.8]) k.box(0.12, 2.05, 0.12, x, Y + 1.02, bz, C.steel, { min: 1 }), k.box(0.08, 3, 0.08, x, Y + 1.4, bz - 0.75, C.steel, { rx: 0.5 });
+  if (high) k.box(7.1, 0.07, 0.5, -1.2, Y + 1.93, bz + 0.3, C.steel);
 }
 
 // Which picture (or swatch) each corner of a triangle takes, by the way it faces.
@@ -237,7 +270,7 @@ export function buildingGeometry(level, cells = null) {
     for (const k of keys) flat[k].set(c[k], at * NUM[k]);
     ranges.push([at, c.pos.length / 3]), (at += c.pos.length / 3);
   }
-  if (level !== "high") for (let i = 0; i < at; i++) flat.uv.set(sheet(flat.pos.subarray(i * 3, i * 3 + 3), ...flat.nor.subarray(i * 3, i * 3 + 3)), i * 2);
+  if (level !== "high") for (let i = 0; i < at; i++) flat.uv.set(sheet(flat.pos.subarray(i * 3, i * 3 + 3), ...(flat.uv[i * 2] < -50 ? [0, 0, 0] : flat.uv[i * 2] < -5 ? [0, 1, 0] : flat.nor.subarray(i * 3, i * 3 + 3))), i * 2);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(flat.pos, 3)), g.setAttribute("normal", new THREE.BufferAttribute(flat.nor, 3)), g.setAttribute("uv", new THREE.BufferAttribute(flat.uv, 2));
   if (level === "high") g.setAttribute("color", new THREE.BufferAttribute(flat.col, 3)), g.setAttribute("aS", new THREE.BufferAttribute(flat.s, 4));

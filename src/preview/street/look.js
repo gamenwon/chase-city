@@ -15,7 +15,7 @@ const SPAN = 216; // metres of the city the dirt picture covers
 const POOL = 72; // and the light picture, round the crossing
 
 // R: soft shade by the walls, G: damp, B: dirt and rubber.
-function groundPicture(layout, n = 1024) {
+function groundPicture(layout, n) {
   const k = n / SPAN, to = (v) => (v + SPAN / 2) * k, R = rng(5), layer = (bg, draw) => { const c = canvas(n), g = c.getContext("2d", { willReadFrequently: true }); (g.fillStyle = bg), g.fillRect(0, 0, n, n), draw(g); return g.getImageData(0, 0, n, n).data; };
   const shade = layer("#fff", (g) => {
     // (shadowBlur, not filter: Safari has no canvas filter.)
@@ -62,7 +62,7 @@ function lightPicture(layout, lamps, n = 512) {
 export class Look {
   constructor(view, layout, lamps) {
     Object.assign(this, { view, layout, on: false });
-    this.uniforms = { uStreet: { value: 0 }, uGround: { value: groundPicture(layout) }, uPools: { value: lightPicture(layout, lamps) }, uPool: { value: 0 }, uWet: { value: 0 }, uBaked: { value: 1 } };
+    this.uniforms = { uStreet: { value: 0 }, uGround: { value: groundPicture(layout, view.cameraRig.mobile ? 768 : 1024) }, uPools: { value: lightPicture(layout, lamps) }, uPool: { value: 0 }, uWet: { value: 0 }, uBaked: { value: 1 } };
     for (const [m, ground] of [[view.world.material, true], [view.world.buildingMaterial, false], ...[...(view.weather.extra || [])].map((m) => [m, true])]) if (m) this.patch(m, ground);
     this.was = null;
     this.envs = {};
@@ -120,7 +120,7 @@ export class Look {
     gen.dispose(), rt.dispose(), sky.geometry.dispose(), sky.material.dispose();
     return (this.envs[k] = t);
   }
-  set(on, night, { env = true, baked = true } = {}) {
+  set(on, night, { env = true, baked = true, walls = true } = {}) {
     const V = this.view, sun = V.sun, L = LOOKS[night ? "night" : "day"];
     this.was ||= { pos: sun.position.clone(), cam: { l: sun.shadow.camera.left, far: sun.shadow.camera.far }, map: sun.shadow.mapSize.x, bias: sun.shadow.bias, near: V.scene.fog.near, far: V.scene.fog.far };
     this.on = on;
@@ -141,7 +141,7 @@ export class Look {
     this.uniforms.uPool.value = L.light * 1.9, (this.uniforms.uWet.value = L.wet);
     const t = env ? this.environment(night) : null;
     this.env = t;
-    for (const m of [V.world.material, V.world.buildingMaterial]) if (m) { if (!!m.envMap !== !!t) m.needsUpdate = true; (m.envMap = t), (m.envMapIntensity = L.env); }
+    for (const [m, e] of [[V.world.material, t], [V.world.buildingMaterial, walls ? t : null]]) if (m) { if (!!m.envMap !== !!e) m.needsUpdate = true; (m.envMap = e), (m.envMapIntensity = L.env); }
     this.hemiK = L.hemiK;
   }
   setShadow(half, map, bias, normalBias) {

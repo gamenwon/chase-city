@@ -68,6 +68,9 @@ export class StreetSet {
     this.paint = streetPaint();
     this.paint.position.set(CROSSING.x, 0.128, CROSSING.z);
     this.group.add(this.paint);
+    this.apron = forecourt();
+    this.apron.position.set(b.x, 0.375, this.corner[1] + 1.55);
+    this.group.add(this.apron);
     this.reset();
   }
   inst(g, n) { const m = new THREE.InstancedMesh(g, this.material, n); (m.castShadow = m.receiveShadow = true), (m.frustumCulled = false), this.group.add(m); return m; }
@@ -121,6 +124,29 @@ export class StreetSet {
     }
     this.dirty = false;
   }
+}
+const scuff = (g, w, h, R, n) => { (g.globalCompositeOperation = "destination-out"); for (let i = 0; i < n; i++) (g.globalAlpha = R() * 0.6), g.fillRect(R() * w, R() * h, R() ** 3 * 40 + 1, R() ** 3 * 12 + 1); };
+const decal = (c, w, d, opacity) => {
+  const t = new THREE.CanvasTexture(c), m = new THREE.MeshStandardMaterial({ map: t, transparent: true, opacity, roughness: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+  (t.colorSpace = THREE.SRGBColorSpace), (t.anisotropy = 8), (m.userData.wholeCar = true), (m.userData.env = 1);
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m);
+  return (q.receiveShadow = true), (q.renderOrder = -2), q;
+};
+// The garage's own pavement: hatched bays, chevrons into the open one, a
+// sweep of the mural's three colours, drips and footprints of paint.
+function forecourt() {
+  const w = 640, h = 176, c = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = c.getContext("2d"), k = 64;
+  let s = 33;
+  const R = () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
+  [["#ff2f7d", 0], ["#ffbf22", 18], ["#23e0ff", 36]].forEach(([colour, o]) => { (g.strokeStyle = colour), (g.lineWidth = 16), g.beginPath(), g.moveTo(w, 26 + o), g.bezierCurveTo(w * 0.8, 26 + o, w * 0.78, 110 + o, w * 0.62, 112 + o), g.lineTo(w * 0.56, 112 + o), g.stroke(); });
+  for (const [x, open] of [[(-3.05 + 5) * k, true], [(0.75 + 5) * k, false]]) {
+    (g.strokeStyle = "#f4efe6"), (g.lineWidth = 7), g.strokeRect(x - 96, 6, 192, h - 14);
+    if (open) for (let i = 0; i < 3; i++) (g.fillStyle = i === 1 ? "#ff2f7d" : "#ffbf22"), g.beginPath(), [[-58, 58], [0, 24], [58, 58], [58, 34], [0, 0], [-58, 34]].forEach(([a, b], j) => g[j ? "lineTo" : "moveTo"](x + a, 22 + b + i * 44)), g.fill();
+    else { g.save(), g.beginPath(), g.rect(x - 90, 12, 180, h - 26), g.clip(), (g.fillStyle = "#ffbf22"); for (let i = -3; i < 9; i++) g.beginPath(), g.moveTo(x - 90 + i * 40, h), g.lineTo(x - 72 + i * 40, h), g.lineTo(x + 40 + i * 40, 0), g.lineTo(x + 22 + i * 40, 0), g.fill(); g.restore(); }
+  }
+  for (let i = 0; i < 46; i++) (g.fillStyle = ["#ff2f7d", "#23e0ff", "#ffbf22", "#f4efe6"][i & 3]), g.beginPath(), g.arc(R() * w, R() * h, R() ** 3 * 9 + 1, 0, 7), g.fill();
+  scuff(g, w, h, R, 900);
+  return decal(c, 10, 2.75, 0.9);
 }
 // Street art on the crossing: a worn ring and arrows, driven over for years.
 function streetPaint() {

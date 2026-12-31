@@ -2,13 +2,15 @@
 // alone or beside the current STARTER (same camera, light and ground),
 // the display pictures, and all of it in the real game (starter-drive.html).
 import * as THREE from "three";
-import { Stage, makeRenderer, loadCars, triangles, CARS, VIEWS, aim } from "./stage.js";
+import { Stage, makeRenderer, loadCars, loadSuper, triangles, CARS as STARTER_CARS, SUPER_CARS, VIEWS, aim } from "./stage.js";
 import { MODELS } from "./measure-models.js";
 import { IMAGE_VIEWS, vehicleImage } from "../../render/vehicles/images.js";
 
 const $ = (s) => document.querySelector(s), press = (b, on) => b.setAttribute("aria-pressed", String(on));
+// (?car=super: the SUPER proposal, on the same stage.)
+const SUPER = new URLSearchParams(location.search).get("car") === "super", CARS = SUPER ? SUPER_CARS : STARTER_CARS;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const NOTE = {
+const NOTE = SUPER ? { high: "전시용 시안입니다. 주행 모습은 그래픽 테스트 구역의 세부 설정에서 내 차량을 SUPER 시안으로 바꿔 확인합니다.", pair: "기존 SUPER, 새 시안, STARTER가 같은 카메라, 조명, 거리로 함께 돌아갑니다." } : {
   high: "전시용 모델입니다. 끌어서 돌리고, 휠이나 두 손가락으로 확대합니다.",
   low: "인게임용 모델입니다. 가까이 보면 단순하지만, 게임에서는 작게만 보입니다.",
   pair: "세 대가 같은 카메라, 조명, 거리로 함께 돌아갑니다.",
@@ -48,7 +50,7 @@ function draw() {
   if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
   const s = renderer.getSize(new THREE.Vector2());
   if (s.x !== w || s.y !== h) renderer.setSize(w, h, false);
-  const ids = mode === "pair" ? CARS : [mode], N = ids.length, stack = ids.length > 1 && w < h * 1.15;
+  const ids = mode === "pair" ? CARS : [SUPER ? "super" : mode], N = ids.length, stack = ids.length > 1 && w < h * 1.15;
   $("#names").classList.toggle("stack", stack);
   renderer.setScissorTest(true);
   ids.forEach((id, i) => {
@@ -240,10 +242,18 @@ function measured({ progress, result, error }) {
 new ResizeObserver(() => ((dirty = true), fitGame())).observe($("main"));
 
 press($("#spin"), spin), press($('[data-view=quarter]'), !spin), gameButtons(), setMode("high");
+if (SUPER) {
+  document.title = $("h1").textContent = "SUPER 디자인 시안";
+  $("#status").textContent = "시안 1, 검수 전";
+  for (const m of ["low", "images", "game", "size"]) $(`[data-mode=${m}]`).hidden = true;
+  $("[data-mode=high]").textContent = "SUPER 시안";
+  ["기존 SUPER", "SUPER 시안", "STARTER"].forEach((n, i) => ($("#names").children[i].textContent = n));
+  canvas.setAttribute("aria-label", "SUPER 3D 모델. 끌거나 방향키로 돌리고, 휠이나 + − 키로 확대합니다.");
+}
 try {
   renderer = makeRenderer(canvas);
   stage = new Stage(renderer);
-  await loadCars();
+  await (SUPER ? loadSuper : loadCars)();
   const n = (id) => Math.round(triangles(stage.car(id)).triangles).toLocaleString("ko-KR");
   document.querySelectorAll("#names span").forEach((s, i) => (s.textContent += ` · ${n(CARS[i])}`));
   $("#loading").hidden = true;

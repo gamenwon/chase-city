@@ -13,6 +13,31 @@ export const GRADES = {
   day: { lift: [-0.004, 0.0, 0.016], gain: [1.05, 1.0, 0.94], sat: 1.12, contrast: 1.07, vignette: 0.2, exposure: 1.06 },
   night: { lift: [0.004, 0.0, 0.022], gain: [1.02, 0.98, 1.06], sat: 1.16, contrast: 1.08, vignette: 0.32, exposure: 1.2 },
 };
+// LOW: the same film curve and colours, without any buffer of its own: this
+// becomes three's own "custom" tone mapping, worked out where a surface is
+// drawn. (No other material asks for it.)
+const G = GRADES.day, v3 = (a) => `vec3(${a.map((v) => v.toFixed(4)).join()})`;
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace("vec3 CustomToneMapping( vec3 color ) { return color; }", `vec3 CustomToneMapping( vec3 color ) {
+  vec3 c = sqrt( ACESFilmicToneMapping( color ) );
+  c = c * ${v3(G.gain)} + ${v3(G.lift)} * ( 1. - c );
+  c = clamp( mix( vec3( dot( c, vec3( .2126, .7152, .0722 ) ) ), c, ${G.sat.toFixed(3)} ), 0., 1. );
+  c = mix( c, c * c * ( 3. - 2. * c ), ${(G.contrast - 1).toFixed(3)} );
+  return c * c;
+}`);
+// Full brightness range in four bytes a pixel instead of eight, where the
+// device can draw into it.
+const SMALL = { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type }, WIDE = { type: THREE.HalfFloatType };
+function smallWorks(renderer) {
+  const gl = renderer.getContext();
+  if (!gl.getExtension("EXT_color_buffer_float")) return false;
+  const f = gl.createFramebuffer(), b = gl.createRenderbuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f), gl.bindRenderbuffer(gl.RENDERBUFFER, b);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, gl.R11F_G11F_B10F, 8, 8);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, b);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE && !gl.getError();
+  gl.deleteFramebuffer(f), gl.deleteRenderbuffer(b), renderer.resetState();
+  return ok;
+}
 export class Post {
   constructor(renderer) {
     this.renderer = renderer;
@@ -51,6 +76,7 @@ void main() {
   c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.;
   gl_FragColor = vec4(c, 1.);
 }`, { t: u(null), b: u(null), exposure: u(1), bloom: u(0.5), sat: u(1), contrast: u(1), vignette: u(0), graded: u(1), lift: u(new THREE.Vector3()), gain: u(new THREE.Vector3(1, 1, 1)) });
+    this.small = smallWorks(renderer);
     this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     this.black.needsUpdate = true;
     this.on = false;
@@ -66,11 +92,11 @@ void main() {
     this.exposure = g.exposure;
   }
   size() {
-    const s = this.renderer.getDrawingBufferSize(new THREE.Vector2()), o = this.options, key = [s.x, s.y, o.samples, o.levels, o.scale, o.bloom > 0].join();
+    const s = this.renderer.getDrawingBufferSize(new THREE.Vector2()), o = this.options, key = [s.x, s.y, o.samples, o.levels, o.scale, o.bloom > 0, this.small].join();
     if (key === this.key) return;
     this.dispose();
     this.key = key;
-    const make = (w, h, extra) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, depthBuffer: false, ...extra });
+    const make = (w, h, extra) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { ...(this.small ? SMALL : WIDE), depthBuffer: false, ...extra });
     this.main = make(s.x, s.y, { samples: o.samples, depthBuffer: true, stencilBuffer: true });
     this.chain = o.bloom > 0 ? Array.from({ length: o.levels }, (_, i) => make(s.x * o.scale * 0.5 ** i, s.y * o.scale * 0.5 ** i)) : [];
   }
@@ -101,8 +127,9 @@ void main() {
     (r.autoClear = clear), (r.shadowMap.autoUpdate = shadows);
   }
   bytes() {
-    if (!this.main) return 0;
-    const px = (t) => t.width * t.height * 8;
-    return px(this.main) * (1 + this.options.samples * 1.5) + this.chain.reduce((a, t) => a + px(t), 0);
+    if (!this.main) return { main: 0, edges: 0, bloom: 0 };
+    // (edges: the samples that smooth outlines, colour and depth each.)
+    const c = this.small ? 4 : 8, n = this.main.width * this.main.height, s = this.options.samples;
+    return { main: n * c, edges: n * (s ? s * (c + 4) : 4), bloom: this.chain.reduce((a, t) => a + t.width * t.height * c, 0) };
   }
 }

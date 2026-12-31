@@ -9,6 +9,9 @@ import { loadLow, buildLow } from "../../render/vehicles/low.js";
 
 export const CARS = ["old", "high", "low"];
 export const loadCars = () => Promise.all([loadHigh("starter"), loadLow("starter")]);
+// The SUPER proposal (in review): today's SUPER, the proposal, STARTER beside it.
+export const SUPER_CARS = ["super-old", "super", "high"];
+export const loadSuper = () => Promise.all([loadHigh("super"), loadHigh("starter")]);
 
 export function makeRenderer(canvas, extra = {}) {
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, ...extra });
@@ -46,7 +49,7 @@ export class Stage {
   car(id) {
     const key = id;
     if (!this.cars.has(key)) {
-      const m = id === "old" ? this.gfx.vehicle("starter") : id === "low" ? buildLow("starter", { env: this.gfx.env }) : buildHigh("starter", { material: this.material });
+      const m = id === "super-old" ? this.gfx.vehicle("super") : id === "super" ? buildHigh("super", { material: this.material }) : id === "old" ? this.gfx.vehicle("starter") : id === "low" ? buildLow("starter", { env: this.gfx.env }) : buildHigh("starter", { material: this.material });
       this.cars.set(key, m);
     }
     return this.cars.get(key);

@@ -11,6 +11,9 @@ body, button { font: 600 14px/1.35 system-ui, -apple-system, "Apple SD Gothic Ne
 .hint { margin: auto auto 0; padding: 6px 12px; background: var(--panel); border-radius: 8px; color: var(--text); pointer-events: none !important; }
 .hint[hidden] { display: none; }
 .bar { align-self: center; max-width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; background: var(--panel); border-radius: 12px; padding: 8px; }
+/* (Driving: the lower half is for the thumbs, nothing else is there.) */
+.driving .bar { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); width: auto; padding: 0; background: none; }
+.driving .hint { margin-top: auto; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button, .act { min-height: 40px; padding: 0 13px; background: none; border: 0; cursor: pointer; white-space: nowrap; }
 .seg button + button { border-left: 1px solid var(--line); }
@@ -46,6 +49,7 @@ thead th { border-top: 0; color: var(--text); font-weight: 800; }
 .run output { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: var(--panel); border-radius: 8px; padding: 9px 14px; white-space: nowrap; }
 @media (max-width: 640px) {
   .bar { width: 100%; }
+  .driving .bar { width: auto; }
   .bar .seg { flex: 1 1 100%; }
   .bar .seg.half { flex: 1 1 auto; }
   .bar .seg button { flex: 1; padding: 0 8px; }

@@ -9,7 +9,7 @@ export { sculptMaterial, glassMaterial, glossEnvironment };
 // Faded ochre yellow, dull silver wheels.
 export const PALETTE = Object.freeze({ paint: 0xdc8a16, accent: 0xf6f5f2, bumper: 0x222126, rim: 0xcfccc4, cap: 0xb9bcc2 });
 const SLOTS = ["paint", "accent", "bumper", "rim", "cap"]; // (sculpt.js)
-const LOAD = { starter: () => import("./starter/high.js") };
+const LOAD = { starter: () => import("./starter/high.js"), super: () => import("./super/high.js") };
 export const HIGH_VEHICLES = Object.freeze(Object.keys(LOAD));
 const models = new Map(), geometries = new Map();
 
@@ -20,13 +20,13 @@ export async function loadHigh(id) {
 }
 // v vertices (position, normal, uint8 palette slot + colour / shade, uint8
 // surface) and indices.
-function decode(part, palette) {
+function decode(part, palette, age = 1) {
   const raw = bytes(part), n = part.v, view = new DataView(raw.buffer), [pos, nor, at] = head(part, view);
   const col = new Float32Array(n * 3), surf = new Float32Array(n * 4), wear = new Float32Array(n), slots = SLOTS.map((k) => new THREE.Color(palette[k]));
   let o = at;
   for (let i = 0; i < n; i++, o += 4) {
     const s = raw[o], c = slots[s - 1];
-    if (s === 1) wear[i] = 1;
+    if (s === 1) wear[i] = 2 - age;
     for (let j = 0; j < 3; j++) {
       const v = (raw[o + 1 + j] / 255) ** 2; // (stored as square roots: finer in the darks)
       col[i * 3 + j] = c ? [c.r, c.g, c.b][j] * v : v;
@@ -46,9 +46,9 @@ function decode(part, palette) {
 function geometry(id, palette) {
   const key = id + JSON.stringify(palette || 0);
   if (!geometries.has(key)) {
-    const d = models.get(id), pal = { ...PALETTE, ...palette };
+    const d = models.get(id), pal = { ...PALETTE, ...d.palette, ...palette };
     if (palette?.paint != null && palette.cap == null) pal.cap = palette.paint;
-    geometries.set(key, { body: decode(d.body, pal), glass: decode(d.glass, pal), wheels: d.wheels.map((w) => { const r = decode(w, pal); return [r, mirrored(r)]; }) });
+    geometries.set(key, { body: decode(d.body, pal, d.age), glass: decode(d.glass, pal), wheels: d.wheels.map((w) => { const r = decode(w, pal); return [r, mirrored(r)]; }) });
   }
   return geometries.get(key);
 }
