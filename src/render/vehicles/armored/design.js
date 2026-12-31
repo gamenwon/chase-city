@@ -1,16 +1,17 @@
 // ARMORED proposal (in review, not approved): a boxy cab-over expedition van
 // on two crawler tracks. The family's look: no bonnet to speak of, tall
-// windows. A yellow tube cage runs from the front bumper over the roof to the
-// rear; two spare tyres and two big caged lamps ride on top. Black, with
-// yellow as its second colour. CHASE CITY's own design, number and stripes:
+// windows, every one of them behind a black wire guard. Two spare tyres and
+// two big caged lamps ride on top. Matt black, with yellow as its second colour. CHASE CITY's own design, number and stripes:
 // no real van, brand, sponsor or race.
 // Metres, front is -z, tracks on y = 0. Visual only.
 import * as THREE from "three";
 import { Sculpture, meshField, rmax, rmin, sdBox, mix, projector, strip, cut, softBox, plate, lathe, tube, ball, at } from "../sculpt.js";
-import { BLACK, KIT, WELL, TYRE, CHROME, STEEL, S, V3, prof, sect, plan, plane, solid, poly2, run, swell, swellRound, flat, box, M } from "../planes.js";
+import { BLACK, KIT, WELL, TYRE, CHROME, STEEL, S as SHINY, V3, prof, sect, plan, plane, solid, poly2, run, swell, swellRound, flat, box, M } from "../planes.js";
 import { loopOf } from "../track.js";
 
-const GLOSS = [0.36, 0, 0.85, 0], MATT = [0.55, 0, 0.25, 0], COAL = 0x26272b, IRON = 0x2b2c31, TREAD = 0x2b2a2e, SEAT = 0x3b3c42, TRACKS = [0.55, 0.45, 0, 0], YEL = "accent";
+// Matt all over (asked for), yellow included: only glass and lamps shine.
+const S = { ...SHINY, satin: [0.86, 0, 0, 0], kit: [0.92, 0, 0, 0], steel: [0.7, 0.35, 0, 0], chrome: [0.55, 0.6, 0, 0], rim: [0.7, 0.35, 0, 0] };
+const PAINT = [0.84, 0, 0, 0], MATT = [0.94, 0, 0, 0], COAL = 0x2a2b2f, IRON = 0x2b2c31, TREAD = 0x2b2a2e, SEAT = 0x3b3c42, TRACKS = [0.55, 0.45, 0, 0], YEL = "accent";
 const TRACK = { x: 0.85, width: 0.48 };
 // The track runs round these (z, y, radius): sprocket, end rollers, idler.
 const LOOP = [[-1.16, 0.56, 0.25], [-0.75, 0.29, 0.235], [0.75, 0.29, 0.235], [1.16, 0.56, 0.25]];
@@ -51,7 +52,7 @@ const A = projector(van, [0, 4, 0], [1, 0, 0], [0, 0, 1], [0, -1, 0]);
 const dark = (sx, y, z) => { const x = Math.abs(sx); let d = Math.min(holes(x, y, z) - 0.014, tub(x, y, z) - 0.004, Math.max(0.905 - y, -9)); for (const b of CARVE) d = Math.min(d, sdBox(x, y, z, ...b) - 0.005); return d; };
 function dense() {
   const s = new Sculpture(), [inside, outside] = cut(meshField(full, { x1: 1.12, y0: 0.12, y1: 2.6, z0: -1.62, z1: 1.56, cell: [0.0135, 0.0135, 0.0135] }), dark);
-  s.parts.push(new Sculpture().add(inside, WELL, S.well).add(outside, "paint", GLOSS).geometry());
+  s.parts.push(new Sculpture().add(inside, WELL, S.well).add(outside, "paint", PAINT).geometry());
   return s;
 }
 
@@ -66,10 +67,10 @@ function roller({ r, kind }) {
     for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; s.add(at(plate([[-0.055, 0.8], [0.055, 0.8], [0.025, 0.99], [-0.025, 0.99]].map(([z, y]) => [z * r * 1.6, y * r]), 0.05, "x", 0.006), h * 0.42, 0, 0, a), STEEL, S.steel); }
   } else {
     s.add(lathe(on([[0.66, 0.7], [0.72, 0.88], [0.97, 0.88], [1, 0.78], [1, -0.78], [0.97, -0.88], [0.5, -0.8]]), 28), 0x1d1c20, S.rubber);
-    s.add(lathe(on([[0.73, 0.86], [0.66, 0.86], [0.6, 0.62], [0.42, 0.56], [0.36, 0.78], [0.27, 0.86], [0.001, 0.86]]), 26), COAL, GLOSS);
+    s.add(lathe(on([[0.73, 0.86], [0.66, 0.86], [0.6, 0.62], [0.42, 0.56], [0.36, 0.78], [0.27, 0.86], [0.001, 0.86]]), 26), COAL, PAINT);
     for (let i = 0; i < 6; i++) { const a = ((i + 0.5) / 6) * Math.PI * 2; s.add(at(at(bolt(0.022, 0.02), 0, 0, 0, 0, Math.PI / 2), h * 0.6, Math.cos(a) * r * 0.51, Math.sin(a) * r * 0.51), CHROME, S.chrome); }
   }
-  s.add(at(plate(hex(0.17 * r), 0.03, "x", 0.004), h * (kind === "sprocket" ? 0.66 : 0.9), 0, 0), YEL, GLOSS);
+  s.add(at(plate(hex(0.17 * r), 0.03, "x", 0.004), h * (kind === "sprocket" ? 0.66 : 0.9), 0, 0), YEL, PAINT);
   return s.geometry();
 }
 // One link, flat, its outside up: a plate with one straight rubber bar.
@@ -103,13 +104,23 @@ function details() {
   const ring = (proj, pts, opt = M, r = 0) => s.add(strip(proj, r ? grown(pts, r) : swellRound(pts, 0.012), 0.045, { closed: true, lift: 0.008, round: 0.003 }), BLACK, S.kit, opt);
   const grown = (pts, r) => { const q = swell(pts, 0.012), out = []; q.forEach((p, i) => { const a = q[(i + 3) % 4], b = q[(i + 1) % 4], k = (u) => { const l = Math.hypot(u[0] - p[0], u[1] - p[1]); return [(u[0] - p[0]) / l, (u[1] - p[1]) / l]; }, u = k(a), v = k(b); for (let j = 0; j <= 5; j++) { const t = (j / 5) * (Math.PI / 2); out.push([p[0] + (u[0] * (1 - Math.sin(t)) + v[0] * (1 - Math.cos(t))) * r, p[1] + (u[1] * (1 - Math.sin(t)) + v[1] * (1 - Math.cos(t))) * r]); } }); return out; };
   ring(D, WIN.door), ring(D, WIN.port, M, 0.12), ring(D, WIN.quarter), ring(F, WIN.screen), ring(R, WIN.rear);
+  // Black wire guards, a hand's breadth of mesh, proud of the glass.
+  const guard = (proj, pts, nu, nv) => {
+    const across = (k, c) => { const o = 1 - k, hit = []; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; if ((p[k] - c) * (q[k] - c) < 0) hit.push(p[o] + ((q[o] - p[o]) * (c - p[k])) / (q[k] - p[k])); }); return [Math.min(...hit), Math.max(...hit)]; };
+    for (const [k, n] of [[0, nu], [1, nv]]) {
+      const v = pts.map((p) => p[k]), a = Math.min(...v), b = Math.max(...v);
+      for (let i = 1; i < n; i++) { const c = a + ((b - a) * i) / n, [from, to] = across(k, c); s.add(strip(proj, k ? [[from, c], [to, c]] : [[c, from], [c, to]], 0.016, { lift: k ? 0.03 : 0.036, round: 0.004 }), IRON, S.satin, M); }
+    }
+    s.add(strip(proj, swellRound(pts, 0.004), 0.034, { closed: true, lift: 0.034, round: 0.006 }), IRON, S.satin, M);
+  };
+  guard(D, WIN.door, 8, 8), guard(D, WIN.port, 3, 7), guard(D, WIN.quarter, 8, 8), guard(F, WIN.screen, 8, 8), guard(R, WIN.rear, 7, 7);
   const line = (proj, pts, w, c, f, lift = 0.006, opt = M) => s.add(strip(proj, run(pts, 0.05), w, { lift, round: lift * 0.4 }), c, f, opt);
   const seam = (proj, pts, opt = M) => line(proj, pts, 0.012, WELL, S.well, 0.003, opt);
   // Flanks: a yellow band under the windows, thin lines, four bars on the
   // door and the number behind it.
-  line(D, [[-1.42, 1.425], [1.46, 1.425]], 0.045, YEL, GLOSS), line(D, [[-1.42, 1.0], [1.46, 1.0]], 0.026, YEL, GLOSS);
-  for (let i = 0; i < 4; i++) line(D, [[-1.3 + i * 0.02, 1.335 - i * 0.078], [-0.84 + i * 0.02, 1.335 - i * 0.078]], 0.046, YEL, GLOSS, 0.007);
-  for (const e of [1, -1]) number("07", 0.24, 0.062, (u, v, w, h) => s.add(box(0.012, h, w, e * 1.083, 1.21 + v, 0.5 - e * u, 0.003), YEL, GLOSS));
+  line(D, [[-1.42, 1.425], [1.46, 1.425]], 0.045, YEL, PAINT), line(D, [[-1.42, 1.0], [1.46, 1.0]], 0.026, YEL, PAINT);
+  for (let i = 0; i < 4; i++) line(D, [[-1.3 + i * 0.02, 1.335 - i * 0.078], [-0.84 + i * 0.02, 1.335 - i * 0.078]], 0.046, YEL, PAINT, 0.007);
+  for (const e of [1, -1]) number("07", 0.24, 0.062, (u, v, w, h) => s.add(box(0.012, h, w, e * 1.083, 1.21 + v, 0.5 - e * u, 0.003), YEL, PAINT));
   seam(D, [[-1.43, 1.38], [-1.43, 0.95], [-0.42, 0.95], [-0.42, 2.42]]), seam(D, [[0.03, 2.42], [0.03, 0.95]]), seam(D, [[0.99, 2.42], [0.99, 0.95]]);
   for (const y of [1.1, 1.36]) s.add(box(0.03, 0.07, 0.05, 1.085, y, -1.43, 0.008), IRON, S.satin, M);
   s.add(box(0.035, 0.035, 0.15, 1.095, 1.29, -0.54, 0.01), CHROME, S.chrome, M);
@@ -119,17 +130,10 @@ function details() {
   s.add(box(0.15, 0.34, 0.09, 1.27, 1.84, -1.46, 0.03), KIT, S.kit, M), s.add(box(0.12, 0.29, 0.01, 1.27, 1.84, -1.412, 0.004), CHROME, S.chrome, M);
   for (const y of [1.74, 1.94]) s.add(pipe([[1.0, y, -1.32], [1.24, y, -1.46]], 0.014, 1, 6), BLACK, S.satin, M);
   // Roof: ribs across it, a hatch.
-  for (const z of [-0.95, -0.6, -0.25, 0.1, 0.45, 0.8, 1.15]) line(A, [[-0.8, z], [0.8, z]], 0.035, "paint", GLOSS, 0.018, {});
-
-  // ---- the cage: one tube a side, bumper - roof - bumper, joined across
-  const rail = [[1.0, 0.86, -1.72], [1.01, 1.0, -1.775], [1.02, 1.46, -1.77], [1.03, 2.0, -1.6], [1.03, 2.5, -1.43], [1.03, 2.63, -1.33], [1.03, 2.67, -1.15], [1.03, 2.67, 0.2], [1.03, 2.67, 1.3], [1.03, 2.62, 1.5], [1.03, 2.48, 1.6], [1.03, 1.8, 1.63], [1.02, 0.98, 1.64], [1.0, 0.84, 1.6]];
-  s.add(pipe(rail, 0.036, 70, 10), YEL, GLOSS, M);
-  for (const [y, z] of [[2.6, -1.36], [1.46, -1.77], [2.665, 1.36]]) s.add(pipe([[-1.02, y, z], [0, y, z], [1.02, y, z]], 0.03, 2, 10), YEL, GLOSS);
-  for (const z of [-0.8, 0.1, 1.0]) s.add(pipe([[0.84, 2.53, z], [1.02, 2.665, z]], 0.02, 1, 7), BLACK, S.satin, M);
-  s.add(pipe([[0.98, 1.44, 1.48], [1.02, 1.44, 1.63]], 0.02, 1, 7), BLACK, S.satin, M);
+  for (const z of [-0.95, -0.6, -0.25, 0.1, 0.45, 0.8, 1.15]) line(A, [[-0.8, z], [0.8, z]], 0.035, "paint", PAINT, 0.018, {});
 
   // ---- on the roof: two big lamps, two spares under yellow straps
-  lampRound(s, 0.66, 2.81, -1.34, 0.17), s.add(box(0.05, 0.08, 0.05, 0.66, 2.63, -1.35, 0.01), BLACK, S.kit, M);
+  lampRound(s, 0.6, 2.77, -1.03, 0.17), s.add(box(0.07, 0.1, 0.1, 0.6, 2.58, -1.0, 0.014), BLACK, S.kit, M);
   for (const x of [-0.2, 0, 0.2]) s.add(box(0.1, 0.045, 0.07, x, 2.575, -1.06, 0.014), 0xff7a10, S.amber);
   for (const [x, z] of [[-0.3, -0.4], [0.3, 0.72]]) {
     s.parts.push(spare(0.43, 0.115).translate(x, 2.69, z));
@@ -137,22 +141,22 @@ function details() {
     for (const e of [-1, 1]) s.add(box(0.07, 0.24, 0.014, x, 2.69, z + e * 0.436, 0.004), YEL, S.satin);
   }
   s.add(at(lathe([[0.2, 0], [0.2, 0.04], [0.16, 0.06], [0.001, 0.06]], 24).rotateZ(Math.PI / 2), 0.42, 2.555, -0.42), COAL, MATT), s.add(box(0.13, 0.03, 0.035, 0.42, 2.625, -0.42, 0.01), IRON, S.steel);
-  s.add(pipe([[-0.86, 2.5, 1.2], [-0.87, 2.9, 1.22], [-0.9, 3.25, 1.28]], 0.008, 8, 6), BLACK, S.kit), s.add(at(ball(0.026, 12, 8), -0.9, 3.27, 1.283), YEL, GLOSS);
+  s.add(pipe([[-0.86, 2.5, 1.2], [-0.87, 2.9, 1.22], [-0.9, 3.25, 1.28]], 0.008, 8, 6), BLACK, S.kit), s.add(at(ball(0.026, 12, 8), -0.9, 3.27, 1.283), YEL, PAINT);
 
   // ---- face: slats in a frame, two round lamps, a bumper with a tow eye
   const fz = -1.53;
   s.add(box(1.03, 0.29, 0.02, 0, 1.2, fz + 0.015, 0.004), WELL, S.well);
   for (let i = 0; i < 6; i++) s.add(at(softBox(0.98, 0.024, 0.05, 0.007), 0, 1.09 + i * 0.044, fz - 0.015, -0.35), IRON, S.satin);
   s.add(strip(F, swellRound([[-0.52, 1.05], [0.52, 1.05], [0.52, 1.35], [-0.52, 1.35]], 0.01), 0.035, { closed: true, lift: 0.014, round: 0.006 }), IRON, S.steel);
-  s.add(box(0.2, 0.075, 0.03, 0.3, 1.27, fz - 0.05, 0.008), YEL, GLOSS); // (one yellow tab, off centre)
+  s.add(box(0.2, 0.075, 0.03, 0.3, 1.27, fz - 0.05, 0.008), YEL, PAINT); // (one yellow tab, off centre)
   const turn = (g, x, y, z) => at(at(g, 0, 0, 0, Math.PI), x, y, z);
   s.add(turn(lathe([[0.15, -0.02], [0.15, 0.03], [0.135, 0.045], [0.12, 0.04], [0.112, 0.01], [0.001, 0.006]], 34, "z"), 0.765, 1.2, -1.565), IRON, S.steel, M);
   s.add(turn(lathe([[0.115, 0.02], [0.07, 0.04], [0.001, 0.05]], 28, "z"), 0.765, 1.2, -1.565), 0xfff0c8, S.lens, M);
   s.add(box(0.19, 0.055, 0.03, 0.765, 1.015, -1.565, 0.012), 0xff7a10, S.amber, M);
   for (const x of [0.12]) s.add(strip(F, run([[x, 1.585], [x + 0.5, 1.68]], 0.06), 0.016, { lift: 0.03, round: 0.004 }), BLACK, S.kit, M);
   s.add(box(2.12, 0.24, 0.2, 0, 0.79, -1.67, 0.035), COAL, MATT);
-  for (const x of [0.72, 0.85, 0.98]) s.add(at(plate([[-0.065, -0.095], [-0.005, -0.095], [0.065, 0.095], [0.005, 0.095]], 0.014, "z", 0.003), x - 0.03, 0.79, -1.772), YEL, GLOSS, M);
-  s.add(box(0.36, 0.17, 0.06, 0, 0.79, -1.78, 0.02), IRON, S.steel), s.add(at(new THREE.TorusGeometry(0.06, 0.02, 6, 16).rotateY(Math.PI / 2), 0, 0.77, -1.84), YEL, GLOSS);
+  for (const x of [0.72, 0.85, 0.98]) s.add(at(plate([[-0.065, -0.095], [-0.005, -0.095], [0.065, 0.095], [0.005, 0.095]], 0.014, "z", 0.003), x - 0.03, 0.79, -1.772), YEL, PAINT, M);
+  s.add(box(0.36, 0.17, 0.06, 0, 0.79, -1.78, 0.02), IRON, S.steel), s.add(at(new THREE.TorusGeometry(0.06, 0.02, 6, 16).rotateY(Math.PI / 2), 0, 0.77, -1.84), YEL, PAINT);
   for (const x of [0.13]) for (const y of [0.745, 0.835]) s.add(turn(bolt(0.018, 0.016), x, y, -1.81), CHROME, S.chrome, M);
   s.add(box(0.98, 0.26, 0.05, 0, 0.55, -1.42, 0.02, 0.35), IRON, S.satin); // (a sump plate)
 
@@ -160,10 +164,10 @@ function details() {
   seam(R, [[0, 2.42], [0, 0.97]], {}), seam(R, [[0.9, 0.97], [0.9, 2.4]]);
   for (const y of [1.1, 1.5, 2.2]) s.add(box(0.12, 0.05, 0.03, 0.9, y, rearZ(Math.max(y, 1.46)) + 0.008, 0.008), IRON, S.satin, M);
   s.add(box(0.035, 0.2, 0.035, 0.1, 1.3, 1.515, 0.01), CHROME, S.chrome);
-  line(R, [[-0.98, 1.425], [0.98, 1.425]], 0.045, YEL, GLOSS, 0.006, {});
+  line(R, [[-0.98, 1.425], [0.98, 1.425]], 0.045, YEL, PAINT, 0.006, {});
   s.add(box(0.13, 0.3, 0.04, 0.955, 1.2, 1.505, 0.014), KIT, S.satin, M), s.add(box(0.1, 0.15, 0.04, 0.955, 1.15, 1.522, 0.014), 0xe5101c, S.tail, M), s.add(box(0.1, 0.08, 0.04, 0.955, 1.285, 1.522, 0.014), 0xff7a10, S.amber, M);
   s.add(box(2.1, 0.22, 0.16, 0, 0.79, 1.56, 0.03), COAL, MATT);
-  s.add(box(0.5, 0.42, 0.03, TRACK.x, 0.52, 1.6, 0.01, -0.08), 0x1b1b1e, S.rubber, M), s.add(box(0.36, 0.035, 0.012, TRACK.x, 0.4, 1.628, 0.004, -0.08), YEL, GLOSS, M);
+  s.add(box(0.5, 0.42, 0.03, TRACK.x, 0.52, 1.6, 0.01, -0.08), 0x1b1b1e, S.rubber, M), s.add(box(0.36, 0.035, 0.012, TRACK.x, 0.4, 1.628, 0.004, -0.08), YEL, PAINT, M);
   s.add(at(lathe([[0.05, -0.2], [0.062, -0.2], [0.064, 0.05], [0.055, 0.056], [0.05, 0.04], [0.048, -0.08], [0.001, -0.08]], 18, "z"), 0.42, 0.6, 1.5), CHROME, S.chrome);
 
   // ---- what the rollers hang on
@@ -189,7 +193,7 @@ function glass() {
 const LAMPS = { head: [0.765, 1.2, -1.62], tail: [0.955, 1.15, 1.55] };
 export default {
   id: "armored",
-  palette: { paint: 0x17181b, accent: 0xffb400, rim: 0x8b8e95, cap: 0x17181b },
+  palette: { paint: 0x1c1d20, accent: 0xffb400, rim: 0x8b8e95, cap: 0x1c1d20 },
   age: 0, // (bought with coins: clean)
   budget: { panels: [9000, 0.002], parts: [16000, 0.003], wheel: [620, 0.002], link: [90, 0.002] },
   bounds: { x: 1.36, y: [0, 3.3], z: [-1.9, 1.7] },
