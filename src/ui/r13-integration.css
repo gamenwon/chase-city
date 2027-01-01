@@ -1,0 +1,6 @@
+/* 13th round (integration build, not final): the start screen's background
+   picture is a placeholder (docs/v2.0-art/README.md) and is not shown here;
+   ?title=preview shows it. The files stay for the art branch to replace. */
+html:not(.title-preview) #title-page .tp-art {
+  background-image: none;
+}

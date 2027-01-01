@@ -1,5 +1,6 @@
 import "./style.css";
 import "./ui/art-v20.css";
+import "./ui/r13-integration.css"; // (13th round: placeholder title picture off)
 import { SoundSystem } from "./audio/sound.js";
 const audio = new SoundSystem();
 import { Simulation } from "./game/simulation.js";
@@ -347,6 +348,7 @@ function setHint(mode, remember = true) {
 }
 const CLASSIC_CARS = params.get("cars") === "classic";
 const CLASSIC_CAM = params.get("cam") === "classic";
+if (params.get("title") === "preview") document.documentElement.classList.add("title-preview");
 try {
   renderer = new CityRenderer(document.querySelector("#game"), sim.layout, {
     mobile,

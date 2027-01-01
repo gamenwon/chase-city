@@ -259,8 +259,18 @@ export class ChaseCamera {
     this.applySafeArea(player, dt);
     // What the drawn view adds to the rules' (same angle: a move only).
     const P = this.camera.position;
-    if (this.lookAhead) this.drawOffset.set(ax + 26 * d - P.x, 64 * d + this.follow.y - P.y, az + 40 * d - P.z);
-    else this.drawOffset.set(0, 0, 0);
+    if (this.lookAhead) {
+      this.drawOffset.set(ax + 26 * d - P.x, 64 * d + this.follow.y - P.y, az + 40 * d - P.z);
+      // Hard stop, as for the rules' view: the drawn car never under the
+      // HUD, even in a crash, a jump or a sudden swerve. (The safe box is
+      // kept in unzoomed NDC, so the unzoomed view, moved, is tested.)
+      if (this.safe) {
+        P.add(this.drawOffset), this.camera.updateMatrixWorld(true);
+        const hard = this.safeShift(player, this.safe, this.point);
+        P.sub(this.drawOffset), this.camera.updateMatrixWorld(true);
+        if (hard.lengthSq() > 1e-6) this.drawOffset.add(hard), this.safeStats.hard++;
+      }
+    } else this.drawOffset.set(0, 0, 0);
   }
   // 13th round: where the view's middle goes (x, z from the followed
   // point) so the car stands at `aim` on the drawn screen. The aim: at rest
