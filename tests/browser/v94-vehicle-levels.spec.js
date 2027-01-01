@@ -3,8 +3,9 @@ import { test, expect } from "@playwright/test";
 // The STARTER proposal's in-game (LOW) model in the real game
 // (?starter=retro): only its own files are fetched, never the display
 // (HIGH) model; wheels turn and steer; the hit flash, the see-through
-// silhouette, size changes, night lamps and a restart work on it. Without
-// the option the game fetches neither.
+// silhouette, size changes, night lamps and a restart work on it. With
+// ?cars=classic the game fetches neither. (13th round, integration: the LOW
+// models are the game's default now - still never the HIGH one.)
 const asked = (page) => {
   const list = [];
   page.on("request", (r) => list.push(new URL(r.url()).pathname));
@@ -22,13 +23,19 @@ async function run(page, query) {
 }
 const frames = (page, n = 3) => page.evaluate((n) => new Promise((r) => { const f = () => (n-- ? requestAnimationFrame(f) : r()); f(); }), n);
 
-test("without the option: the current car, and no file of the new one", async ({ page }) => {
-  test.setTimeout(180000);
-  const files = asked(page);
-  await run(page, "");
+test("?cars=classic: the earlier car, and no file of the new one; by default the LOW model, never the HIGH one", async ({ page }) => {
+  test.setTimeout(240000);
+  let files = asked(page);
+  await run(page, "&cars=classic");
   await frames(page);
   expect(await page.evaluate(() => window.__CHASE__.renderer.player.userData.level ?? null)).toBeNull();
   expect(files().filter((p) => /starter\/|high/.test(p))).toEqual([]);
+  await page.close();
+  const next = await page.context().newPage();
+  files = asked(next);
+  await run(next, "");
+  await next.waitForFunction(() => window.__CHASE__.renderer.player.userData.level === "low", null, { timeout: 60000 });
+  expect(files().filter((p) => /high/.test(p))).toEqual([]);
 });
 
 test("?starter=retro: the LOW model alone, and every effect on it", async ({ page }) => {

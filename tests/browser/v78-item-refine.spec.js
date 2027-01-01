@@ -242,8 +242,10 @@ test("DECOY: splits off beside the MINI, edge marker while off screen, gone on e
   const split = await page.evaluate(() => { const s = window.__CHASE__.sim, d = s.decoy, p = s.player, r = window.__CHASE__.renderer; return { gap: Math.hypot(d.x - p.x, d.z - p.z), visible: !!r.abilityFx.decoyModel?.visible, side: d.side }; });
   expect(split.visible).toBe(true);
   expect(split.gap).toBeLessThan(6);
-  // The MINI at its approved size (model scale 0.672 since the "80 % of its
-  // size" pass: 1.28 x 1.70 m) and the decoy exactly as big.
+  // The MINI at its approved size (since the "80 % of its size" pass: about
+  // 1.3 x 1.8 m; the earlier model at scale 0.672 is 1.28 x 1.70 m) and the
+  // decoy exactly as big. (13th round: the new LOW model has a scale of its
+  // own, so the footprint is what is held, the decoy at the player's scale.)
   const size = await page.evaluate(async () => {
     const T = await import("/node_modules/three/build/three.module.js");
     const r = window.__CHASE__.renderer;
@@ -260,8 +262,7 @@ test("DECOY: splits off beside the MINI, edge marker while off screen, gone on e
     };
     return { player: dims(r.player), decoy: dims(r.abilityFx.decoyModel) };
   });
-  expect(size.player.scale).toBeCloseTo(0.672, 3);
-  expect(size.decoy.scale).toBeCloseTo(0.672, 3);
+  expect(size.decoy.scale).toBeCloseTo(size.player.scale, 3);
   expect(size.player.w).toBeLessThan(1.4);
   expect(size.player.l).toBeLessThan(1.85);
   expect(Math.abs(size.decoy.w - size.player.w)).toBeLessThan(0.05);

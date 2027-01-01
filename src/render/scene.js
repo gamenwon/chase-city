@@ -30,6 +30,25 @@ import { separatePlates } from "./hp-plate.js";
 import { ChaosRenderer } from "./chaos.js";
 import { TOON_MODELS, policeSuv } from "./toon-vehicles.js";
 import { loadLow, buildLow, LOW_VEHICLES } from "./vehicles/low.js";
+// 13th round (integration): a car drawn with an approved length keeps it
+// in its new model - the MINI, 1.3 x 1.8 m since its "80 %" pass (the LOW
+// model alone is 1.89 m). Drawing only: the collision circle is the game's.
+const APPROVED_LENGTH = Object.freeze({ mini: 1.8 });
+const fitBox = new THREE.Box3(), fitSize = new THREE.Vector3();
+function fitApproved(car, id) {
+  const want = APPROVED_LENGTH[id];
+  if (!want) return car;
+  car.updateMatrixWorld(true);
+  fitBox.makeEmpty();
+  car.traverse((o) => {
+    if (!o.isMesh || o.userData?.xray || !o.geometry) return;
+    o.geometry.computeBoundingBox();
+    fitBox.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+  });
+  const len = fitBox.getSize(fitSize).z;
+  if (len > want) car.scale.multiplyScalar(want / len);
+  return car;
+}
 import { look, setLook, sizeVehicle } from "./view-test.js";
 import { PLAYER_MODELS, policeCar as cartoonPolice, policeArmored } from "./cartoon.js";
 import { BuildingCellsRenderer } from "./cells.js";
@@ -435,7 +454,7 @@ export class CityRenderer {
   // rules reads the model.
   starterProposal(design, id = "starter") {
     const night = this.tod === "night";
-    if (design === "retro") return buildLow(id, { env: this.gfx.env, night });
+    if (design === "retro") return fitApproved(buildLow(id, { env: this.gfx.env, night }), id);
     const H = this.starterHigh; // (compared in review only)
     H.material ||= H.sculptMaterial(H.glossEnvironment(this.renderer));
     H.material.envMapIntensity = H.material.userData.env * (night ? 0.35 : 1);
