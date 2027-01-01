@@ -1,4 +1,5 @@
 import "./style.css";
+import "./ui/art-v20.css";
 import { SoundSystem } from "./audio/sound.js";
 const audio = new SoundSystem();
 import { Simulation } from "./game/simulation.js";
@@ -18,7 +19,9 @@ import { Input } from "./game/input.js";
 import { CityRenderer } from "./render/scene.js";
 import { missionPortrait } from "./render/portrait.js";
 import { Interface } from "./ui/interface.js";
-import { Menus, homeMaps, trainingMissions } from "./ui/menus.js";
+import { Menus, homeMaps } from "./ui/menus.js";
+import { LicencePage, updateCoach } from "./ui/license.js";
+import { AREAS, AREA_LABEL, CAR_LICENSE, PRACTICE, EXAMS, examId, isLicenceRun, licences, carLicence, recordCarAreas, modeLicence, modeOpen, recordExam } from "./game/license.js";
 import { STANDARD_MODES, CHAOS_MISSION, hasModes } from "./game/modes.js";
 import { showTrophies } from "./ui/trophy.js";
 import { cityBudget } from "./game/city.js";
@@ -27,7 +30,7 @@ import { CHAOS_DEV, CHAOS_RUN, devStartMission, settleChaosRun } from "./game/ch
 import { PAYOUT } from "./game/chaos-open.js";
 import { mountDevPanel } from "./ui/dev-test-panel.js";
 import { MAPS as MAP_TABLE } from "./world/maps.js";
-import { MODE_MAPS, modeOfMission } from "./game/modes.js";
+import { MODE_MAPS, modeOfMission, modeLabel } from "./game/modes.js";
 import { PlayStats, runRow, resultOf } from "./game/play-stats.js";
 import { mountStatsSection } from "./ui/dev-stats-panel.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
@@ -54,8 +57,7 @@ const playable = [...order, ...STANDARD_MODES.map((m) => m.mission), CHAOS_MISSI
 // normal game keeps its random cities.
 const params = new URLSearchParams(location.search);
 // (Development / QA: ?unlimited never uses items up; ?limited forces the
-// normal 3 / 3 / 3; ?unlockchaos opens CHAOS MODE on every map, which a
-// test build does by default; ?lockchaos keeps the GOLD lock.)
+// normal 3 / 3 / 3.)
 if (params.has("unlimited")) DEV_CONFIG.unlimitedItems = true;
 if (params.has("limited")) DEV_CONFIG.unlimitedItems = false;
 if (params.has("unlockchaos") || DEV_CONFIG.testBuild) DEV_CONFIG.unlockChaos = true;
@@ -66,6 +68,11 @@ applyDevProfile(progress);
 // without buying it; ?lockcars keeps the purchase rule.)
 if (params.has("allcars") || params.has("debug")) DEV_CONFIG.unlockAllVehicles = true;
 if (params.has("lockcars")) DEV_CONFIG.unlockAllVehicles = false;
+// (Mission licences: the same with ?debug; ?lockmodes keeps the exams.)
+DEV_CONFIG.unlockModes = params.has("debug") && !params.has("lockmodes");
+// Licences: a save from before them keeps its four modes open (decided
+// here, once, before anything of this session is saved; license.js).
+licences(progress);
 // Shop & economy: points (the saved credits), bought items, the pass, cars.
 const economy = new Economy(progress);
 // (A car saved before the shop that is not owned: back to the coupe.)
@@ -86,15 +93,15 @@ const missionParam = params.get("mission");
 const firstStage = [params.get("map"), progress.data.lastMap].find((m) => m && isStageMap(m)) || DEFAULT_MAP;
 let firstMission = evalMode
   ? "cityChaos"
-  : playable.includes(progress.data.lastMission)
+  : playable.includes(progress.data.lastMission) && !TRAINING_ORDER.includes(progress.data.lastMission)
     ? progress.data.lastMission
     : missionParam && playable.includes(missionParam)
       ? missionParam
       : order[0];
 // (A map with the shared modes plays them: no CITY CHAOS card there.)
 if (!evalMode && firstMission === "cityChaos" && hasModes(firstStage)) firstMission = STANDARD_MODES[0].mission;
-// (CHAOS MODE still locked on that map: its first standard mode.)
-if (getMission(firstMission).chaosMode && !progress.chaosUnlocked(firstStage)) firstMission = STANDARD_MODES[0].mission;
+// (A mode whose licence is still to be earned: CHAOS MODE, always open.)
+if (!evalMode && !modeOpen(progress, modeOfMission(firstMission))) firstMission = CHAOS_MISSION;
 // Every map built so far is downtown; a mission on another map would need
 // its own renderer (see world/maps.js).
 const startMap = getMap(getMission(firstMission).mapId);
@@ -121,6 +128,7 @@ const menus = new Menus({
   onStart: () => startGame(),
   onOpenGarage: () => openGarage(),
   onConfirmVehicle: (id) => confirmVehicle(id),
+  onSelectVehicle: (id) => selectVehicle(id),
   onCloseGarage: () => {},
   onResume: () => resume(),
   onExitToMain: () => exitToMain(),
@@ -128,37 +136,37 @@ const menus = new Menus({
   onSound: (kind, on) => setSound(kind, on),
   onControl: (mode) => setControl(mode),
   onBgm: (track) => setBgm(track),
-  // Vehicle page: this car's records on the chosen map.
-  vehicleRecords: (id) => vehicleRecords(id),
+  // Licences: PRACTICE (title), a car's own page, a mode's exam.
+  onPractice: () => startPractice({ kind: "practice", vehicle: progress.selectedVehicle }),
+  onCarLicense: (id) => licencePage.show(id),
+  onModeLicense: (mission, id) => startPractice({ kind: "exam", mode: modeOfMission(mission), vehicle: id }),
+  carLicence: (id) => carLicence(progress, id, economy.owns(id)).state,
   // (Game flow starts on the title; ?debug - automated tests - opens on
   // the mission page directly; ?title keeps the title page.)
   page: params.has("debug") && !params.has("title") ? "missions" : "title",
 });
 function buyVehicle(id) {
-  const price = economy.price(id) ?? 0, name = getVehicle(id).name;
-  if (economy.points < price)
-    return shop.ask("포인트 부족", `${name}: ${price.toLocaleString("ko-KR")}P 필요 (보유 ${Math.round(economy.points).toLocaleString("ko-KR")}P)`, "확인", () => {});
-  shop.ask(`${name} 구매`, `${price.toLocaleString("ko-KR")}P를 사용합니다. 구매한 차량은 계속 보유합니다.`, "구매", () => {
+  const price = economy.price(id) ?? 0, bill = { vehicle: id, price, balance: economy.points };
+  // (Short of coins: ask() only says how many it takes and how many are
+  // missing; the page stays where it is.)
+  shop.ask("", "구매한 차량은 계속 보유합니다.", "BUY", () => {
     if (!economy.buyVehicle(id).ok) return;
     ui.setWallet(progress.credits);
     menus.setHomeCoins(progress.credits);
-    menus.showGarage(id);
-  });
+    menus.bought(id);
+    // (The new car's licence: suggested, never required.)
+    shop.ask(`${getVehicle(id).name} 구매 완료`, "LICENSE에서 이 차의 주행과 전용 아이템을 연습해 보세요. 연습하지 않아도 바로 플레이할 수 있습니다.", "LICENSE", () => {
+      if (menus.garage.hidden) openGarage();
+      menus.pickVehicle(id);
+      licencePage.show(id);
+    }, null, { cancel: "나중에" });
+  }, bill);
 }
-function vehicleRecords(id) {
-  const map = sim.stageMap;
-  if (!hasModes(map)) return [];
-  const st = progress.standardStatus(map);
-  const rows = STANDARD_MODES.map((md) => {
-    const done = (st.cleared?.[md.mode] || []).includes(id);
-    const best = progress.vehicleRecord(md.mission, id)?.bestScore;
-    return { label: md.label, value: done ? `✔ 클리어${best ? ` · ${best.toLocaleString("en-US")}` : ""}` : "—", done };
-  });
-  const chaos = progress.chaosRecord(map, id);
-  const c = chaos;
-  rows.push({ label: "CHAOS", value: c ? `최고 ${c.score.toLocaleString("en-US")}` : st.chaosUnlocked ? "—" : "🔒", done: !!c });
-  return rows;
-}
+const licencePage = new LicencePage({
+  state: (id) => carLicence(progress, id, economy.owns(id)),
+  onStart: (id, areas) => startPractice({ kind: "car", vehicle: id, areas }),
+  onBack: (id) => menus.pickVehicle(id),
+});
 const
   sim = new Simulation(mapLayout(startMap.id), {
     city: startMap.city,
@@ -208,7 +216,7 @@ stats.beginSession(session, { dev: devMode, device: profile, build: buildCommit 
 // the game.)
 function recordStats(how) {
   try {
-    if (!sim.started) return;
+    if (!sim.started || isLicenceRun(sim)) return; // (a practice is not a game)
     const result = how || resultOf(sim.result);
     if (!result) return;
     const score = sim.chaos ? Math.round(sim.chaos.score || 0) : sim.rush ? rushScore(sim) : null;
@@ -363,32 +371,38 @@ function missionNumber(id = sim.missionId) {
   return order.indexOf(id) + 1 || 1;
 }
 // The main screen: missions (the current one highlighted), coins, the car.
-function briefing() {
+function briefing({ exam = null } = {}) {
   ui.setMissionHud(sim, missionNumber());
   ui.setWallet(progress.credits);
   ui.overlay.hidden = true;
   menus.showHome({
-    missions: homeMaps(sim.mission.definition.stageMap ? { map: sim.mapId, mission: sim.missionId } : null, { status: (m) => progress.standardStatus(m), chaosBest: (m) => progress.chaosRecord(m) }),
-    training: trainingMissions(TRAINING_ORDER, (id) => progress.missionRecord(id)),
+    missions: homeMaps(sim.mission.definition.stageMap ? { map: sim.mapId, mission: sim.missionId } : null, { status: (m) => progress.standardStatus(m), chaosBest: (m) => progress.chaosRecord(m), licence: (mode) => modeLicence(progress, mode), exam: (mode) => EXAMS[mode].title }),
     current: sim.missionId,
     coins: progress.credits,
     vehicleId: progress.selectedVehicle,
     map: sim.stageMap,
+    exam,
   });
 }
 // Switch to (or restart) a mission and show its briefing. Never while a run
 // is being played.
 function chooseMission(id) {
   if (!renderer || state === "running") return;
-  // (CHAOS MODE is locked on a map until GOLD there: its first standard
-  // mode instead.)
-  if (getMission(id).chaosMode && !progress.chaosUnlocked(sim.stageMap)) id = STANDARD_MODES[0].mission;
+  // (A mode without its licence yet: CHAOS MODE instead.)
+  if (!modeOpen(progress, modeOfMission(id))) id = CHAOS_MISSION;
   newRun(id);
   progress.setLastMission(id);
   briefing();
 }
 // A fresh run of a mission, ready to start (seed: the same city again).
 function newRun(id, seed) {
+  // (Another game prepared while a practice was open, e.g. from the
+  // developer panel: the practice is over, and paid nothing.)
+  if (practice) {
+    practice = null;
+    menus.setPractice(false);
+    sim.runCoins = 0;
+  }
   payCoins(); // (a run left mid-way keeps what it collected)
   document.body.classList.remove("busted");
   sim.reset(id, progress.selectedVehicle, { seed });
@@ -410,6 +424,7 @@ function newRun(id, seed) {
 function restartRun() {
   if (state !== "paused" || !renderer) return;
   menus.hideOptions();
+  if (practice) return startPractice(practice);
   recordStats("restart");
   newRun(sim.missionId);
   ui.setMissionHud(sim, missionNumber());
@@ -421,17 +436,14 @@ function chooseMap(id) {
   if (!renderer || state === "running" || !isStageMap(id)) return;
   sim.stageMap = id;
   progress.setLastMap(id);
-  // (A map with the shared modes: CHAOS MODE once unlocked there, else the
-  // mode in play if it is one of them, else its first one; other maps:
-  // CITY CHAOS.)
+  // (A map with the shared modes: CHAOS MODE; other maps: CITY CHAOS.)
   if (!hasModes(id)) return chooseMission("cityChaos");
-  const def = sim.mission.definition;
-  chooseMission(progress.chaosUnlocked(id) ? CHAOS_MISSION : def.standard ? sim.missionId : STANDARD_MODES[0].mission);
+  chooseMission(CHAOS_MISSION);
 }
 // A mode card: that mission on that map.
 function chooseMapMission(map, id) {
   if (!renderer || state === "running" || !isStageMap(map)) return;
-  if (getMission(id).chaosMode && !progress.chaosUnlocked(map)) return;
+  if (!modeOpen(progress, modeOfMission(id))) return;
   sim.stageMap = map;
   progress.setLastMap(map);
   chooseMission(id);
@@ -546,6 +558,80 @@ function startGame() {
   menus.hideGarage();
   ui.hide();
 }
+// ---- licences: practice and exams (game/license.js) ----
+// The practice in play, or null: { kind: "car", vehicle, areas } |
+// { kind: "exam", mode, vehicle } | { kind: "practice", vehicle }, and
+// where it was started from (home: the mission prepared there).
+// Not a game: no pass game or bought item is used, nothing is recorded or
+// paid by it, the chosen car and mission stay as they were.
+let practice = null;
+function startPractice(want) {
+  if (!renderer || state === "running" || !economy.owns(want.vehicle)) return;
+  const home = practice?.home ?? sim.missionId;
+  if (!practice) payCoins(); // (a finished run's coins are already paid)
+  practice = { ...want, home };
+  licencePage.hide();
+  document.body.classList.remove("busted");
+  const id = want.kind === "car" ? CAR_LICENSE : want.kind === "exam" ? examId(want.mode) : PRACTICE;
+  sim.licenceAreas = want.areas;
+  sim.reset(id, want.vehicle);
+  renderer.setLayout(sim.layout);
+  renderer.attachLocations(sim);
+  renderer.reset();
+  ui.setMissionHud(sim);
+  audio.reset();
+  audio.unlock();
+  fullscreenOnStart();
+  result = null;
+  sim.start();
+  audio.setRunning(true);
+  state = "running";
+  input.clear();
+  menus.setPractice(true);
+  menus.hideHome();
+  menus.hideGarage();
+  ui.hide();
+}
+// Back to where it was started: the car's page, the mode list (that mode
+// chosen, or its exam), the title. The mission that was prepared there is
+// prepared again.
+function leavePractice() {
+  const { kind, vehicle, mode, home } = practice;
+  practice = null;
+  menus.setPractice(false);
+  sim.runCoins = 0;
+  audio.setRunning(false);
+  const mission = kind === "exam" ? STANDARD_MODES.find((m) => m.mode === mode).mission : home;
+  if (menus.page === "vehicle") menus.page = "missions";
+  if (kind === "exam") menus.page = "missions";
+  if (menus.page === "missions" || kind === "exam") menus.keepCar = kind === "exam" ? vehicle : null;
+  const locked = kind === "exam" && !modeOpen(progress, mode);
+  newRun(locked ? home : mission);
+  if (!locked && kind === "exam") progress.setLastMission(mission);
+  briefing({ exam: locked ? mission : null });
+  if (kind === "car") menus.reopenGarage(vehicle);
+}
+// A practice just ended (its last task done; an exam passed or failed).
+function finishPractice() {
+  const { kind, vehicle, mode, areas } = practice, now = Date.now();
+  const again = () => startPractice(practice);
+  document.body.classList.remove("busted", "playing");
+  if (kind === "car") {
+    const r = recordCarAreas(progress, vehicle, areas, now);
+    const left = AREAS.filter((a) => !carLicence(progress, vehicle)[a]);
+    const name = getVehicle(vehicle).name;
+    if (r.first) return licencePage.showDone({ title: "라이센스 취득!", kind: "CAR LICENSE", name, vehicle, at: now, text: `${name} 라이센스를 취득했습니다.`, ok: ["OK", leavePractice] });
+    if (left.length) return licencePage.showDone({ title: `${areas.map((a) => AREA_LABEL[a]).join(" · ")} 완료`, vehicle, text: `${left.map((a) => AREA_LABEL[a]).join(" · ")} 연습까지 마치면 라이센스를 취득합니다.`, ok: [`${AREA_LABEL[left[0]]} 연습`, () => startPractice({ ...practice, areas: left })], alt: ["나중에", leavePractice] });
+    return licencePage.showDone({ title: "연습 완료", vehicle, text: "언제든 다시 연습할 수 있습니다.", ok: ["OK", leavePractice], alt: ["다시 연습", again] });
+  }
+  const label = modeLabel(mode);
+  if (sim.result !== "success") return licencePage.showDone({ title: "한 번 더!", vehicle, text: `${EXAMS[mode].title} · 바로 다시 도전할 수 있습니다.`, ok: ["다시 도전", again], alt: ["나가기", leavePractice] });
+  const r = recordExam(progress, mode, now);
+  const paid = r.reward ? progress.pay(runKey(), "exam", r.reward) : 0;
+  ui.setWallet(progress.credits);
+  if (r.first) return licencePage.showDone({ title: "라이센스 취득!", kind: "MISSION LICENSE", name: label, vehicle, at: now, text: `${r.opened ? `${label} 모드가 열렸습니다. 모든 차량으로 플레이할 수 있습니다.` : `${label} 라이센스를 취득했습니다.`}${paid ? ` 첫 취득 보상 ${paid} 코인` : ""}`, ok: ["OK", leavePractice] });
+  licencePage.showDone({ title: "시험 통과", vehicle, text: "이미 취득한 라이센스입니다. 보상은 첫 취득 때만 지급됩니다.", ok: ["OK", leavePractice], alt: ["다시 도전", again] });
+}
 ui.start.addEventListener("click", startGame); // (RETRY on the result screen)
 // Vehicle select page: from the main screen (or a result screen), never
 // during a run. CONFIRM saves the car and goes back to the main screen
@@ -567,25 +653,34 @@ function confirmVehicle(id) {
   }
   startGame();
 }
+// Car page SELECT (from the title or the mission page): save the car, the
+// city rebuilt for it only when it changed; no run starts.
+function selectVehicle(id) {
+  if (state !== "ready" || !economy.owns(id)) return;
+  if (id !== progress.selectedVehicle) {
+    progress.selectVehicle(id);
+    newRun(sim.missionId);
+  }
+  briefing();
+}
 document.querySelector("#result-vehicle")?.addEventListener("click", openGarage);
 // Options popup: back to the main screen (after the confirmation): the
 // run ends, coins picked up so far are kept, no run is recorded.
 function exitToMain() {
   if (state !== "paused") return;
   menus.hideOptions();
+  if (practice) return leavePractice();
   recordStats("quit");
   audio.setRunning(false);
   menus.page = "missions";
   chooseMission(sim.missionId);
 }
 // Result NEXT: the next playable mission. On a map with the shared modes:
-// the next of its four modes, then CHAOS MODE only once unlocked there
-// (wrapping); other missions: the catalog's order. Straight to the vehicle
+// the next of its open modes, then CHAOS MODE (wrapping); other missions: the catalog's order. Straight to the vehicle
 // page with it.
 function nextPlayable(id = sim.missionId) {
   if (!hasModes(sim.mapId) || !getMission(id).stageMap) return nextMission(id, order);
-  const list = STANDARD_MODES.map((m) => m.mission);
-  if (progress.chaosUnlocked(sim.mapId)) list.push(CHAOS_MISSION);
+  const list = [...STANDARD_MODES.filter((m) => modeOpen(progress, m.mode)).map((m) => m.mission), CHAOS_MISSION];
   const k = list.indexOf(id);
   const next = list[(k + 1) % list.length];
   return next && next !== id ? next : null;
@@ -827,7 +922,9 @@ window.addEventListener("keydown", (e) => {
   // (In a run Escape is a pause key like P: game/input.js pauses and, when
   // paused, resumes. Answering it here too undid that pause at once.)
   if (e.code === "Escape" && !e.repeat && state !== "running" && state !== "paused") {
+    if (!document.querySelector("#license-done").hidden) return;
     if (!menus.options.hidden) menus.hideOptions();
+    else if (licencePage.open) licencePage.back();
     else if (!menus.garage.hidden) menus.hideGarage();
   }
   if (e.code === "KeyG" && !e.repeat && renderer) toggleGfx();
@@ -1088,9 +1185,9 @@ function frame(ms) {
           document.body.classList.add("busted");
           setTimeout(() => {
             if (state === "over" && sim.runNumber === run && sim.result)
-              finishRun();
+              practice ? finishPractice() : finishRun();
           }, 900);
-        } else finishRun();
+        } else practice ? finishPractice() : finishRun();
         break;
       }
     }
@@ -1110,6 +1207,7 @@ function frame(ms) {
     if (taken > (frame.taken || 0)) audio.voice("tone", 1, 988);
     frame.taken = taken;
   } else frame.taken = 0;
+  updateCoach(state === "ready" ? {} : sim, (mood) => audio.missionCue(mood === "ok" ? "clear" : "start"));
   ui.update(sim, renderer?.guidanceView);
   // (The banner's clock: real time while the game runs, unclamped by
   // MAX_DT so a slow device does not stretch a card.)
@@ -1204,6 +1302,8 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has("debug"))
     ads,
     ui,
     menus,
+    licencePage,
+    startPractice,
     chooseMission,
     chooseMap,
     chooseMapMission,

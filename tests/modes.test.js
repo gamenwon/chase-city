@@ -164,10 +164,10 @@ test("modes: CARGO RUN on DOWNTOWN and PORT: each package delivered to its own d
 });
 
 // --------------------------------------------- completion, trophies, unlock --
-test("progress: per map x mode x car records; BRONZE 1, SILVER 2, GOLD 4 (unlocks CHAOS), PLATINUM 20; each awarded once; saved", () => {
+test("progress: per map x mode x car records; BRONZE 1, SILVER 2, GOLD 4, PLATINUM 20; each awarded once; saved", () => {
   const store = memory();
   const p = new Progress(store);
-  assert.equal(p.chaosUnlocked("downtown"), false);
+  for (const map of ["downtown", "port"]) assert.equal(p.chaosUnlocked(map), true, "CHAOS MODE is open from the start");
   assert.deepEqual(p.recordStandard("downtown", "coin", "starter").trophies, ["bronze"]);
   assert.deepEqual(p.recordStandard("downtown", "coin", "mini").trophies, [], "same mode, other car: no new trophy");
   assert.deepEqual(p.recordStandard("downtown", "coin", "starter").trophies, [], "a repeat awards nothing");
@@ -175,18 +175,14 @@ test("progress: per map x mode x car records; BRONZE 1, SILVER 2, GOLD 4 (unlock
   assert.equal(p.standardStatus("downtown").distinct, 2);
   assert.equal(p.standardStatus("port").distinct, 0, "tracked per map");
   assert.deepEqual(p.recordStandard("downtown", "escape", "super").trophies, []);
-  assert.equal(p.chaosUnlocked("downtown"), false, "3/4: still locked");
   assert.deepEqual(p.recordStandard("downtown", "cargo", "armored").trophies, ["gold"]);
-  assert.equal(p.chaosUnlocked("downtown"), true, "GOLD opens CHAOS MODE on that map");
-  assert.equal(p.chaosUnlocked("port"), false, "and only there");
   // PLATINUM: all four with all five cars.
   let plat = [];
   for (const m of MODE_IDS) for (const v of PLAYER_LINEUP) plat.push(...p.recordStandard("downtown", m, v).trophies);
   assert.deepEqual(plat, ["platinum"]);
   assert.equal(p.standardStatus("downtown").pairs, 20);
-  // Saved: a new session reads the same; CHAOS stays open.
+  // Saved: a new session reads the same.
   const q = new Progress(store);
-  assert.equal(q.chaosUnlocked("downtown"), true);
   assert.deepEqual(q.standardStatus("downtown").trophies.filter((t) => t.earned).map((t) => t.id), ["bronze", "silver", "gold", "platinum"]);
   assert.equal(q.pendingTrophyRewards().length, 4, "future reward hooks recorded, unpaid");
   // An old save (before these fields) still loads.
@@ -202,22 +198,13 @@ test("progress: per map x mode x car records; BRONZE 1, SILVER 2, GOLD 4 (unlock
   assert.deepEqual(r.recordStandard("port", "escape", "starter").trophies, ["bronze"]);
 });
 
-test("progress: the developer override opens CHAOS MODE everywhere; off, it is locked again", () => {
-  const p = new Progress(memory());
-  assert.equal(p.chaosUnlocked("port"), false);
-  DEV_CONFIG.unlockChaos = true;
-  try {
-    assert.equal(p.chaosUnlocked("port"), true);
-  } finally {
-    DEV_CONFIG.unlockChaos = false;
-  }
-  assert.equal(p.chaosUnlocked("port"), false);
+test("trophies: only what was cleared; none unlocks anything", () => {
   assert.deepEqual(trophiesFor({}), []);
   assert.equal(mapCompletion({ coin: { starter: 1 } }).distinct, 1);
-  assert.equal(TROPHIES.find((t) => t.id === "platinum").unlocks, undefined, "PLATINUM unlocks nothing");
+  assert.ok(TROPHIES.every((t) => t.unlocks === undefined));
 });
 
-test("main screen: per map the four modes and CHAOS MODE, locked with its progress until GOLD", () => {
+test("main screen: per map the four modes and CHAOS MODE; a mode without its licence says what its exam is, CHAOS MODE is always open", () => {
   const p = new Progress(memory());
   p.recordStandard("downtown", "coin", "starter");
   p.recordStandard("downtown", "target", "starter");
@@ -226,14 +213,15 @@ test("main screen: per map the four modes and CHAOS MODE, locked with its progre
   assert.deepEqual(dt.map((c) => c.kind), ["map", "mode", "mode", "mode", "mode", "chaos"]);
   assert.deepEqual(dt.filter((c) => c.kind === "mode").map((c) => c.mission), ["coinRush", "cargoRun", "survival60", "targetHunt"]);
   const chaos = dt.find((c) => c.kind === "chaos");
-  assert.equal(chaos.enabled, false);
-  assert.match(chaos.lockedMeta, /2\/4/);
+  assert.equal(chaos.enabled, true);
+  const locked = homeMaps(null, { licence: (m) => (m === "cargo" ? "locked" : "open"), exam: () => "시험 내용" }).filter((c) => c.locked);
+  assert.deepEqual([...new Set(locked.map((c) => c.mission))], ["cargoRun"]);
+  assert.ok(locked.every((c) => c.enabled && /시험 내용/.test(c.lockedMeta)), "still chosen by a tap: START is its exam");
   assert.equal(dt.find((c) => c.mission === "coinRush").current, true);
   assert.equal(dt.find((c) => c.mission === "coinRush").done, true);
   for (const m of ["escape", "cargo"]) p.recordStandard("downtown", m, "mini");
   const again = homeMaps(null, { status: (m) => p.standardStatus(m), chaosBest: () => null });
-  assert.equal(again.find((c) => c.map === "downtown" && c.kind === "chaos").enabled, true);
-  assert.equal(again.find((c) => c.map === "port" && c.kind === "chaos").enabled, false);
+  assert.ok(again.filter((c) => c.kind === "chaos").every((c) => c.enabled));
   assert.ok(again.some((c) => c.map === "mine" && c.kind === "map"), "DESERT MINE keeps its card");
 });
 

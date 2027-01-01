@@ -10,7 +10,6 @@
 // guarded, and the game then simply keeps progress for the session.
 
 import { MODE_IDS, TROPHIES, TROPHY_REWARDS, trophiesFor, mapCompletion } from "./modes.js";
-import { DEV_CONFIG } from "./dev-config.js";
 
 const KEY = "chase-city-progress";
 // Developer mode (?dev) keeps its own save under this key: what the
@@ -221,10 +220,10 @@ export class Progress {
       chaosUnlocked: this.chaosUnlocked(mapId),
     };
   }
-  // GOLD on that map (or the developer override) opens CHAOS MODE there.
-  chaosUnlocked(mapId) {
-    if (DEV_CONFIG.unlockChaos) return true;
-    return !!this.data.trophies[mapId]?.gold;
+  // CHAOS MODE is open on every map from the start (it was GOLD's reward
+  // up to R10; the four standard modes have their licences: license.js).
+  chaosUnlocked() {
+    return true;
   }
   // Trophies whose future reward has not been paid (the hook a later shop
   // or points version reads; nothing pays them now).

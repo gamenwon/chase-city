@@ -16,7 +16,7 @@ test("registry: training, MAP 01 downtown, MAP 02 port city, then announced maps
   assert.deepEqual(STAGE_MAPS.slice(0, 2), ["downtown", "port"]);
   assert.ok(!MAPS.training.stage, "training is not a main stage (its own tab)");
   // (V2.0) Each map's header, its four standard modes, then its CHAOS
-  // MODE (locked until GOLD); maps without the modes keep their own cards.
+  // MODE (always open); maps without the modes keep their own cards.
   const cards = homeMaps({ map: "downtown", mission: "coinRush" });
   assert.deepEqual(cards.slice(0, 12).map((c) => `${c.map}:${c.kind === "map" ? "map" : c.mission}`), [
     "downtown:map", "downtown:coinRush", "downtown:cargoRun", "downtown:survival60", "downtown:targetHunt", "downtown:chaosMode",
@@ -25,7 +25,7 @@ test("registry: training, MAP 01 downtown, MAP 02 port city, then announced maps
   assert.equal(cards[1].current, true);
   assert.deepEqual(cards.slice(0, 12).map((c) => c.number), ["01", "01-A", "01-B", "01-C", "01-D", "01-X", "02", "02-A", "02-B", "02-C", "02-D", "02-X"]);
   for (const c of cards) if (c.kind === "map") assert.equal(c.enabled, !!MAPS[c.map].ready);
-  assert.ok(cards.filter((c) => c.kind === "chaos").every((c) => !c.enabled), "CHAOS MODE locked on a fresh save");
+  assert.ok(cards.filter((c) => c.kind === "chaos").every((c) => c.enabled), "CHAOS MODE is open on a fresh save");
 });
 
 test("each run loads only its map; CITY CHAOS follows the chosen stage map; training keeps its own", () => {

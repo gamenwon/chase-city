@@ -435,9 +435,9 @@ export function mountDevPanel(hooks) {
     accountRows = [
       accInfo,
       el("div", { class: "dev-row" },
-        el("button", { type: "button", class: "dev-wide", text: "전체 잠금 해제 (차량 전부 보유 + 모든 맵 CHAOS MODE)", onclick: () => {
+        el("button", { type: "button", class: "dev-wide", text: "전체 잠금 해제 (차량 전부 보유 + 모든 모드)", onclick: () => {
           const r = devUnlockAll(acc.progress);
-          after(r, r.ok ? `전체 잠금 해제: 차량 ${r.vehicles}대 보유${r.added.length ? ` (+${r.added.join(", ")})` : ""}, CHAOS MODE 해금` : "");
+          after(r, r.ok ? `전체 잠금 해제: 차량 ${r.vehicles}대 보유${r.added.length ? ` (+${r.added.join(", ")})` : ""}, 모든 모드 해금` : "");
         } }),
         giveCar,
         el("button", { type: "button", text: "무료 지급 + 선택", onclick: () => {
