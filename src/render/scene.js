@@ -535,6 +535,8 @@ export class CityRenderer {
     this.wreckRenderer?.setFleet(fleet);
     this.heli?.setFleet(fleet, fleet?.heli);
     this.locations?.setFleet(fleet);
+    // (13th round: the boss too, once its LOW model is in.)
+    this.destroyerView?.setModel(fleet && this.bossLow ? () => buildLow("boss", { env: this.gfx.env, night: this.tod === "night" }) : null);
     this.dropPolice();
   }
   addPoliceCar() {

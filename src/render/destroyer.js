@@ -90,10 +90,28 @@ export class DestroyerRenderer {
     const want = gfx?.on ? gfx : null;
     if (want === this.gfx) return;
     this.gfx = want;
+    this.swapModel();
+  }
+  // 13th round (integration): the boss in the new LOW look (render/vehicles,
+  // make: () => model), or null for the earlier truck. Look only: its size,
+  // speed and collisions are the game's own. The scorch patches are placed
+  // again on the new body.
+  setModel(make) {
+    if ((make || null) === (this.make || null)) return;
+    this.make = make || null;
+    this.swapModel(true);
+  }
+  swapModel(redamage = false) {
     const old = this.car;
-    this.car = want ? want.model(destroyerTruck) : destroyerTruck();
+    this.car = this.make ? this.make() : this.gfx ? this.gfx.model(destroyerTruck) : destroyerTruck();
     this.car.visible = old.visible;
     old.remove(this.dmg);
+    if (redamage) {
+      const shown = this.dmg.visible;
+      this.dmg.clear();
+      this.buildDamage();
+      this.dmg.visible = shown;
+    }
     this.car.add(this.dmg);
     this.car.position.copy(old.position);
     this.car.rotation.copy(old.rotation);

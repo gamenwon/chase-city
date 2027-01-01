@@ -14,8 +14,11 @@
 import * as THREE from "three";
 import { ConvexGeometry } from "three/addons/geometries/ConvexGeometry.js";
 import { add, bakeVehicle, scaled, coloredGeometry, CAR_SCALE } from "./kit.js";
-// (Art polish: the player cars and the patrol car now come from here; the
-// tall-cabin versions below stay for reference and quick rollback.)
+// (Art polish proposal: B's player cars and patrol car. 13th round
+// integration: the vehicle models are C's (render/vehicles, render/fleet);
+// these stay, as PLAYER_MODELS_V20B and policeCarV20B, to compare. The
+// game's fallback - the look before the new models load, and ?cars=classic -
+// is the earlier set below.)
 import { coupeV20, supercarV20, miniV20, monsterV20, armoredV20, patrolV20 } from "./cars-v20.js";
 
 export const GLASS = 0x2a74c8;
@@ -531,10 +534,11 @@ export function supercar() {
 // ============================================================ POLICE UNITS
 // Standard police car: black-and-white, extremely tall cabin, short nose
 // and tail, angular grille, red/blue light bar, door badge and POLICE.
-export function policeCar() {
+export function policeCarV20B() {
   return patrolV20();
 }
-export function policeCarClassic() {
+export const policeCarClassic = () => policeCar();
+export function policeCar() {
   // Classic black-and-white: hood, trunk, nose and tail black; the doors
   // (a white panel along each side between the axles) and the cabin and
   // roof white.
@@ -1184,8 +1188,9 @@ export const TRAFFIC_TYPES = Object.freeze({ city: cityCar, compact: compactCar,
 export const PORT_TRAFFIC = Object.freeze(["harbourTruck", "fishTruck", "flatbed", "barrelTruck", "harbourUtility"]);
 
 // The five player cars of the evaluation lineup (ids as in vehicles.js).
-export const PLAYER_MODELS = Object.freeze({ starter: coupeV20, super: supercarV20, mini: miniV20, monster: monsterV20, armored: armoredV20 });
-export const PLAYER_MODELS_CLASSIC = Object.freeze({ starter: coupe, super: supercar, mini: miniCar, monster: monsterTruck, armored: armoredTruck });
+export const PLAYER_MODELS = Object.freeze({ starter: coupe, super: supercar, mini: miniCar, monster: monsterTruck, armored: armoredTruck });
+export const PLAYER_MODELS_CLASSIC = PLAYER_MODELS;
+export const PLAYER_MODELS_V20B = Object.freeze({ starter: coupeV20, super: supercarV20, mini: miniV20, monster: monsterV20, armored: armoredV20 });
 // Civilian types as single bakeable groups for previews.
 export function civilian(type) {
   const g = TRAFFIC_TYPES[type]();

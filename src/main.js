@@ -345,6 +345,7 @@ function setHint(mode, remember = true) {
     });
   }
 }
+const CLASSIC_CARS = params.get("cars") === "classic";
 try {
   renderer = new CityRenderer(document.querySelector("#game"), sim.layout, {
     mobile,
@@ -353,12 +354,25 @@ try {
     // G key switches it at any time (before/after in the same frame).
     // (Evaluation test build: on by default, ?gfx=off starts without.)
     gfx: params.get("gfx") !== "off",
-    // Vehicle polish review: a proposed STARTER look (render/vehicles).
-    starter: params.get("starter"),
+    // Vehicle models (13th round, integration): the new in-game LOW models
+    // (render/vehicles) by default; ?cars=classic draws the earlier models
+    // (kept to compare and to roll back). ?starter= still picks a review
+    // look. Looks only: sizes, speeds and collisions are the game's own.
+    starter: CLASSIC_CARS ? null : params.get("starter") ?? "retro",
     // Car size / camera review: A, B or C (render/view-test.js).
     viewTest: params.get("viewtest"),
   });
   sim.cameraRig = renderer.cameraRig;
+  // (13th round: the police, traffic, wrecks, carriers and targets in the
+  // new LOW look too, once their files are in; the earlier cars until then.)
+  if (!CLASSIC_CARS)
+    import("./render/fleet/fleet.js")
+      .then(({ Fleet }) => Promise.all([Fleet.load(renderer.gfx.vehicleMats), import("./render/vehicles/low.js").then((L) => L.loadLow("boss"))]))
+      .then(([fleet]) => {
+        renderer.bossLow = true;
+        renderer.setFleet(fleet);
+      })
+      .catch((error) => console.warn("[CHASE CITY] fleet look", error));
   // The facility locations and their destruction (render/scene.js).
   renderer.attachLocations(sim);
   sim.cameraRig.update(sim.player, 0);

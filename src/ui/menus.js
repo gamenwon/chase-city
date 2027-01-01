@@ -30,6 +30,7 @@ import { STANDARD_MODES, TROPHIES, CHAOS_MISSION, hasModes } from "../game/modes
 import { ITEMS } from "../game/items.js";
 import { slotsFor } from "../game/abilities.js";
 import { icon, fillIcons } from "./icons.js";
+import { vehicleImage } from "../render/vehicles/images.js";
 
 // The confirmation's words per action (main screen / restart).
 export const CONFIRMS = Object.freeze({
@@ -59,7 +60,9 @@ const MAP_ART = new Set(["downtown", "port"]);
 const num = (n) => Math.round(n).toLocaleString("ko-KR");
 // (Keyboard focus for keyboards only: on a touch screen it draws a ring.)
 const focus = (el) => !matchMedia("(pointer: coarse)").matches && el.focus({ preventScroll: true });
-const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
+// (13th round: C's pictures, rendered from the HIGH display models -
+// render/vehicles/images.js. The art-polish pictures stay in public/vehicles.)
+const thumb = (id) => vehicleImage(id, "card");
 // A licence button's words: the picture, LICENSE, its state.
 export const LICENSE_STATE = Object.freeze({ locked: "잠금", none: "미취득", open: "미취득", earned: "취득 완료" });
 const licenseLabel = (state) => `${icon(state === "locked" ? "lock" : "license")}<span>LICENSE<small data-state="${state}">${LICENSE_STATE[state] || ""}</small></span>`;
@@ -343,6 +346,8 @@ export class Menus {
     const v = getVehicle(id), owned = !this.economy || this.economy.owns(id);
     $("home-vehicle-name").textContent = v.name;
     $("home-vehicle-class").textContent = VEHICLE_CLASS[id] || v.name;
+    // (The big picture: the same view at full size.)
+    $("home-vehicle-img").srcset = `${thumb(id)} 480w, ${vehicleImage(id, "front34")} 1600w`;
     $("home-vehicle-img").src = thumb(id);
     $("home-vehicle").classList.toggle("locked", !owned);
     $("home-dots").replaceChildren(...PLAYER_LINEUP.map((c) => Object.assign(document.createElement("i"), { className: c === id ? "on" : "" })));

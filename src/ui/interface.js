@@ -6,6 +6,7 @@ import { destructionCap } from "../game/coins.js";
 import { formatTime } from "./format.js";
 import { objectiveView, finalSeconds } from "./objective.js";
 import { SLOT_ORDER, itemView, ITEMS } from "../game/items.js";
+import { vehicleImage } from "../render/vehicles/images.js";
 
 // The third slot is the car's own item: its icon, name and colour (the
 // buttons are rebuilt from this when the car changes; style.css colours).
@@ -569,7 +570,7 @@ export class Interface {
   resultArt(sim) {
     this.overlay.dataset.result = sim.result === "success" ? "clear" : "fail";
     const car = document.getElementById("res-car");
-    if (car) car.src = `${import.meta.env.BASE_URL}vehicles/${sim.vehicleId}.webp`;
+    if (car) car.src = vehicleImage(sim.vehicleId, "card");
   }
   // COIN RUSH result: success or why it failed, the score, BIG COINS of
   // the five, the clear time, the car, that car's best (and a new record).

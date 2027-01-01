@@ -10,6 +10,7 @@ import { ITEMS } from "../game/items.js";
 import { getVehicle } from "../game/vehicles.js";
 import { DEV_CONFIG } from "../game/dev-config.js";
 import { icon } from "./icons.js";
+import { vehicleImage } from "../render/vehicles/images.js";
 
 const $ = (id) => document.getElementById(id);
 const P = (n) => `${Math.round(n).toLocaleString("ko-KR")}P`;
@@ -19,7 +20,9 @@ const CLASS = { starter: "COUPE", super: "SUPER", mini: "MINI", monster: "MONSTE
 const N = (n) => Math.round(n).toLocaleString("ko-KR");
 const COIN = '<i class="coin-icon" aria-hidden="true"></i>';
 const KIND_ICON = { repair: "wrench", shield: "shield", exclusive: "star" };
-const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
+// (13th round: C's pictures, rendered from the HIGH display models -
+// render/vehicles/images.js. The art-polish pictures stay in public/vehicles.)
+const thumb = (id) => vehicleImage(id, "card");
 
 // The pretend ad: a popup with a progress bar; closing it early gives
 // nothing.

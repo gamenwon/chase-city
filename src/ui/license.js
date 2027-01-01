@@ -10,9 +10,12 @@
 import { AREAS, AREA_LABEL, COURSES, courseTitles, licenceView } from "../game/license.js";
 import { icon } from "./icons.js";
 import { VEHICLE_CLASS, LICENSE_STATE } from "./menus.js";
+import { vehicleImage } from "../render/vehicles/images.js";
 
 const $ = (id) => document.getElementById(id);
-const thumb = (id) => `${import.meta.env.BASE_URL}vehicles/${id}.webp`;
+// (13th round: C's pictures, rendered from the HIGH display models -
+// render/vehicles/images.js. The art-polish pictures stay in public/vehicles.)
+const thumb = (id) => vehicleImage(id, "card");
 const day = (ms) => {
   const d = new Date(ms);
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
