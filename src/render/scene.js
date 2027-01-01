@@ -73,6 +73,8 @@ export class CityRenderer {
     // (Phones: the view stops at the city edge plus a strip of outskirts.)
     if (layout.generated !== false) this.cameraRig.bounds = (layout.raster?.half ?? CITY_HALF) + 8;
     this.camera = this.cameraRig.camera;
+    // (13th round: the look-ahead, drawn only; ?cam=classic without it.)
+    this.cameraRig.lookAhead = options.lookAhead !== false;
     // Clear, warm sun with readable shadows; neutral fill.
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x5f5a58, 1.35);
     this.scene.add(this.hemi);
@@ -196,7 +198,7 @@ export class CityRenderer {
     this.heli = new HelicopterRenderer(this.scene);
     this.coins = new CoinRenderer(this.scene);
     this.repairs = new RepairRenderer(this.scene);
-    if (options.viewTest) this.setViewTest(options.viewTest);
+    if (options.viewTest || this.cameraRig.lookAhead) this.setViewTest(options.viewTest);
     this.chaos = new ChaosRenderer(this.scene);
     this.overpass.setLayout(layout);
     // V2.1 destructible low-rise buildings (wall cells).
@@ -409,7 +411,7 @@ export class CityRenderer {
   // game's (cameraRig.camera), which the rules go on using.
   setViewTest(id) {
     setLook(id);
-    this.camera = look.zoom === 1 ? this.cameraRig.camera : (this.zoomed ||= new THREE.PerspectiveCamera());
+    this.camera = look.zoom === 1 && !this.cameraRig.lookAhead ? this.cameraRig.camera : (this.zoomed ||= new THREE.PerspectiveCamera());
     this.cameraRig.viewZoom = look.zoom;
     this.safeKey = null; // (the HUD-free area read again)
     this.measureSafeArea(true);
@@ -420,6 +422,7 @@ export class CityRenderer {
     const c = this.cameraRig.camera;
     if (this.camera === c) return;
     this.camera.copy(c, false);
+    this.camera.position.add(this.cameraRig.drawOffset);
     this.camera.zoom = c.zoom * look.zoom;
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld(true);

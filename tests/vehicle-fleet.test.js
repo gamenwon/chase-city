@@ -42,7 +42,15 @@ test("parked vehicles: new look and back, same places, same stages", () => {
   s.reset(), assert.deepEqual([on(old), s.list[0].x], [2, 1]);
   assert.ok(Math.max(...soot(box(), 2).attributes.aSoot.array) < 0.5, "burnt");
 });
-test("the game itself sets no fleet: off until it is approved", () => {
-  assert.doesNotMatch(read("main.js"), /setFleet|fleet\/fleet/);
+// 13th round (integration, the user's decision): the game draws the new
+// fleet by default, ?cars=classic the earlier cars. Still: the fleet's code
+// is fetched only when it is used (main.js imports it lazily, scene.js never
+// statically), and the classic switch is there.
+test("the game sets the fleet lazily, by default; ?cars=classic keeps the earlier cars", () => {
+  const main = read("main.js");
+  assert.match(main, /import\("\.\/render\/fleet\/fleet\.js"\)/, "a lazy import");
+  assert.doesNotMatch(main, /^import .*fleet\/fleet/m, "never a static import");
+  assert.match(main, /params\.get\("cars"\) === "classic"/);
+  assert.match(main, /if \(!CLASSIC_CARS\)\s*import\("\.\/render\/fleet/);
   assert.doesNotMatch(read("render/scene.js"), /from "\.\/fleet\/fleet\.js"/);
 });

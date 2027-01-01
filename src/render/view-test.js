@@ -11,6 +11,8 @@ export const VIEW_TESTS = Object.freeze({
   A: Object.freeze({ car: 1, zoom: 1 }), // as it is
   B: Object.freeze({ car: 1.25, zoom: 1 }),
   C: Object.freeze({ car: 1.15, zoom: 1.1 }),
+  // 13th round (integration): phones' default, with the look-ahead camera.
+  R13: Object.freeze({ car: 1, zoom: 1.2 }),
 });
 // The look now in use, read by everything that draws a vehicle.
 export const look = { ...VIEW_TESTS.A };

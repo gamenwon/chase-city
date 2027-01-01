@@ -1,5 +1,13 @@
 import * as THREE from "three";
 import { segmentHitsBuilding } from "./occlusion.js";
+// 13th round look-ahead (phones), see aheadOffset. rest / x / y: the car's
+// place on the drawn screen (NDC, -1..1; y up) at rest and how far from the
+// middle, against the heading, at `full` m/s and over.
+export const AHEAD = Object.freeze({ rest: [0, -0.2], x: 0.5, y: 0.6, minSpeed: 4, full: 30, ease: 2.2, turnRate: 4, turnSlow: 1.5 });
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 export class ChaseCamera {
   constructor(width = 1100, height = 740) {
     this.camera = new THREE.PerspectiveCamera(43, width / height, 0.1, 350);
@@ -16,6 +24,18 @@ export class ChaseCamera {
     this.ray = new THREE.Vector3();
     this.safeStats = { corrections: 0, hard: 0 };
     this.viewZoom = 1; // (how much closer the drawn picture is: view-test.js)
+    // 13th round: look-ahead by direction and speed (phones). The car's
+    // place on the DRAWN screen (NDC) eases away from its heading, so the
+    // road ahead gets the room; at rest the old framing (a little below the
+    // middle). lookAhead false: the earlier camera (?cam=classic).
+    this.lookAhead = true;
+    this.heading = new THREE.Vector3(0, 0, -1);
+    this.aim = new THREE.Vector2(0, NaN);
+    this.aimWant = new THREE.Vector2();
+    // The drawn view = the rules' view moved by drawOffset (scene.js).
+    // The rules (police just out of sight, spawns, what is hidden) keep the
+    // view as it was, so a run plays the same with either camera.
+    this.drawOffset = new THREE.Vector3();
     this.resize(width, height);
   }
   // Screen rectangle (CSS px from the top left) free of HUD, for a screen
@@ -87,7 +107,10 @@ export class ChaseCamera {
   }
   // Where the car is on screen (NDC -1..1, and CSS px when known).
   playerScreen(player) {
-    const c = this.ndc.set(player.x, (player.y || 0) + (player.climbY || 0) + 1, player.z).project(this.camera);
+    const cam = this.camera;
+    cam.position.add(this.drawOffset), cam.updateMatrixWorld(true);
+    const c = this.ndc.set(player.x, (player.y || 0) + (player.climbY || 0) + 1, player.z).project(cam);
+    cam.position.sub(this.drawOffset), cam.updateMatrixWorld(true);
     (c.x *= this.viewZoom), (c.y *= this.viewZoom);
     const px = this.safe?.px;
     return { x: c.x, y: c.y, ...(px ? { px: ((c.x + 1) / 2) * px.width, py: ((1 - c.y) / 2) * px.height } : {}) };
@@ -142,6 +165,9 @@ export class ChaseCamera {
   reset() {
     this.follow.set(0, 0, 8);
     this.lead.set(0, 0, 0);
+    this.aim.set(0, NaN);
+    this.headingAngle = NaN;
+    this.drawOffset.set(0, 0, 0);
     this.safeOffset.set(0, 0, 0);
     this.shake = 0;
   }
@@ -186,10 +212,18 @@ export class ChaseCamera {
       this.camera.lookAt(this.follow.x, this.follow.y, this.follow.z - 6);
       this.camera.updateMatrixWorld(true);
       this.applySafeArea(player, dt);
+      this.drawOffset.set(0, 0, 0);
       return;
     }
-    // Phones: a short look-ahead along the car's motion.
     const sp = Math.hypot(player.vx || 0, player.vz || 0);
+    // 13th round: the DRAWN view's middle (look-ahead), worked out first;
+    // the rules' view below stays as it was.
+    let ax = 0, az = 0;
+    if (this.lookAhead) {
+      const o = this.aheadOffset(player, sp, dt);
+      (ax = this.follow.x + o.x), (az = this.follow.z + o.z);
+    }
+    // Phones: a short look-ahead along the car's motion.
     const k = (Math.min(1, sp / 24) * this.leadMax) / (sp || 1);
     this.point.set((player.vx || 0) * k, 0, (player.vz || 0) * k);
     this.lead.lerp(this.point, dt ? 1 - Math.exp(-dt * 1.6) : 1);
@@ -211,12 +245,77 @@ export class ChaseCamera {
       };
       fx = clampAxis(fx, f.minX, f.maxX, (f.maxX - f.minX) * 0.2);
       fz = clampAxis(fz, f.minZ, f.maxZ, (f.maxZ - f.minZ) * 0.2, 28);
+      if (this.lookAhead) {
+        // (The drawn view has the look of the ground the zoom leaves on
+        // screen: the same stop, a little less tight.)
+        ax = clampAxis(ax, f.minX, f.maxX, (f.maxX - f.minX) * 0.3);
+        az = clampAxis(az, f.minZ, f.maxZ, (f.maxZ - f.minZ) * 0.3, 28);
+      }
     }
     const d = this.distance;
     this.camera.position.set(fx + 26 * d, 64 * d + this.follow.y, fz + 40 * d);
     this.camera.lookAt(fx, this.follow.y, fz);
     this.camera.updateMatrixWorld(true);
     this.applySafeArea(player, dt);
+    // What the drawn view adds to the rules' (same angle: a move only).
+    const P = this.camera.position;
+    if (this.lookAhead) this.drawOffset.set(ax + 26 * d - P.x, 64 * d + this.follow.y - P.y, az + 40 * d - P.z);
+    else this.drawOffset.set(0, 0, 0);
+  }
+  // 13th round: where the view's middle goes (x, z from the followed
+  // point) so the car stands at `aim` on the drawn screen. The aim: at rest
+  // AHEAD.rest (a little below the middle, as before); with speed it moves
+  // away from the heading as seen on screen, up to AHEAD.x / AHEAD.y (NDC)
+  // at AHEAD.full m/s - the faster, the more road ahead. It eases there
+  // (AHEAD.ease per s; slower still while the heading swings round, so a
+  // sharp turn or a U-turn glides the car across instead of jumping).
+  // Drawing only (drawOffset): nothing the rules see changes.
+  aheadOffset(player, sp, dt) {
+    const A = AHEAD, cam = this.camera, d = this.distance, z = this.viewZoom || 1;
+    // The heading, smoothed as an angle (so a full reverse turns round
+    // too), ignored when crawling: a reverse or a bump.
+    if (sp > A.minSpeed) {
+      const want = Math.atan2(player.vx, player.vz);
+      if (!Number.isFinite(this.headingAngle)) this.headingAngle = want;
+      let diff = want - this.headingAngle;
+      diff -= Math.round(diff / (2 * Math.PI)) * 2 * Math.PI;
+      this.turning = Math.abs(diff) / Math.PI; // 0 straight .. 1 reversed
+      this.headingAngle += diff * (dt ? 1 - Math.exp(-dt * A.turnRate) : 1);
+      this.heading.set(Math.sin(this.headingAngle), 0, Math.cos(this.headingAngle));
+    }
+    // The heading on screen: from a view placed on the car (as it will be).
+    const f = this.follow;
+    cam.position.set(f.x + 26 * d, 64 * d + f.y, f.z + 40 * d);
+    cam.lookAt(f.x, f.y, f.z);
+    cam.updateMatrixWorld(true);
+    const a = this.ndc.set(f.x, f.y, f.z).project(cam), ax = a.x, ay = a.y;
+    const b = this.ray.set(f.x + this.heading.x * 10, f.y, f.z + this.heading.z * 10).project(cam);
+    // (In screen pixels, not NDC, so a diagonal is a diagonal.)
+    let hx = (b.x - ax) * cam.aspect, hy = b.y - ay;
+    const hl = Math.hypot(hx, hy) || 1;
+    (hx /= hl), (hy /= hl);
+    const k = smooth(A.minSpeed, A.full, sp);
+    // Against the heading, inside the box (the drawn screen's NDC).
+    const wx = A.rest[0] * (1 - k) - hx * A.x * k, wy = A.rest[1] * (1 - k) - hy * A.y * k;
+    this.aimWant.set(wx, wy);
+    // (Inside the HUD-free part of the screen, with room for the car.)
+    const S = this.safe;
+    if (S) {
+      const l = S.left * z + 0.2, r = S.right * z - 0.2, b = S.bottom * z + 0.16, t = S.top * z - 0.16;
+      if (r > l) this.aimWant.x = Math.min(r, Math.max(l, wx));
+      if (t > b) this.aimWant.y = Math.min(t, Math.max(b, wy));
+    }
+    if (Number.isNaN(this.aim.y)) this.aim.copy(this.aimWant);
+    const rate = A.ease / (1 + A.turnSlow * (this.turning || 0));
+    this.aim.lerp(this.aimWant, dt ? 1 - Math.exp(-dt * rate) : 1);
+    // The ground point that must be at the screen's middle for the car to
+    // stand at aim: the car's own height plane, unprojected.
+    const v = this.ray.set(this.aim.x / z, this.aim.y / z, 0.5).unproject(cam).sub(cam.position);
+    if (Math.abs(v.y) < 1e-6) return this.point.set(0, 0, 0);
+    // (The car itself, not the lagging followed point, goes to aim: the
+    // aim's easing is the smoothing.)
+    const t = (f.y - cam.position.y) / v.y;
+    return this.point.set(player.x - (cam.position.x + v.x * t), 0, player.z - (cam.position.z + v.z * t));
   }
   visible(point, entries, player = null) {
     const target = { x: point.x, y: point.y ?? 1.1, z: point.z };

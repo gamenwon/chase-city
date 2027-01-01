@@ -346,6 +346,7 @@ function setHint(mode, remember = true) {
   }
 }
 const CLASSIC_CARS = params.get("cars") === "classic";
+const CLASSIC_CAM = params.get("cam") === "classic";
 try {
   renderer = new CityRenderer(document.querySelector("#game"), sim.layout, {
     mobile,
@@ -360,7 +361,11 @@ try {
     // look. Looks only: sizes, speeds and collisions are the game's own.
     starter: CLASSIC_CARS ? null : params.get("starter") ?? "retro",
     // Car size / camera review: A, B or C (render/view-test.js).
-    viewTest: params.get("viewtest"),
+    // (13th round: phones draw the picture 120 % closer, cars at their
+    // own size - "R13" - with the look-ahead camera; ?cam=classic the
+    // camera before it, at 100 %.)
+    viewTest: params.get("viewtest") ?? (CLASSIC_CAM || Math.min(innerWidth, innerHeight) >= 600 ? null : "R13"),
+    lookAhead: !CLASSIC_CAM,
   });
   sim.cameraRig = renderer.cameraRig;
   // (13th round: the police, traffic, wrecks, carriers and targets in the
