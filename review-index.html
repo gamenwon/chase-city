@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>CRASH &amp; DASH 그래픽 검수</title>
+<style>
+  :root { --ink: #14121a; --text: #f6f2ea; --dim: #b6b0c2; --hot: #ff2f7d; --cool: #23e0ff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--ink); overflow: hidden; }
+  body { display: flex; flex-direction: column; font: 700 14px/1.3 system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: var(--text); }
+  nav { display: flex; overflow-x: auto; gap: 4px; padding: env(safe-area-inset-top) 10px 0; }
+  button { min-height: 44px; flex: none; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--dim); font: inherit; cursor: pointer; }
+  button[aria-selected="true"] { color: var(--text); border-color: var(--hot); }
+  button:hover { color: var(--text); }
+  button:focus-visible { outline: 3px solid var(--cool); outline-offset: -3px; }
+  iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
+</style>
+</head>
+<body>
+<nav role="tablist" aria-label="검수 화면">
+  <button type="button" role="tab" data-page="street.html">그래픽 테스트 구역</button>
+  <button type="button" role="tab" data-page="starter-review.html">STARTER 차량</button>
+  <button type="button" role="tab" data-page="starter-review.html?car=super">SUPER 차량</button>
+  <button type="button" role="tab" data-page="starter-review.html?car=mini">MINI 차량</button>
+  <button type="button" role="tab" data-page="starter-review.html?car=monster">MONSTER 차량</button>
+  <button type="button" role="tab" data-page="starter-review.html?car=armored">ARMORED 차량</button>
+  <button type="button" role="tab" data-page="starter-review.html?car=boss">보스 차량</button>
+</nav>
+<iframe id="page" title="검수 화면" allow="clipboard-write; fullscreen"></iframe>
+<script>
+  // One page at a time, so only one 3D view ever uses the device.
+  const page = document.querySelector("#page"), tabs = [...document.querySelectorAll("[data-page]")];
+  const show = (tab) => { tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab))); page.src = tab.dataset.page; };
+  tabs.forEach((t) => (t.onclick = () => t.getAttribute("aria-selected") !== "true" && show(t)));
+  show(tabs[0]);
+</script>
+</body>
+</html>

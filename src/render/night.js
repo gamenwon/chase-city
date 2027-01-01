@@ -8,6 +8,7 @@
 //     target and civilian traffic.
 // Signs glow by using their own texture as an emissive map (scene.js).
 import * as THREE from "three";
+import { look } from "./view-test.js";
 import { lampSpot } from "./cartoon.js";
 import { jumpPitch } from "../game/jumps.js";
 
@@ -226,10 +227,10 @@ export class NightLights {
     for (const [car, key] of cars) {
       if (nd >= 128 || nb >= 64) break;
       const y0 = car.y || 0;
-      const spot = lampSpot(key);
+      const spot = (car === sim.player && this.playerLamps) || lampSpot(key);
       e.set(jumpPitch(car) || 0, car.angle, 0);
       this.q.setFromEuler(e);
-      car4.compose(this.v.set(car.x, y0, car.z), this.q, this.s.set(1, 1, 1));
+      car4.compose(this.v.set(car.x, y0, car.z), this.q, this.s.setScalar(look.car));
       if (!car.air) {
         const fx = -Math.sin(car.angle), fz = -Math.cos(car.angle);
         this.q.setFromAxisAngle(this.v.set(0, 1, 0), car.angle);

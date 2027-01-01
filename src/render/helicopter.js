@@ -159,6 +159,11 @@ export class HelicopterRenderer {
     this.corners = Array.from({ length: 8 }, () => new THREE.Vector3());
     this.sun = new THREE.Vector3(0.35, 1, 0.25).normalize();
   }
+  // The new look (fleet/site.js: policeHeli), or the first one again: null.
+  setFleet(fleet, livery) {
+    this.first ||= this.body.geometry;
+    this.body.geometry = fleet ? (this.livery ||= livery(this.first)) : this.first;
+  }
   setSun(dir) {
     if (dir) this.sun.copy(dir).normalize();
   }

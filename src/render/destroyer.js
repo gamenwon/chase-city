@@ -8,6 +8,7 @@
 // filling clockwise; brighter with a soft pulse near the end, a short red
 // flash when full; hidden otherwise. One small mesh, one cheap shader.
 import * as THREE from "three";
+import { look, sizeVehicle } from "./view-test.js";
 import { HpPlate } from "./hp-plate.js";
 import { destroyerTruck } from "./cartoon.js";
 import { jumpPitch } from "../game/jumps.js";
@@ -184,7 +185,7 @@ export class DestroyerRenderer {
     });
     m.position.set(d.x, d.wreckY ?? d.y ?? 0, d.z);
     m.rotation.set(0.06, d.angle + 0.4, 0.12);
-    m.scale.y = 0.9;
+    sizeVehicle(m).y *= 0.9;
     this.scene.add(m);
     this.wrecks.push(m);
     if (this.wrecks.length > 3) this.scene.remove(this.wrecks.shift());
@@ -203,6 +204,7 @@ export class DestroyerRenderer {
       return;
     }
     this.car.visible = true;
+    sizeVehicle(this.car);
     this.car.position.set(d.x, d.y || 0, d.z);
     // A rumble while charging, a lean into the lunge.
     const charging = d.state === "charge" ? d.charge : 0;
@@ -215,7 +217,7 @@ export class DestroyerRenderer {
     this.bar.visible = showBar;
     if (showBar) {
       this.drawBar(Math.ceil(k * 100) / 100, stage);
-      this.bar.at(d.x, (d.y || 0) + 7.5, d.z);
+      this.bar.at(d.x, (d.y || 0) + 7.5 * look.car, d.z);
     }
     // Damage on the body, smoke, flames.
     this.dmg.visible = stage > 0;
@@ -223,7 +225,7 @@ export class DestroyerRenderer {
     const nPuff = [0, 4, 10, 12][stage];
     this.smokeMat.color.setHex(stage >= 2 ? 0x262428 : 0x7a777c);
     const fx = -Math.sin(d.angle), fz = -Math.cos(d.angle), rx = Math.cos(d.angle), rz = -Math.sin(d.angle);
-    const top = this.bounds ? this.bounds.mx.y : 2.8, y0 = (d.y || 0) + top * 0.85;
+    const top = this.bounds ? this.bounds.mx.y : 2.8, y0 = (d.y || 0) + top * 0.85 * look.car;
     this.puffs.forEach((pf, i) => {
       pf.m.visible = i < nPuff;
       if (!pf.m.visible) return;

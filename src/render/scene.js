@@ -29,6 +29,8 @@ import { RepairRenderer } from "./repairs.js";
 import { separatePlates } from "./hp-plate.js";
 import { ChaosRenderer } from "./chaos.js";
 import { TOON_MODELS, policeSuv } from "./toon-vehicles.js";
+import { loadLow, buildLow, LOW_VEHICLES } from "./vehicles/low.js";
+import { look, setLook, sizeVehicle } from "./view-test.js";
 import { PLAYER_MODELS, policeCar as cartoonPolice, policeArmored } from "./cartoon.js";
 import { BuildingCellsRenderer } from "./cells.js";
 import { LocationsRuntime } from "../preview/locations/runtime.js";
@@ -103,6 +105,14 @@ export class CityRenderer {
     // V1.9: street trees, lamps, signs and bins are interactive city props
     // (src/game/city.js), drawn by CityLifeRenderer.
     this.batchStatic();
+    // Vehicle polish (in review, not approved): the STARTER proposal to draw
+    // instead of the current one. None unless asked for: ?starter=retro is
+    // its in-game (LOW) model, ?starter=retro-high the display model, only
+    // to compare. (Each is a file of its own, fetched only then; the
+    // current car is on the road until it is there.)
+    this.starterDesign = null;
+    if (options.starter) this.setStarterDesign(options.starter);
+    setLook();
     // Approved art kit: magenta muscle car, black-and-white interceptors.
     this.player = playerCar();
     this.scene.add(this.player);
@@ -146,7 +156,7 @@ export class CityRenderer {
     this.itemFx = new ItemEffects(this.scene);
     // Vehicle-exclusive items: bomb, decoy car, giant, blade (the decoy is
     // the same model as the player's MINI).
-    this.abilityFx = new AbilityEffects(this.scene, (id) => (this.gfx.on && this.gfx.vehicle(id)) || (PLAYER_MODELS[id] || TOON_MODELS[id] || playerCar)());
+    this.abilityFx = new AbilityEffects(this.scene, (id) => (this.newModel(id) && this.starterProposal(this.newModel(id), id)) || (this.gfx.on && this.gfx.vehicle(id)) || (PLAYER_MODELS[id] || TOON_MODELS[id] || playerCar)());
     this.roadEvents = new RoadEventsRenderer(this.scene);
     this.officers = new OfficerRenderer(this.scene);
     this.cityLife = new CityLifeRenderer(this.scene);
@@ -186,6 +196,7 @@ export class CityRenderer {
     this.heli = new HelicopterRenderer(this.scene);
     this.coins = new CoinRenderer(this.scene);
     this.repairs = new RepairRenderer(this.scene);
+    if (options.viewTest) this.setViewTest(options.viewTest);
     this.chaos = new ChaosRenderer(this.scene);
     this.overpass.setLayout(layout);
     // V2.1 destructible low-rise buildings (wall cells).
@@ -361,12 +372,14 @@ export class CityRenderer {
     this.carrierView?.setGfx(on ? this.gfx : null);
     this.destroyerView?.setGfx(on ? this.gfx : null);
     // Police cars too: drop them all, the render loop builds new ones.
-    if (this.police) {
-      for (const m of this.police) this.scene.remove(m);
-      for (const slot of this.policeVariants || []) for (const m of Object.values(slot || {})) this.scene.remove(m);
-      this.police = [];
-      this.policeVariants = [];
-    }
+    this.dropPolice();
+  }
+  dropPolice() {
+    if (!this.police) return;
+    for (const m of this.police) this.scene.remove(m);
+    for (const slot of this.policeVariants || []) for (const m of Object.values(slot || {})) this.scene.remove(m);
+    this.police = [];
+    this.policeVariants = [];
   }
   // Vehicle collection: swap the player's car model (TOON_MODELS id, or
   // the classic car).
@@ -376,7 +389,9 @@ export class CityRenderer {
     if (this.playerModelId === id) return;
     this.playerModelId = id;
     const old = this.player;
-    this.player = (this.gfx.on && this.gfx.vehicle(id)) || make();
+    const proposal = this.newModel(id);
+    this.player = proposal ? this.starterProposal(proposal, id) : (this.gfx.on && this.gfx.vehicle(id)) || make();
+    this.night.playerLamps = proposal ? this.player.children[0].userData.lamps : null;
     // (The model's own approved size, e.g. the MINI at 0.672: GIANT and any
     // other size change multiply it, never replace it.)
     this.player.userData.baseScale = this.player.scale.x || 1;
@@ -388,6 +403,59 @@ export class CityRenderer {
       disposeCarModel(old);
     }
     this.scene.add(this.player);
+  }
+  // A test look (view-test.js): the vehicles' drawn size and how close the
+  // picture is. Zoomed, the picture has a camera of its own, following the
+  // game's (cameraRig.camera), which the rules go on using.
+  setViewTest(id) {
+    setLook(id);
+    this.camera = look.zoom === 1 ? this.cameraRig.camera : (this.zoomed ||= new THREE.PerspectiveCamera());
+    this.cameraRig.viewZoom = look.zoom;
+    this.safeKey = null; // (the HUD-free area read again)
+    this.measureSafeArea(true);
+    this.locations?.vehicles?.list.forEach((v) => this.locations.vehicles.pose(v)); // (posed only when they move)
+    this.syncCamera();
+  }
+  syncCamera() {
+    const c = this.cameraRig.camera;
+    if (this.camera === c) return;
+    this.camera.copy(c, false);
+    this.camera.zoom = c.zoom * look.zoom;
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld(true);
+  }
+  // Which of the new looks this vehicle has, if any.
+  newModel(id) {
+    return (this.starterDesign === "retro" ? LOW_VEHICLES.includes(id) : id === "starter") && this.starterDesign;
+  }
+  // The new vehicle models (render/vehicles): look only, nothing in the game
+  // rules reads the model.
+  starterProposal(design, id = "starter") {
+    const night = this.tod === "night";
+    if (design === "retro") return buildLow(id, { env: this.gfx.env, night });
+    const H = this.starterHigh; // (compared in review only)
+    H.material ||= H.sculptMaterial(H.glossEnvironment(this.renderer));
+    H.material.envMapIntensity = H.material.userData.env * (night ? 0.35 : 1);
+    return H.buildHigh("starter", { material: H.material });
+  }
+  async setStarterDesign(design) {
+    const want = (this.starterWanted = ["retro", "retro-high"].includes(design) ? design : null);
+    if (want === this.starterDesign) return;
+    try {
+      await this.loadStarterDesign(want);
+    } catch (error) {
+      console.warn("[CHASE CITY] starter look", error);
+      return;
+    }
+    if (this.starterWanted !== want) return; // (another one chosen meanwhile)
+    this.starterDesign = want;
+    this.playerModelId = null; // (rebuilt on the next frame)
+  }
+  async loadStarterDesign(design) {
+    if (design === "retro") await Promise.all(LOW_VEHICLES.map(loadLow));
+    if (design !== "retro-high") return;
+    this.starterHigh ||= { ...(await import("./vehicles/high.js")) };
+    await this.starterHigh.loadHigh("starter");
   }
   // Core recovery pass: the stable build's locations and all their
   // destruction run in the game, rebuilt for every new generated city.
@@ -401,6 +469,7 @@ export class CityRenderer {
     const loc = new LocationsRuntime(this.scene, sim, this, sim.layout);
     loc.layout = sim.layout;
     this.locations = loc;
+    if (this.fleet) loc.setFleet(this.fleet);
     // Night: the park and yard lamps light up too.
     this.extraLamps = () => [
       ...loc.items
@@ -455,8 +524,21 @@ export class CityRenderer {
     crown.castShadow = true;
     this.scene.add(crown);
   }
+  // The city's own cars (police, traffic) in another look (fleet/fleet.js),
+  // or the current ones again: null.
+  setFleet(fleet) {
+    if (fleet === (this.fleet || null)) return;
+    this.fleet = fleet;
+    this.cityLife?.setFleet(fleet);
+    this.targetView?.setFleet(fleet);
+    this.carrierView?.setFleet(fleet);
+    this.wreckRenderer?.setFleet(fleet);
+    this.heli?.setFleet(fleet, fleet?.heli);
+    this.locations?.setFleet(fleet);
+    this.dropPolice();
+  }
   addPoliceCar() {
-    const car = (this.gfx?.on && this.gfx.police()) || cartoonPolice();
+    const car = this.fleet?.police() || (this.gfx?.on && this.gfx.police()) || cartoonPolice();
     this.scene.add(car);
     return car;
   }
@@ -517,7 +599,7 @@ export class CityRenderer {
     // (Monster truck up on a wreck: lifted and tilted to its wheels, climb.js.)
     this.player.position.set(p.x, (p.y || 0) + (p.climbY || 0), p.z);
     // (GIANT: the whole truck, wheels and all, at its current size.)
-    this.player.scale.setScalar((this.player.userData.baseScale || 1) * (sim.vehicleScale || 1));
+    this.player.scale.setScalar((this.player.userData.baseScale || 1) * (sim.vehicleScale || 1) * look.car);
     this.player.rotation.order = "YXZ"; // yaw, then pitch and roll in the car's frame
     this.player.rotation.y = p.angle;
     // Nose up off a ramp, down for the landing (jumps.js).
@@ -547,7 +629,7 @@ export class CityRenderer {
         const slot = (this.policeVariants ||= [])[i] ||= { patrol: this.police[i] };
         this.police[i].visible = false;
         if (!slot[kind]) {
-          slot[kind] = kind === "suv" ? paintToon(policeSuv(), this.gfx) : (this.gfx.on && this.gfx.model(policeArmored)) || policeArmored();
+          slot[kind] = this.fleet?.police(kind) || (kind === "suv" ? paintToon(policeSuv(), this.gfx) : (this.gfx.on && this.gfx.model(policeArmored)) || policeArmored());
           slot[kind].userData.kind = kind;
           this.scene.add(slot[kind]);
         }
@@ -562,7 +644,8 @@ export class CityRenderer {
         c.state === "wreck"
           ? wreckPose(c.wreckAge)
           : { y: 0, pitch: 0, roll: 0 };
-      mesh.position.set(c.x, pose.y + (c.y || 0), c.z);
+      mesh.position.set(c.x, pose.y * look.car + (c.y || 0), c.z);
+      sizeVehicle(mesh);
       // Off a dirt ramp: pitched in the car's own frame (yaw first).
       const jp = c.state === "active" ? jumpPitch(c) : 0;
       mesh.rotation.order = jp ? "YXZ" : "XYZ";
@@ -603,6 +686,7 @@ export class CityRenderer {
     this.trails.update(p, dt, running);
     this.weather.update(sim, dt, this.cameraRig.follow);
     this.camera.updateMatrixWorld(true);
+    this.syncCamera();
     this.player.updateMatrixWorld(true);
     this.roadEvents.update(sim, this.camera);
     this.pickups.update(sim, this.camera);
@@ -686,9 +770,11 @@ export class CityRenderer {
       this.hemi.intensity = NIGHT.hemi + this.nightFlash * 1.6;
     }
     if (running) this.sampleMetrics(sim, dt);
-    this.cameraRig.withShake(dt, sim.elapsed, () =>
-      this.renderer.render(this.scene, this.camera),
-    );
+    this.cameraRig.withShake(dt, sim.elapsed, () => {
+      this.syncCamera(); // (with the shake)
+      this.renderer.render(this.scene, this.camera);
+    });
+    this.syncCamera();
     this.lastMainCalls = this.renderer.info.render.calls;
   }
   // Where the player's car is on screen (debug / tests).
@@ -789,6 +875,11 @@ export class CityRenderer {
       const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
       for (const m of mats) {
         if (!m || !("emissive" in m)) continue;
+        if (m.userData.wholeCar) {
+          // (vehicles/low.js: a car, not a sign; it only mirrors less sky.)
+          m.envMapIntensity = m.userData.env * (night ? 0.35 : 1);
+          continue;
+        }
         if (m.userData.dayEmissive === undefined) m.userData.dayEmissive = m.emissiveIntensity;
         if (m.map && !m.userData.sign) m.userData.sign = true;
         if (m.userData.sign) {
@@ -862,7 +953,7 @@ function disposeCarModel(model) {
     for (const m of [].concat(o.material || [])) m?.dispose?.();
   });
 }
-function addXray(model) {
+export function addXray(model) {
   const meshes = [];
   model.traverse((o) => {
     if (o.isMesh && !o.userData.xray) meshes.push(o);
@@ -879,7 +970,7 @@ function addXray(model) {
       return c;
     };
     o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material);
-    if (o.material.map || o.material.transparent) continue; // decals, glass: the body covers them
+    if ((o.material.map && !o.material.userData.wholeCar) || o.material.transparent) continue; // decals, glass: the body covers them
     const x = new THREE.Mesh(o.geometry, XRAY);
     x.userData.xray = true;
     x.renderOrder = 20;

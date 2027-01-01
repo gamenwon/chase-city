@@ -10,10 +10,12 @@
 // vehicle's mass; the vehicle is shoved by the car's. A 6 t excavator
 // barely moves, a sedan slides away. Damage counts once per hit (0.5 s).
 import * as THREE from "three";
+import { look } from "../../render/view-test.js";
 import { CONFIG } from "../../game/config.js";
 import { C, B, G, cyl, ico, add, coloredGeometry } from "./parts.js";
 import { civilianCarGeometry, CAR_SCALE } from "../../render/kit.js";
 import { iceTruck, forklift } from "./props.js";
+import { soot } from "../../render/fleet/yard.js";
 
 const PLAYER_MASS = 1.3;
 const BODY = 0xffffff; // tinted per instance
@@ -134,6 +136,11 @@ export const VEHICLES = {
   excavator: { build: excavator, L: 4.0, W: 2.6, H: 3.2, mass: 6.0, tint: false },
 };
 const geoCache = {};
+function pieceOf(build) {
+  const g = new THREE.Group();
+  build(g);
+  return coloredGeometry(g);
+}
 function baseGeometry(kind) {
   const def = VEHICLES[kind];
   if (def.geometry) return def.geometry();
@@ -221,23 +228,45 @@ export class VehicleSystem {
   reset() {
     for (const v of this.list) {
       Object.assign(v, { x: v.spec.x, z: v.spec.z, ry: v.spec.ry, vx: 0, vz: 0, spin: 0, dmg: 0, hitAt: -9, stage: -1, moving: false, color: COLORS[(v.spec.color ?? v.i) % COLORS.length] });
-      v.ids.forEach((id, stage) => {
-        this.batch.color(id, v.def.tint ? this.c.setHex(v.color) : this.c.setHex(stage === 2 ? 0xb0a8a8 : 0xffffff));
-        this.batch.visible(id, false);
-      });
+      this.dye(v);
+      for (const id of this.drawn(v).ids) this.drawn(v).batch.visible(id, false);
       this.setStage(v, 0);
     }
   }
   setStage(v, stage) {
-    if (v.stage >= 0) this.batch.visible(v.ids[v.stage], false);
+    const { batch, ids } = this.drawn(v);
+    if (v.stage >= 0) batch.visible(ids[v.stage], false);
     v.stage = stage;
-    this.batch.visible(v.ids[stage], true);
+    batch.visible(ids[stage], true);
     this.pose(v);
+  }
+  drawn(v) {
+    return (this.fleet && v.own) || { batch: this.batch, ids: v.ids };
+  }
+  // The new look (render/fleet), or the first one again: null. Same places,
+  // same three stages. make(material): another batch like the first.
+  setFleet(fleet, make) {
+    if (fleet === (this.fleet || null)) return;
+    for (const v of this.list) for (const id of this.drawn(v).ids) this.drawn(v).batch.visible(id, false);
+    this.fleet = fleet;
+    if (fleet && !this.ownBatch) {
+      const lot = fleet.yard(), batch = (this.ownBatch = make(lot.material));
+      for (const v of this.list) {
+        const kind = v.spec.kind, flat = lot.flat[kind], to = flat ? this.batch : batch, base = () => (flat ? pieceOf(flat) : lot.geometry(kind, v.def.L));
+        v.own = { batch: to, ids: [0, 1, 2].map((s) => to.instance(to.geometry(`fleet:${kind}:${s}`, () => (s ? (flat ? deformed(base(), v.def, s) : soot(deformed(base(), v.def, s), s)) : base())), false, v.spec.x, v.spec.z)) };
+      }
+    }
+    for (const v of this.list) this.dye(v), this.drawn(v).batch.visible(this.drawn(v).ids[v.stage], true), this.pose(v);
+  }
+  dye(v) {
+    const { batch, ids } = this.drawn(v);
+    ids.forEach((id, stage) => batch.color(id, v.def.tint ? this.c.setHex(v.color) : this.c.setHex(stage === 2 ? 0xb0a8a8 : 0xffffff)));
   }
   pose(v) {
     this.q.setFromAxisAngle(this.UP, v.ry);
-    this.m.compose(this.v.set(v.x, v.spec.y ?? 0.05, v.z), this.q, this.s.set(1, 1, 1));
-    this.batch.matrix(v.ids[v.stage], this.m);
+    this.m.compose(this.v.set(v.x, v.spec.y ?? 0.05, v.z), this.q, this.s.setScalar(look.car));
+    const { batch, ids } = this.drawn(v);
+    batch.matrix(ids[v.stage], this.m);
   }
   // A car (player or police) against the vehicles near it.
   touch(sim, car, radius, isPlayer) {

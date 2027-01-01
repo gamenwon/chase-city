@@ -330,6 +330,10 @@ export class LocationsRuntime {
     this.reset(sim);
   }
 
+  // The new look of what stands about (render/fleet), or null.
+  setFleet(fleet) {
+    this.vehicles.setFleet(fleet, (material) => (this.batchMode === "batched" ? new PropBatch(this.scene, material) : new PropInstances(this.scene, material)));
+  }
   dispose() {
     this.parent.remove(this.root);
     // (Map switching: geometries, materials and their textures, sign

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { look } from "./view-test.js";
 import { CONFIG } from "../game/config.js";
 
 // V1.8: a wreck is the burnt-out police car itself, resting on its roof in
@@ -32,9 +33,18 @@ export function wreckPose(t) {
   };
 }
 
+// Which car a new wreck was: the one that went up where it lies.
+function kindOf(sim, w) {
+  if (w.shape === "trailer") return "trailer";
+  const here = (c) => c && Math.hypot(c.x - w.sx, c.z - w.sz) < 0.6;
+  if (sim.target?.state === "wrecked" && here(sim.target)) return "target";
+  if ((sim.carriers || []).some((c) => c.state === "wrecked" && here(c))) return "carrier";
+  return (sim.police || []).find((c) => c.state !== "active" && here(c))?.heavy || "patrol";
+}
 export class WreckRenderer {
   constructor(scene) {
     this.scene = scene;
+    this.kinds = new WeakMap(); // (wreck -> which car it was)
     this.geometry = new THREE.BoxGeometry(1, 1, 1);
     this.puff = new THREE.IcosahedronGeometry(1, 0);
     this.disc = new THREE.CircleGeometry(1, 20);
@@ -85,11 +95,13 @@ export class WreckRenderer {
       // slot's own meshes only hold its transforms.)
       const part = (m, geo, mat) => {
         m.visible = false;
-        parts.push({ m, key: `${geo}:${mat}` });
+        parts.push({ m, key: `${geo}:${mat}`, shell: m.userData.shell });
         return m;
       };
       const box = (parent, x, y, z, w, h, d, mat = 0) => {
-        const m = part(new THREE.Mesh(this.geometry, this.materials[mat]), "box", mat);
+        const mesh = new THREE.Mesh(this.geometry, this.materials[mat]);
+        mesh.userData.shell = parent !== group; // (the car's own)
+        const m = part(mesh, "box", mat);
         m.position.set(x, y, z);
         m.scale.set(w, h, d);
         parent.add(m);
@@ -205,11 +217,15 @@ export class WreckRenderer {
         const long = w.shape === "trailer";
         slot.body.scale.set(long ? 1.17 : 1, long ? 2 : 1, long ? 1.82 : 1);
         if (long) slot.body.position.y = 2.05;
+        if (!this.kinds.has(w)) this.kinds.set(w, kindOf(sim, w));
+        slot.kind = this.kinds.get(w);
+        if (this.fleet) slot.body.scale.setScalar(1);
         slot.scorch.scale.setScalar(long ? 5 : 3.4);
       }
       // (On the surface it lies on: a deck, a slope, the street. A wreck
       // can be shoved, or drop with a fallen deck span.)
       slot.group.position.set(w.x, w.y || 0, w.z);
+      slot.group.scale.setScalar(look.car);
       const reentered = !slot.group.visible;
       if (!slot.group.parent) this.scene.add(slot.group);
       slot.group.visible = true;
@@ -291,6 +307,23 @@ export class WreckRenderer {
     this.scene.remove(slot.group);
     this.slots.delete(id);
   }
+  // The new look (fleet/fleet.js): each wreck the burnt shell of its own
+  // model instead of the boxes; null: the boxes.
+  setFleet(fleet) {
+    this.fleet = fleet;
+    this.reset();
+  }
+  addShell(slot, need) {
+    const key = `shell:${slot.kind}`;
+    let b = this.batches.get(key);
+    if (!b || b.instanceMatrix.count < need) {
+      const { geometry, material } = this.fleet.wreck(slot.kind), next = new THREE.InstancedMesh(geometry, material, Math.max(16, 2 ** Math.ceil(Math.log2(need))));
+      (next.frustumCulled = false), (next.castShadow = next.receiveShadow = true), (next.name = `wreck-batch-${key}`), (next.count = b?.count || 0);
+      if (b) next.instanceMatrix.array.set(b.instanceMatrix.array), this.batchRoot.remove(b), b.dispose();
+      this.batches.set(key, (b = next)), this.batchRoot.add(next);
+    }
+    b.setMatrixAt(b.count++, slot.body.matrixWorld);
+  }
   // The batch for one (shape, material), grown (doubled) when full.
   batch(key, need) {
     let b = this.batches.get(key);
@@ -331,11 +364,14 @@ export class WreckRenderer {
     }
     if (!this.batchRoot.parent) this.scene.add(this.batchRoot);
     const need = new Map();
-    for (const { key } of shown[0].parts) need.set(key, (need.get(key) || 0) + shown.length);
+    for (const { key, shell } of shown[0].parts) if (!shell || !this.fleet) need.set(key, (need.get(key) || 0) + shown.length);
+    for (const b of this.batches.values()) b.count = 0;
     for (const [key, n] of need) this.batch(key, n).count = 0;
     for (const slot of shown) {
       slot.group.updateMatrixWorld(true);
-      for (const { m, key } of slot.parts) {
+      if (this.fleet) this.addShell(slot, shown.length);
+      for (const { m, key, shell } of slot.parts) {
+        if (shell && this.fleet) continue;
         const b = this.batches.get(key);
         b.setMatrixAt(b.count++, m.matrixWorld);
       }

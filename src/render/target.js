@@ -7,6 +7,7 @@
 // (the persistent burning wreck is drawn by WreckRenderer). Also gives the
 // on-screen arrow when the target is off screen (like the parcels).
 import * as THREE from "three";
+import { look, sizeVehicle } from "./view-test.js";
 import { semiTruck, containerTrailer } from "./cartoon.js";
 import { HpPlate } from "./hp-plate.js";
 import { wreckPose, WRECK_LIFT } from "./wrecks.js";
@@ -71,15 +72,23 @@ export class TargetRenderer {
     const want = gfx?.on ? gfx : null;
     if (want === (this.gfx || null)) return;
     this.gfx = want;
-    const old = this.car;
-    this.car = want ? want.model(semiTruck) : semiTruck();
+    this.rebuild();
+  }
+  // The new look (fleet/fleet.js), or null.
+  setFleet(fleet) {
+    this.fleet = fleet;
+    this.rebuild();
+  }
+  rebuild() {
+    const want = this.gfx, old = this.car;
+    this.car = this.fleet ? this.fleet.target("target") : want ? want.model(semiTruck) : semiTruck();
     this.car.position.copy(old.position);
     this.car.rotation.copy(old.rotation);
     this.car.visible = old.visible;
     this.group.remove(old);
     this.group.add(this.car);
     const oldT = this.trailer;
-    this.trailer = want ? want.model(containerTrailer) : containerTrailer();
+    this.trailer = this.fleet ? this.fleet.target("trailer") : want ? want.model(containerTrailer) : containerTrailer();
     this.trailer.position.copy(oldT.position);
     this.trailer.rotation.copy(oldT.rotation);
     this.trailerRoot.remove(oldT);
@@ -102,7 +111,10 @@ export class TargetRenderer {
     const tr = t.trailer;
     this.trailerRoot.visible = !!tr;
     if (!tr) return;
-    this.trailerRoot.position.set(tr.x, tr.y || t.y || 0, tr.z);
+    // (Drawn bigger: further back too, so it does not sink into the cab.)
+    const k = wrecked ? 1 : look.car;
+    this.trailerRoot.position.set(t.x + (tr.x - t.x) * k, tr.y || t.y || 0, t.z + (tr.z - t.z) * k);
+    this.trailerRoot.scale.setScalar(look.car);
     const m = this.trailer;
     if (wrecked) {
       const age = now - t.wreckedAt;
@@ -146,13 +158,14 @@ export class TargetRenderer {
     this.group.visible = true;
     this.group.position.set(t.x, t.y || 0, t.z);
     const wrecked = t.state === "wrecked";
+    sizeVehicle(this.car);
     this.drawTrailer(t, now, wrecked);
     if (wrecked) {
       // Crash: thrown up, flipped onto its roof (then WreckRenderer's wreck
       // takes over in the same pose).
       const age = now - t.wreckedAt;
       const pose = wreckPose(age);
-      this.car.position.y = pose.y;
+      this.car.position.y = pose.y * look.car;
       this.car.rotation.set(pose.pitch, t.angle, pose.roll);
       this.car.visible = age < CONFIG.wreckSeconds;
       this.marker.visible = this.ring.visible = false;
@@ -174,7 +187,7 @@ export class TargetRenderer {
       const hitFlash = ft < 0.6 && Math.floor(ft * 10) % 2 === 0;
       this.plate.visible = true;
       this.plate.draw({ k, color: left >= 3 ? "#ffd23a" : left === 2 ? "#ff8a1a" : "#ff3a2a", value: t.segments ? `${t.hitPoints}/${t.segments}` : "", dim: hitFlash });
-      this.plate.at(t.x, (t.y || 0) + 3.6, t.z);
+      this.plate.at(t.x, (t.y || 0) + 3.6 * look.car, t.z);
       const pulse = 1 + 0.1 * Math.sin(now * 6);
       this.ring.scale.setScalar(pulse);
     }

@@ -1,5 +1,5 @@
 // Background environment (map diversity pass): the city past DOWNTOWN's
-// edge and the moored period vessels close round PORT CITY, from the
+// edge (outskirts.js) and the moored period vessels close round PORT CITY, from the
 // layout's background plan (world/background.js). Render only: nothing
 // here collides, breaks, is driven on or is known to the simulation.
 //
@@ -14,7 +14,8 @@
 //     about 15 Hz; nothing else animates
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { backgroundPlan, vesselAt, BG_COLORS, VESSELS, NEAR_SIZE } from "../world/background.js";
+import { surroundings } from "./outskirts.js";
+import { backgroundPlan, backdropKind, vesselAt, BG_COLORS, VESSELS, NEAR_SIZE } from "../world/background.js";
 
 function colored(g, hex) {
   const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
@@ -202,8 +203,11 @@ function treeGeometry() {
 const sectorOf = (x, z) => (Math.abs(x) > Math.abs(z) ? (x > 0 ? 0 : 1) : z > 0 ? 2 : 3);
 
 export class BackgroundRenderer {
-  constructor(scene) {
+  // style (DOWNTOWN's outskirts): "low" the game's, one light mesh; "full"
+  // the detailed city of before and "none" bare ground, to compare with.
+  constructor(scene, style = "low") {
     this.scene = scene;
+    this.style = style;
     this.group = null;
     // Shared, for the renderer's lifetime.
     this.box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -222,11 +226,17 @@ export class BackgroundRenderer {
     this.acc = 0;
     this.stats = { instances: 0, meshes: 0 };
   }
+  setStyle(style) {
+    const { layout } = this;
+    if (style === this.style) return;
+    (this.style = style), (this.layout = null), this.setLayout(layout);
+  }
   setLayout(layout) {
     if (this.layout === layout) return;
     this.dispose();
     this.layout = layout;
-    const plan = backgroundPlan(layout);
+    const light = this.style !== "full" && backdropKind(layout) === "city";
+    const plan = light ? { kind: "outskirts" } : backgroundPlan(layout);
     this.plan = plan;
     if (!plan) return;
     this.group = new THREE.Group();
@@ -234,7 +244,10 @@ export class BackgroundRenderer {
     this.scene.add(this.group);
     this.owned = [];
     if (plan.kind === "city") this.buildCity(plan, layout);
-    else if (plan.kind === "harbour") this.buildHarbour(plan, layout);
+    else if (light) {
+      const g = surroundings(layout, this.style === "low");
+      this.owned.push(g), this.group.add(new THREE.Mesh(g, this.groundMat));
+    } else if (plan.kind === "harbour") this.buildHarbour(plan, layout);
     this.group.traverse((o) => {
       o.castShadow = false;
       o.receiveShadow = false;

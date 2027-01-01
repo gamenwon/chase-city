@@ -22,6 +22,7 @@
 // Small fixed pools; models built once and reused. Timing runs on the game
 // clock, so a paused game freezes the effects.
 import * as THREE from "three";
+import { look } from "./view-test.js";
 import { ITEMS } from "../game/items.js";
 import { disposeTree } from "./dispose.js";
 
@@ -351,7 +352,7 @@ export class AbilityEffects {
     m.position.set(from.x + (d.x - from.x) * k, (from.y ?? d.y ?? 0) + ((d.y || 0) - (from.y ?? d.y ?? 0)) * k, from.z + (d.z - from.z) * k);
     m.rotation.order = "YXZ";
     m.rotation.set(0, d.angle, 0);
-    m.scale.setScalar(m.userData.baseScale || 1);
+    m.scale.setScalar((m.userData.baseScale || 1) * look.car);
     const shimmer = 0.04 * Math.sin(now * 9);
     const alpha = 1 - (1 - 0.6) * k + shimmer * k;
     for (const mat of this.decoyMats) {
