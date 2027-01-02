@@ -2,7 +2,7 @@
 //
 // Only the picture changes: how many pixels, how fine the shadows, and the
 // finishing pass (bloom, colour grade). The numbers are C's, read from the
-// graphics test district (preview/street/presets.js), so when C tunes them
+// graphics test district (its presets.js and post.js), so when C tunes them
 // the game follows. Nothing here reads or writes the simulation: the rules,
 // collisions, police AI, the rules camera and the dust that hides the car
 // from the police are the same in every option (tests/quality.test.js,

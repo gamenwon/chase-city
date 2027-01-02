@@ -61,9 +61,21 @@ test("the quality steps go down when slow, and never flutter", () => {
   for (let i = 0; i < 60 * 90; i++) g.frame(1 / 60);
   assert.ok(moves.slice(n).every((m) => m < at) && g.at >= at - 1);
 });
-test("nothing of it is part of the game", () => {
+// (14th round, the user's decision: the game has the LOW / STANDARD / HIGH
+// options, with C's numbers and finishing pass. So render/quality.js - and
+// it alone - reads exactly presets.js and post.js; the rest of the district
+// (its looks, houses, effects, the MID car) is still no part of the game.)
+const QUALITY_READS = ['from "../preview/street/presets.js"', 'from "../preview/street/post.js"'];
+test("nothing of it is part of the game (but the quality options' numbers and finishing pass)", () => {
   const files = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : [path.join(d, e.name)])), root = new URL("../src/", import.meta.url).pathname;
-  for (const f of files(root)) if (/\.js$/.test(f) && !f.includes("/preview/street/") && !f.endsWith("street-studio.js")) assert.ok(!/preview\/street|vehicles\/mid\.js|\.\/mid\.js"\).*LOW/.test(fs.readFileSync(f, "utf8")), f);
+  for (const f of files(root)) {
+    if (!/\.js$/.test(f) || f.includes("/preview/street/") || f.endsWith("street-studio.js")) continue;
+    let text = fs.readFileSync(f, "utf8");
+    if (f.endsWith("/render/quality.js")) {
+      for (const r of QUALITY_READS) assert.ok(text.includes(r), r), (text = text.split(r).join(""));
+    }
+    assert.ok(!/preview\/street|vehicles\/mid\.js|\.\/mid\.js"\).*LOW/.test(text), f);
+  }
 });
 test("what stands outside the map stays outside it", () => {
   const L = siteLayout(), H = L.raster?.half ?? 108, before = JSON.stringify(L.buildings);
