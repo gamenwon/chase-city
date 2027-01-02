@@ -34,7 +34,7 @@ import { MAPS as MAP_TABLE } from "./world/maps.js";
 import { MODE_MAPS, modeOfMission, modeLabel } from "./game/modes.js";
 import { PlayStats, runRow, resultOf } from "./game/play-stats.js";
 import { mountStatsSection } from "./ui/dev-stats-panel.js";
-import { Quality, QUALITY_IDS, QUALITY_KEY, qualitySettings, storedQuality } from "./render/quality.js";
+import { Quality, QUALITY_IDS, QUALITY_KEY, STREET_KEY, qualitySettings, storedQuality, storedStreet } from "./render/quality.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
 // the mobile budget (fewer pedestrians/cars, lighter rendering).
 const mobile =
@@ -383,6 +383,9 @@ try {
   // the police's sight; C's collapse dust plugs in here when finished.)
   if (params.get("dust") === "debug") import("./render/dust-link.js").then(({ DustDebug }) => renderer.setDustEffect(new DustDebug(renderer.scene)));
   renderer.quality = new Quality(renderer, { phone: QUALITY_PHONE });
+  // (15th round: C's new city look, for review until approved: ?street=on,
+  // or the options' 거리 TEST row, remembered on the device.)
+  renderer.quality.streetOn = params.get("street") === "on" ? true : params.get("street") === "off" ? false : storedStreet();
   if (QUALITY_START !== "off") renderer.quality.set(QUALITY_START);
   sim.cameraRig = renderer.cameraRig;
   // (13th round: the police, traffic, wrecks, carriers and targets in the
@@ -1180,6 +1183,18 @@ function setQuality(id, remember = false) {
 }
 for (const b of document.querySelectorAll("[data-quality]")) b.addEventListener("click", () => setQuality(b.dataset.quality, true));
 for (const b of document.querySelectorAll("[data-quality]")) b.setAttribute("aria-pressed", String(b.dataset.quality === renderer?.quality?.id));
+// C's new city look (review, 15th round): picture only, at once, remembered.
+function setStreet(on, remember = false) {
+  if (!renderer?.quality) return;
+  renderer.quality.setStreet(on);
+  for (const b of document.querySelectorAll("[data-street]")) b.setAttribute("aria-pressed", String((b.dataset.street === "on") === renderer.quality.streetOn));
+  if (remember)
+    try {
+      localStorage.setItem(STREET_KEY, on ? "on" : "off");
+    } catch {}
+}
+for (const b of document.querySelectorAll("[data-street]")) b.addEventListener("click", () => setStreet(b.dataset.street === "on", true));
+setStreet(renderer?.quality?.streetOn);
 setWeather(
   params.get("weather") ||
     (() => {

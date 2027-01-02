@@ -8,11 +8,13 @@
 // from the police are the same in every option (tests/quality.test.js,
 // tests/browser/v140-r14-quality.spec.js).
 //
-// 15th round (integration): each option also turns on C's new city look
-// on DOWNTOWN - its buildings, road paint, light, ground pictures, street
-// reflections, street furniture and effects (render/street-look.js), with
-// that option's settings from the same presets. ?quality=off is the game
-// before any of it. Still not brought over: the LOW/MID/HIGH player car
+// 15th round (integration): C's new city look on DOWNTOWN - its buildings,
+// road paint, light, ground pictures, street reflections, street furniture
+// and effects (render/street-look.js) - is connected, with each option's
+// settings from the same presets. It is C's proposal, not yet approved by
+// the user, so it is OFF by default: the options' "거리 TEST" row (or
+// ?street=on) turns it on for review; once approved STREET_DEFAULT turns it
+// on for everyone. ?quality=off is the game before any of it. Still not brought over: the LOW/MID/HIGH player car
 // (every option draws the LOW in-game models, 13th round).
 import * as THREE from "three";
 import { PRESETS, TIERS } from "../preview/street/presets.js";
@@ -22,6 +24,16 @@ export const QUALITY_IDS = ["low", "standard", "high"];
 export const QUALITY_DEFAULT = "standard"; // (until measured on real phones)
 export const QUALITY_KEY = "chase-city-quality"; // (a device setting: not in the save)
 export const QUALITY_NAMES = { low: "LOW", standard: "STANDARD", high: "HIGH" };
+export const STREET_DEFAULT = false; // (C's look: until the user approves it)
+export const STREET_KEY = "chase-city-street-look"; // (a device setting: not in the save)
+export function storedStreet(storage = globalThis.localStorage) {
+  try {
+    const v = storage?.getItem(STREET_KEY);
+    return v === "on" ? true : v === "off" ? false : STREET_DEFAULT;
+  } catch {
+    return STREET_DEFAULT;
+  }
+}
 
 // What one option sets, for a phone or not. C's first (finest) step; the
 // game's own frame-rate governor (main.js) steps the resolution down when a
@@ -66,6 +78,7 @@ export class Quality {
     // maps only. Until it is in, a stand-in that draws nothing.)
     this.street = { use() {}, off() {}, frame() {}, reset() {}, parts: null };
     this.streetLoad = null;
+    this.streetOn = STREET_DEFAULT;
     this.post = null;
     this.raw = R.render.bind(R);
     this.at = new THREE.Vector3();
@@ -88,10 +101,7 @@ export class Quality {
   }
   set(id) {
     const s = qualitySettings(id, this.phone), V = this.view, R = V.renderer, sun = V.sun;
-    this.streetLoad ||= import("./street-look.js")
-      .then(({ StreetLook }) => (this.street = new StreetLook(V)))
-      .catch((error) => (console.warn("[CHASE CITY] street look", error), this.street));
-    this.streetLoad.then((street) => (this.on ? street.use(this.id) : street.off()));
+    this.applyStreet();
     this.on = true;
     this.id = s.id;
     this.settings = s;
@@ -152,6 +162,18 @@ export class Quality {
       // in each surface, as on C's page.)
       else if (this.street.parts) V.renderer.toneMappingExposure = GRADES[night ? "night" : "day"].exposure;
     }
+  }
+  // C's look on or off (the "거리 TEST" row); loaded the first time it is on.
+  setStreet(on) {
+    this.streetOn = !!on;
+    this.applyStreet();
+  }
+  applyStreet() {
+    if (!this.streetOn && !this.streetLoad) return;
+    this.streetLoad ||= import("./street-look.js")
+      .then(({ StreetLook }) => (this.street = new StreetLook(this.view)))
+      .catch((error) => (console.warn("[CHASE CITY] street look", error), this.street));
+    this.streetLoad.then((street) => (this.on && this.streetOn ? street.use(this.id) : street.off()));
   }
   // The sun's direction the shadow square is laid along (C's look has its
   // own sun; null: the game's).

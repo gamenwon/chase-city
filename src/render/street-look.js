@@ -173,12 +173,15 @@ export class StreetLook {
     const V = this.view, { look, quarter, set, pools } = this.parts;
     this.parts = null; // (look.set(false) puts the game's light back: no relight of ours)
     quarter.own(false);
-    V.scene.remove(quarter.group), quarter.mesh?.geometry.dispose(), quarter.road.geometry.dispose();
+    V.scene.remove(quarter.group), quarter.mesh?.geometry.dispose(), quarter.road.geometry.dispose(), quarter.roadLook.map?.dispose(), quarter.roadLook.dispose();
+    for (const g of quarter.whole || []) g.dispose();
     for (const m of quarter.thin || []) m.material?.dispose();
     set.set(false, false);
     set.claim(false);
     V.scene.remove(set.group);
     for (const q of set.mine || []) q.mesh.dispose();
+    for (const g of Object.values(set.models || {})) g.dispose?.();
+    set.material.dispose();
     look.set(false);
     V.quality?.aim?.(null);
     for (const t of Object.values(look.envs)) t.dispose();
