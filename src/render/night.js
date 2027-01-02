@@ -12,6 +12,18 @@ import { look } from "./view-test.js";
 import { lampSpot } from "./cartoon.js";
 import { jumpPitch } from "../game/jumps.js";
 
+// Vehicle lights at night (15th round, player feedback: head lamps and the
+// police light bars were too strong and too busy). The light bar changes
+// colour `rate` times a second (was 8), its wash on the road is fainter and
+// smaller (was 0.75 / 0.85, 7 x 7.5 m), the head lamp beam fainter and a
+// little shorter (was 0.55, 4.6 x 10 m; now 0.2, 4 x 8.5 m). The picture only.
+export const NIGHT_LIGHTS = Object.freeze({
+  siren: Object.freeze({ rate: 3, red: 0.3, blue: 0.34, size: [5.2, 5.6] }),
+  beam: Object.freeze({ opacity: 0.2, size: [4, 8.5] }),
+});
+// Which of a police car's two lamps is lit (i: the car's place in the list).
+export const sirenRed = (elapsed, i) => Math.floor(elapsed * NIGHT_LIGHTS.siren.rate + i) % 2 === 0;
+
 export const NIGHT = Object.freeze({
   sky: 0x142247, // background and fog
   hemiSky: 0x86a0e6,
@@ -97,12 +109,12 @@ export class NightLights {
     this.bulbs = inst(new THREE.IcosahedronGeometry(0.32, 0), new THREE.MeshBasicMaterial({ color: 0xfff1c4 }), 320);
     this.halos = inst(new THREE.PlaneGeometry(1, 1), additive(0xffd08a, 0.7), 320);
     // Vehicles.
-    this.beams = inst(flat, additive(0xfff2c8, 0.55), 64);
+    this.beams = inst(flat, additive(0xfff2c8, NIGHT_LIGHTS.beam.opacity), 64);
     this.dots = inst(new THREE.IcosahedronGeometry(0.16, 0), new THREE.MeshBasicMaterial({ color: 0xfffbe8 }), 128);
     this.tails = inst(new THREE.IcosahedronGeometry(0.13, 0), new THREE.MeshBasicMaterial({ color: 0xff3a30 }), 128);
     // Police: the light bar washes the road red / blue in turn.
-    this.copRed = inst(flat, additive(0xff2a3c, 0.75), 24);
-    this.copBlue = inst(flat, additive(0x2a6dff, 0.85), 24);
+    this.copRed = inst(flat, additive(0xff2a3c, NIGHT_LIGHTS.siren.red), 24);
+    this.copBlue = inst(flat, additive(0x2a6dff, NIGHT_LIGHTS.siren.blue), 24);
     this.scene = scene;
     this.buildWindows(layout);
     this.lampKey = "";
@@ -234,7 +246,7 @@ export class NightLights {
       if (!car.air) {
         const fx = -Math.sin(car.angle), fz = -Math.cos(car.angle);
         this.q.setFromAxisAngle(this.v.set(0, 1, 0), car.angle);
-        this.m.compose(this.v.set(car.x + fx * 6.5, y0 + 0.22, car.z + fz * 6.5), this.q, this.s.set(4.6, 1, 10));
+        this.m.compose(this.v.set(car.x + fx * 6.5, y0 + 0.22, car.z + fz * 6.5), this.q, this.s.set(NIGHT_LIGHTS.beam.size[0], 1, NIGHT_LIGHTS.beam.size[1]));
         this.beams.setMatrixAt(nb++, this.m);
       }
       this.q.setFromEuler(e);
@@ -252,10 +264,10 @@ export class NightLights {
     let nr = 0, nbl = 0;
     sim.police.forEach((c, i) => {
       if (c.state !== "active" || nr + nbl >= 24) return;
-      const red = Math.floor(sim.elapsed * 8 + i) % 2 === 0; // in step with scene.js's lenses
+      const red = sirenRed(sim.elapsed, i); // in step with scene.js's lenses
       const side = red ? -1 : 1, rx = Math.cos(c.angle), rz = -Math.sin(c.angle);
       this.q.setFromAxisAngle(this.v.set(0, 1, 0), c.angle);
-      this.m.compose(this.v.set(c.x + rx * side * 1.4, (c.y || 0) + 0.2, c.z + rz * side * 1.4), this.q, this.s.set(7, 1, 7.5));
+      this.m.compose(this.v.set(c.x + rx * side * 1.4, (c.y || 0) + 0.2, c.z + rz * side * 1.4), this.q, this.s.set(NIGHT_LIGHTS.siren.size[0], 1, NIGHT_LIGHTS.siren.size[1]));
       if (red) this.copRed.setMatrixAt(nr++, this.m);
       else this.copBlue.setMatrixAt(nbl++, this.m);
     });

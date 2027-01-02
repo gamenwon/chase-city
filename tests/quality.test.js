@@ -46,4 +46,10 @@ test("the rules never read the quality: no game or world module imports it", () 
   // And the option touches the renderer only (no simulation in it).
   const q = readFileSync("src/render/quality.js", "utf8");
   assert.ok(!/from "\.\.\/game\//.test(q) && !/\bsim\b/.test(q));
+  // (15th round: C's city look, which the option turns on, reads where
+  // things are but writes nothing of the simulation and imports no rules.)
+  const s = readFileSync("src/render/street-look.js", "utf8");
+  assert.ok(!/from "\.\.\/game\//.test(s), "street-look imports no rules");
+  assert.ok(!/\bsim\.[\w.?\[\]]+\s*(=(?!=)|\+=|-=|\+\+|--)/.test(s), "street-look writes nothing of sim");
+  assert.ok(!/Math\.random/.test(s), "street-look throws none of the game's dice");
 });

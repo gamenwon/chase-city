@@ -65,17 +65,27 @@ test("the quality steps go down when slow, and never flutter", () => {
 // options, with C's numbers and finishing pass. So render/quality.js - and
 // it alone - reads exactly presets.js and post.js; the rest of the district
 // (its looks, houses, effects, the MID car) is still no part of the game.)
-const QUALITY_READS = ['from "../preview/street/presets.js"', 'from "../preview/street/post.js"'];
-test("nothing of it is part of the game (but the quality options' numbers and finishing pass)", () => {
+// What the game may read of the test page, file by file (14th round: the
+// quality options' numbers and finishing pass; 15th round, integration: C's
+// look, buildings, effects and street furniture, connected to the game by
+// render/street-look.js). Each read must be there, exactly; anything else of
+// the page - its site, its corner building, its drives, measuring and
+// panel - stays out of the game.
+const GAME_READS = {
+  "/render/quality.js": ['from "../preview/street/presets.js"', 'from "../preview/street/post.js"'],
+  "/render/street-look.js": ['from "../preview/street/presets.js"', 'from "../preview/street/look.js"', 'from "../preview/street/quarter.js"', 'from "../preview/street/fx.js"', 'from "../preview/street/set.js"'],
+};
+test("nothing of it is part of the game but the modules integration connects (quality, look, buildings, effects, furniture)", () => {
   const files = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : [path.join(d, e.name)])), root = new URL("../src/", import.meta.url).pathname;
   for (const f of files(root)) {
     if (!/\.js$/.test(f) || f.includes("/preview/street/") || f.endsWith("street-studio.js")) continue;
     let text = fs.readFileSync(f, "utf8");
-    if (f.endsWith("/render/quality.js")) {
-      for (const r of QUALITY_READS) assert.ok(text.includes(r), r), (text = text.split(r).join(""));
-    }
+    for (const [end, reads] of Object.entries(GAME_READS)) if (f.endsWith(end)) for (const r of reads) assert.ok(text.includes(r), r), (text = text.split(r).join(""));
     assert.ok(!/preview\/street|vehicles\/mid\.js|\.\/mid\.js"\).*LOW/.test(text), f);
   }
+  // (The modules the game reads never reach back into the test page's site.)
+  const street = new URL("../src/preview/street/", import.meta.url).pathname;
+  for (const m of ["presets.js", "post.js", "fx.js"]) assert.ok(!/from "\.\/(site|replay|stress|bench|main|panel|block|hero|show|lineup)\.js"/.test(fs.readFileSync(street + m, "utf8")), m);
 });
 test("what stands outside the map stays outside it", () => {
   const L = siteLayout(), H = L.raster?.half ?? 108, before = JSON.stringify(L.buildings);

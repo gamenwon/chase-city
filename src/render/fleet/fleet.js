@@ -123,8 +123,10 @@ function paintable(m, declare, name, color) {
     base(s);
     if (color) s.uniforms.uPaint = { value: color };
     s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\n${declare}\nvarying vec3 vPaint;`).replace("#include <begin_vertex>", `#include <begin_vertex>\n  vPaint = ${name};`);
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vPaint;").replace("float lowGloss", `float top = max(lowTexel.g, max(lowTexel.r, lowTexel.b)), cool = (min(lowTexel.g, lowTexel.b) - lowTexel.r) / max(top, .004);
-  diffuseColor.rgb = mix(diffuseColor.rgb, ${batch ? "vColor.rgb" : "vPaint"} * top / ${peak.toFixed(4)}, smoothstep(.3, .6, cool) * smoothstep(.01, .03, top))${batch ? " * vPaint" : ""};
+    // (15th round: a batch with no colours of its own yet has no vColor -
+    // PORT's failed to compile; it takes plain white until it has them.)
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vPaint;\n#ifdef USE_COLOR\n#define LOW_BATCH_RGB vColor.rgb\n#else\n#define LOW_BATCH_RGB vec3(1.)\n#endif").replace("float lowGloss", `float top = max(lowTexel.g, max(lowTexel.r, lowTexel.b)), cool = (min(lowTexel.g, lowTexel.b) - lowTexel.r) / max(top, .004);
+  diffuseColor.rgb = mix(diffuseColor.rgb, ${batch ? "LOW_BATCH_RGB" : "vPaint"} * top / ${peak.toFixed(4)}, smoothstep(.3, .6, cool) * smoothstep(.01, .03, top))${batch ? " * vPaint" : ""};
   float lowGloss`);
     if (batch) s.fragmentShader = s.fragmentShader.replace("#include <color_fragment>", "");
   };

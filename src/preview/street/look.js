@@ -15,7 +15,7 @@ const SPAN = 216; // metres of the city the dirt picture covers
 const POOL = 72; // and the light picture, round the crossing
 
 // R: soft shade by the walls, G: damp, B: dirt and rubber.
-function groundPicture(layout, n) {
+function groundPicture(layout, n, site = { centre: CROSSING, corner: true }) {
   const k = n / SPAN, to = (v) => (v + SPAN / 2) * k, R = rng(5), layer = (bg, draw) => { const c = canvas(n), g = c.getContext("2d", { willReadFrequently: true }); (g.fillStyle = bg), g.fillRect(0, 0, n, n), draw(g); return g.getImageData(0, 0, n, n).data; };
   const shade = layer("#fff", (g) => {
     // (shadowBlur, not filter: Safari has no canvas filter.)
@@ -29,7 +29,7 @@ function groundPicture(layout, n) {
     g.strokeStyle = "#fff", (g.lineWidth = 0.24 * k);
     const arc = (x, z, r, a, l, o) => { for (const s of [0, 1.45]) (g.globalAlpha = o), g.beginPath(), g.arc(to(x), to(z), (r + s) * k, a, a + l), g.stroke(); };
     for (const q of layout.graph.nodes) for (let i = 0; i < 3; i++) arc(q.x + (R() - 0.5) * 9, q.z + (R() - 0.5) * 9, 5 + R() * 9, R() * 6, 0.6 + R() * 1.1, 0.34);
-    for (let i = 0; i < 5; i++) arc(CROSSING.x + 1.2 + R() * 1.4, CROSSING.z - 0.6 + R() * 1.4, 2.3 + R() * 1.1, R() * 6, 2.5 + R() * 3.4, 0.55);
+    if (site.corner) for (let i = 0; i < 5; i++) arc(CROSSING.x + 1.2 + R() * 1.4, CROSSING.z - 0.6 + R() * 1.4, 2.3 + R() * 1.1, R() * 6, 2.5 + R() * 3.4, 0.55);
   });
   const out = new Uint8Array(n * n * 4);
   for (let i = 0; i < out.length; i += 4) (out[i] = shade[i]), (out[i + 1] = damp[i]), (out[i + 2] = dirt[i]), (out[i + 3] = 255);
@@ -39,8 +39,8 @@ function groundPicture(layout, n) {
 }
 // Pools under the lamps and the shop windows' glow, drawn out towards the camera
 // (it always looks the same way) as wet asphalt would show it.
-function lightPicture(layout, lamps, shops, n = 512) {
-  const c = canvas(n), g = c.getContext("2d"), k = n / POOL, X = (x) => (x - CROSSING.x + POOL / 2) * k, Z = (z) => (z - CROSSING.z + POOL / 2) * k, b = layout.buildings[HERO];
+function lightPicture(layout, lamps, shops, n = 512, site = { centre: CROSSING, pool: POOL, corner: layout.buildings[HERO] }) {
+  const C = site.centre, P = site.pool, c = canvas(n), g = c.getContext("2d"), k = n / P, X = (x) => (x - C.x + P / 2) * k, Z = (z) => (z - C.z + P / 2) * k, b = site.corner;
   g.fillStyle = "#000", g.fillRect(0, 0, n, n), (g.globalCompositeOperation = "lighter");
   const glow = (x, z, r, colour, a, long = 1, turn = 0) => {
     g.save(), g.translate(X(x), Z(z)), g.rotate(turn), g.scale(1, long);
@@ -50,9 +50,9 @@ function lightPicture(layout, lamps, shops, n = 512) {
   };
   const cam = -0.578; // the camera's bearing, from +z towards +x
   for (const l of lamps) glow(l.x, l.z, 5.6, "255,176,96", 0.75), glow(l.x + 1.2, l.z + 1.9, 1.1, "255,190,120", 0.5, 4, cam);
-  const f = b.z + b.d / 2, s = b.x + b.w / 2;
   // Warm out of every shop front; the corner's own a little more.
   for (const q of [b, ...shops]) {
+    if (!q) continue;
     const X0 = q.x + q.w / 2, Z0 = q.z + q.d / 2, S = q.street || [], k = q === b ? 0.8 : 0.5;
     for (let u = -1; u < 2; u += 2) {
       if (S[0]) glow(q.x + (u * q.w) / 4, Z0 + 1.3, 3.4, "255,190,112", k);
@@ -61,16 +61,21 @@ function lightPicture(layout, lamps, shops, n = 512) {
       if (S[3]) glow(q.x - q.w / 2 - 1.3, q.z + (u * q.d) / 4, 3.4, "255,190,112", k);
     }
   }
-  glow(s + 1.5, f + 1.6, 2.6, "255,90,60", 0.45), glow(s + 3.4, f + 5, 1, "255,170,90", 0.32, 5, cam), glow(s + 4.1, f + 6, 0.8, "255,100,70", 0.34, 6, cam);
+  const f = b && b.z + b.d / 2, s = b && b.x + b.w / 2;
+  if (b) glow(s + 1.5, f + 1.6, 2.6, "255,90,60", 0.45), glow(s + 3.4, f + 5, 1, "255,170,90", 0.32, 5, cam), glow(s + 4.1, f + 6, 0.8, "255,100,70", 0.34, 6, cam);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace, (t.flipY = false);
   return t;
 }
 
 export class Look {
-  constructor(view, layout, lamps, shops = []) {
+  // site (the game: the whole city, 15th round): where the light picture
+  // is centred and how far it reaches, the corner building that glows most
+  // (none), where the street reflection is taken. Left out: the test crossing.
+  constructor(view, layout, lamps, shops = [], site = null) {
     Object.assign(this, { view, layout, on: false });
-    this.uniforms = { uStreet: { value: 0 }, uGround: { value: groundPicture(layout, view.cameraRig.mobile ? 768 : 1024) }, uPools: { value: lightPicture(layout, lamps, shops) }, uPool: { value: 0 }, uWet: { value: 0 }, uBaked: { value: 1 } };
+    this.site = site ? { centre: site.centre, pool: site.pool, corner: site.corner ?? null, eye: site.eye ?? site.centre, size: site.size ?? 512 } : { centre: CROSSING, pool: POOL, corner: layout.buildings[HERO], eye: CROSSING, size: 512 };
+    this.uniforms = { uStreet: { value: 0 }, uGround: { value: groundPicture(layout, view.cameraRig.mobile ? 768 : 1024, { centre: this.site.centre, corner: !site }) }, uPools: { value: lightPicture(layout, lamps, shops, this.site.size, this.site) }, uPool: { value: 0 }, uWet: { value: 0 }, uBaked: { value: 1 } };
     for (const [m, ground] of [[view.world.material, true], [view.world.buildingMaterial, false], ...[...(view.weather.extra || [])].map((m) => [m, true])]) if (m) this.patch(m, ground);
     this.was = null;
     this.envs = {};
@@ -79,7 +84,9 @@ export class Look {
   }
   // On top of the game's own surface shader (pbr.js).
   patch(m, ground) {
-    const before = m.onBeforeCompile, key = m.customProgramCacheKey;
+    // (Patched again by a later look, e.g. the game's next city on a shared
+    // surface: on the game's own shader, never on top of the last patch.)
+    const was = (m.userData.streetOriginal ||= { before: m.onBeforeCompile, key: m.customProgramCacheKey }), before = was.before, key = was.key;
     m.customProgramCacheKey = () => key.call(m) + "|street" + ground;
     m.onBeforeCompile = (s, r) => {
       before.call(m, s, r);
@@ -104,7 +111,7 @@ export class Look {
   if (uStreet > .5 && abs(pbrWN.y) < .5) diffuseColor.rgb *= mix(1., mix(.55, 1.04, smoothstep(0., 4.5, vPbrWorld.y)), uBaked);`)
         .replace("#include <emissivemap_fragment>", ground ? `#include <emissivemap_fragment>
   if (uStreet > .5 && uPool > 0. && pbrWN.y > .6) {
-    vec2 q = (vPbrWorld.xz - vec2(${CROSSING.x.toFixed(1)}, ${CROSSING.z.toFixed(1)})) / ${POOL.toFixed(1)} + .5;
+    vec2 q = (vPbrWorld.xz - vec2(${this.site.centre.x.toFixed(1)}, ${this.site.centre.z.toFixed(1)})) / ${this.site.pool.toFixed(1)} + .5;
     if (q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1.) totalEmissiveRadiance += texture2D(uPools, q).rgb * uPool * (diffuseColor.rgb * 2.2 + .1 + .3 * sWet);
   }` : "#include <emissivemap_fragment>");
     };
@@ -115,7 +122,7 @@ export class Look {
     const k = night ? "night" : "day";
     if (this.envs[k]) return this.envs[k];
     const { renderer: r, scene } = this.view, rt = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cube = new THREE.CubeCamera(0.5, 300, rt), hide = [this.view.player, ...this.view.police].filter((o) => o?.visible);
-    cube.position.set(CROSSING.x, 2.2, CROSSING.z);
+    cube.position.set(this.site.eye.x, 2.2, this.site.eye.z);
     // (A deeper sky than the haze, with the sun's glow, for the paint.)
     const sky = new THREE.Mesh(new THREE.SphereGeometry(260, 24, 12), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: "varying vec3 d; void main() { d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }", fragmentShader: `varying vec3 d; void main() { float h = max(d.y, 0.); vec3 c = ${night ? "mix(vec3(.34,.12,.4), vec3(.02,.025,.09), pow(h, .45))" : "mix(vec3(1.5,1.02,.7), vec3(.2,.42,.95), pow(h, .55))"}; c += ${night ? "vec3(.5,.6,1.) * 1.5" : "vec3(1.,.78,.5) * 9."} * pow(max(dot(normalize(d), normalize(vec3(${LOOKS[k].at.join()}))), 0.), 60.); gl_FragColor = vec4(c, 1.); }` }));
     sky.position.copy(cube.position), sky.renderOrder = -10;

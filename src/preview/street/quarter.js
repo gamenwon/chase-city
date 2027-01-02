@@ -16,15 +16,19 @@ export const QUARTER = { 6: 4, 7: 5, 8: 0, 10: 5, 11: 2, 12: 2, 13: 1, 16: 4, 19
 const BASE = 0.4;
 
 export class Quarter {
-  constructor(view, layout) {
+  // site (the game, 15th round): which buildings (list), what each wears
+  // (wear: index -> 0..5, else by its place), where the road paint is
+  // centred and how far it reaches. Left out: the test crossing.
+  constructor(view, layout, site = null) {
     Object.assign(this, { view, layout, on: false });
+    this.wear = site?.wear ?? QUARTER;
     // (In the whole-city stress run many buildings break cell by cell: those
     // are the game's to draw, render/cells.js.)
-    this.list = Object.keys(QUARTER).map(Number).filter((i) => view.world.entries[i]?.batchId !== undefined);
+    this.list = (site?.list ?? Object.keys(QUARTER).map(Number)).filter((i) => view.world.entries[i]?.batchId !== undefined);
     this.group = new THREE.Group();
     this.group.name = "quarter";
     view.scene.add(this.group);
-    this.road = new THREE.Mesh(roadArt(layout, view.world.junctions, view.world.crossings, CROSSING, 46), roadMaterial(roadUrl));
+    this.road = new THREE.Mesh(roadArt(layout, view.world.junctions, view.world.crossings, site?.centre ?? CROSSING, site?.reach ?? 46), (this.roadLook = roadMaterial(roadUrl)));
     (this.road.receiveShadow = true), (this.road.renderOrder = -2);
     this.group.add(this.road);
   }
@@ -39,7 +43,7 @@ export class Quarter {
     this.fine = fine;
     if (this.mesh) this.group.remove(this.mesh), this.mesh.geometry.dispose();
     const L = this.layout, geos = this.list.map((i) => {
-      const b = L.buildings[i], g = ordinaryGeometry(b, { wear: QUARTER[i], type: BRANDS[b.brand]?.type, fine, paint: Object.keys(QUARTER).indexOf(String(i)), cover: covered(b, L.buildings) });
+      const b = L.buildings[i], k = Object.keys(this.wear).indexOf(String(i)), g = ordinaryGeometry(b, { wear: this.wear[i] ?? null, type: BRANDS[b.brand]?.type, fine, paint: k < 0 ? null : k, cover: covered(b, L.buildings) });
       return g.translate(b.x, BASE + (b.baseY || 0), b.z);
     });
     let at = 0;

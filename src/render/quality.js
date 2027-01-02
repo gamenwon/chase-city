@@ -8,13 +8,15 @@
 // from the police are the same in every option (tests/quality.test.js,
 // tests/browser/v140-r14-quality.spec.js).
 //
-// Not brought over from the test district (C's art, tied to its own
-// buildings): its ground pictures, street reflections, detailed houses and
-// the LOW/MID/HIGH player car. In the game every option draws the LOW
-// in-game models (13th round: menus HIGH pictures, the road LOW models).
+// 15th round (integration): each option also turns on C's new city look
+// on DOWNTOWN - its buildings, road paint, light, ground pictures, street
+// reflections, street furniture and effects (render/street-look.js), with
+// that option's settings from the same presets. ?quality=off is the game
+// before any of it. Still not brought over: the LOW/MID/HIGH player car
+// (every option draws the LOW in-game models, 13th round).
 import * as THREE from "three";
 import { PRESETS, TIERS } from "../preview/street/presets.js";
-import { Post } from "../preview/street/post.js";
+import { Post, GRADES } from "../preview/street/post.js";
 
 export const QUALITY_IDS = ["low", "standard", "high"];
 export const QUALITY_DEFAULT = "standard"; // (until measured on real phones)
@@ -59,6 +61,11 @@ export class Quality {
     const R = view.renderer;
     this.was = { ratio: R.getPixelRatio(), map: view.sun.shadow.mapSize.x, cam: (({ left, right, top, bottom, far }) => ({ left, right, top, bottom, far }))(view.sun.shadow.camera), bias: view.sun.shadow.bias, normalBias: view.sun.shadow.normalBias, pos: view.sun.position.clone(), tone: R.toneMapping, exposure: R.toneMappingExposure };
     this.dir = view.sun.position.clone().normalize();
+    this.gameDir = this.dir.clone();
+    // (15th round: C's city look, loaded when first wanted; shown on its
+    // maps only. Until it is in, a stand-in that draws nothing.)
+    this.street = { use() {}, off() {}, frame() {}, reset() {}, parts: null };
+    this.streetLoad = null;
     this.post = null;
     this.raw = R.render.bind(R);
     this.at = new THREE.Vector3();
@@ -81,6 +88,10 @@ export class Quality {
   }
   set(id) {
     const s = qualitySettings(id, this.phone), V = this.view, R = V.renderer, sun = V.sun;
+    this.streetLoad ||= import("./street-look.js")
+      .then(({ StreetLook }) => (this.street = new StreetLook(V)))
+      .catch((error) => (console.warn("[CHASE CITY] street look", error), this.street));
+    this.streetLoad.then((street) => (this.on ? street.use(this.id) : street.off()));
     this.on = true;
     this.id = s.id;
     this.settings = s;
@@ -111,6 +122,8 @@ export class Quality {
     const V = this.view, R = V.renderer, sun = V.sun, w = this.was, sh = sun.shadow;
     this.on = false;
     this.id = "off";
+    this.street.off();
+    this.aim(null);
     if (this.post) (this.post.on = false), this.post.dispose();
     R.setPixelRatio(w.ratio), V.resize();
     Object.assign(sh.camera, w.cam), sh.camera.updateProjectionMatrix();
@@ -135,7 +148,21 @@ export class Quality {
       // (Exposure stays the game's own for the time of day and weather;
       // the grade adds its own step on top, as in the test district.)
       if (this.post?.on) this.post.grade(night);
+      // (C's look sets its own light: LOW then takes the grade's exposure
+      // in each surface, as on C's page.)
+      else if (this.street.parts) V.renderer.toneMappingExposure = GRADES[night ? "night" : "day"].exposure;
     }
+  }
+  // The sun's direction the shadow square is laid along (C's look has its
+  // own sun; null: the game's).
+  aim(dir) {
+    this.dir = (dir ? dir.clone() : this.gameDir.clone()).normalize();
+    this.right.set(this.dir.z, 0, -this.dir.x).normalize();
+    this.up.crossVectors(this.dir, this.right);
+  }
+  // The look changed the light: grade again on the next frame.
+  regrade() {
+    this.night = null;
   }
   bytes() {
     return this.post?.on ? this.post.bytes() : { main: 0, edges: 0, bloom: 0 };

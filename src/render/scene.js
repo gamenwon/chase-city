@@ -13,7 +13,7 @@ import { BuildingOcclusion } from "./occlusion.js";
 import { ExplosionEffects } from "./explosions.js";
 import { OfficerRenderer } from "./officers.js";
 import { CityLifeRenderer } from "./city.js";
-import { NightLights, NIGHT } from "./night.js";
+import { NightLights, NIGHT, sirenRed } from "./night.js";
 import { WaterJets } from "./water.js";
 import { GeneratedWorld } from "./world.js";
 import { MaterialPass, paintToon } from "./pbr.js";
@@ -686,7 +686,7 @@ export class CityRenderer {
         c.state === "wreck" ? pose.roll : -c.turn * 0.04,
       );
       mesh.userData.red.visible =
-        c.state === "active" && Math.floor(sim.elapsed * 8 + i) % 2 === 0;
+        c.state === "active" && sirenRed(sim.elapsed, i); // (15th round: calmer, night.js)
       mesh.userData.blue.visible =
         c.state === "active" && !mesh.userData.red.visible;
       for (const wheel of mesh.userData.wheels) {
@@ -801,6 +801,7 @@ export class CityRenderer {
       this.hemi.intensity = NIGHT.hemi + this.nightFlash * 1.6;
     }
     if (running) this.sampleMetrics(sim, dt);
+    if (this.quality?.on) this.quality.street.frame(sim, dt); // (15th round: C's city look, render/street-look.js)
     this.quality?.frame(); // (14th round: shadows follow the drawn view)
     this.dustLink.update(sim); // (14th round: the rules' dust clouds to the effect)
     this.cameraRig.withShake(dt, sim.elapsed, () => {
@@ -926,6 +927,7 @@ export class CityRenderer {
   }
   reset() {
     this.dustLink.reset();
+    this.quality?.street.reset();
     this.roadEvents.reset();
     this.wreckRenderer.reset();
     this.itemFx.reset();

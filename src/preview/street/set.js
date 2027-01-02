@@ -62,7 +62,9 @@ const PLACES = [["crate", -7.3, 0.95, 0, 0.2], ["crate", -6.6, 1.05, 0, -0.1], [
   ...BOLLARDS];
 
 export class StreetSet {
-  constructor(view, layout, look) {
+  // loose: the crates, boards and bollards by the test shop (the game,
+  // 15th round: none; only the city's own street furniture).
+  constructor(view, layout, look, { loose = true } = {}) {
     Object.assign(this, { view, layout, on: false, glow: { value: 1 } });
     this.material = litMaterial({}, this.glow);
     this.group = new THREE.Group();
@@ -70,7 +72,7 @@ export class StreetSet {
     this.o = new THREE.Object3D(), (this.m = new THREE.Matrix4()), (this.zero = new THREE.Matrix4().makeScale(0, 0, 0));
     const b = layout.buildings[HERO];
     this.corner = [b.x + b.w / 2, b.z + b.d / 2];
-    this.loose = Object.entries(LOOSE).map(([kind, make]) => { const at = PLACES.filter((p) => p[0] === kind), m = this.inst(make(), at.length); return { m, list: at.map(([, x, z, y, turn = 0]) => ({ home: [this.corner[0] + x, y, this.corner[1] + z, turn] })) }; });
+    this.loose = !loose ? [] : Object.entries(LOOSE).map(([kind, make]) => { const at = PLACES.filter((p) => p[0] === kind), m = this.inst(make(), at.length); return { m, list: at.map(([, x, z, y, turn = 0]) => ({ home: [this.corner[0] + x, y, this.corner[1] + z, turn] })) }; });
     this.reset();
   }
   inst(g, n) { const m = new THREE.InstancedMesh(g, this.material, n); (m.castShadow = m.receiveShadow = true), (m.frustumCulled = false), this.group.add(m); return m; }
