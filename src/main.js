@@ -34,6 +34,7 @@ import { MAPS as MAP_TABLE } from "./world/maps.js";
 import { MODE_MAPS, modeOfMission, modeLabel } from "./game/modes.js";
 import { PlayStats, runRow, resultOf } from "./game/play-stats.js";
 import { mountStatsSection } from "./ui/dev-stats-panel.js";
+import { Quality, QUALITY_IDS, QUALITY_KEY, qualitySettings, storedQuality } from "./render/quality.js";
 // V1.9: phones are the main platform. A touch screen or a small screen gets
 // the mobile budget (fewer pedestrians/cars, lighter rendering).
 const mobile =
@@ -349,6 +350,12 @@ function setHint(mode, remember = true) {
 const CLASSIC_CARS = params.get("cars") === "classic";
 const CLASSIC_CAM = params.get("cam") === "classic";
 if (params.get("title") === "preview") document.documentElement.classList.add("title-preview");
+// Graphics quality (14th round, render/quality.js): LOW / STANDARD / HIGH,
+// a device setting kept apart from the save; ?quality= picks one for a
+// test (?quality=off: the picture before the option existed). The picture
+// only: rules, collisions, police and their sight are the same in all.
+const QUALITY_PHONE = Math.min(innerWidth, innerHeight) < 600;
+const QUALITY_START = params.get("quality") === "off" || QUALITY_IDS.includes(params.get("quality")) ? params.get("quality") : storedQuality();
 try {
   renderer = new CityRenderer(document.querySelector("#game"), sim.layout, {
     mobile,
@@ -368,7 +375,15 @@ try {
     // camera before it, at 100 %.)
     viewTest: params.get("viewtest") ?? (CLASSIC_CAM || Math.min(innerWidth, innerHeight) >= 600 ? null : "R13"),
     lookAhead: !CLASSIC_CAM,
+    // (With the finishing pass the picture is smoothed in its own buffer;
+    // the screen's own smoothing would only cost. Set once, at the start.)
+    antialias: QUALITY_START === "off" || !qualitySettings(QUALITY_START, QUALITY_PHONE).post,
   });
+  // (14th round: the rules' dust clouds as rings, to check the link with
+  // the police's sight; C's collapse dust plugs in here when finished.)
+  if (params.get("dust") === "debug") import("./render/dust-link.js").then(({ DustDebug }) => renderer.setDustEffect(new DustDebug(renderer.scene)));
+  renderer.quality = new Quality(renderer, { phone: QUALITY_PHONE });
+  if (QUALITY_START !== "off") renderer.quality.set(QUALITY_START);
   sim.cameraRig = renderer.cameraRig;
   // (13th round: the police, traffic, wrecks, carriers and targets in the
   // new LOW look too, once their files are in; the earlier cars until then.)
@@ -1086,7 +1101,8 @@ function govern(dtMs) {
   sim.cityBudget = cityBudget(profile, level);
   if (sim.city) sim.city.budget = sim.cityBudget;
   if (renderer && mobile) {
-    const ratio = Math.min(devicePixelRatio, level < 0.7 ? 1 : 1.5);
+    // (14th round: never finer than the chosen graphics quality.)
+    const ratio = Math.min(devicePixelRatio, level < 0.7 ? 1 : renderer.quality?.on ? renderer.quality.pixelRatio : 1.5);
     if (ratio !== perf.pixelRatio) {
       perf.pixelRatio = ratio;
       renderer.renderer.setPixelRatio(ratio);
@@ -1150,6 +1166,20 @@ function setWeather(mode, remember = false) {
     } catch {}
 }
 for (const b of document.querySelectorAll("[data-wx]")) b.addEventListener("click", () => setWeather(b.dataset.wx, true));
+// Graphics quality buttons (options): picture only, at once, remembered.
+function setQuality(id, remember = false) {
+  if (!renderer?.quality) return;
+  if (id === "off") renderer.quality.off();
+  else renderer.quality.set(id);
+  perf.pixelRatio = renderer.renderer.getPixelRatio();
+  for (const b of document.querySelectorAll("[data-quality]")) b.setAttribute("aria-pressed", String(b.dataset.quality === renderer.quality.id));
+  if (remember)
+    try {
+      localStorage.setItem(QUALITY_KEY, id);
+    } catch {}
+}
+for (const b of document.querySelectorAll("[data-quality]")) b.addEventListener("click", () => setQuality(b.dataset.quality, true));
+for (const b of document.querySelectorAll("[data-quality]")) b.setAttribute("aria-pressed", String(b.dataset.quality === renderer?.quality?.id));
 setWeather(
   params.get("weather") ||
     (() => {

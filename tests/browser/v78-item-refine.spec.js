@@ -265,6 +265,10 @@ test("DECOY: splits off beside the MINI, edge marker while off screen, gone on e
   expect(size.decoy.scale).toBeCloseTo(size.player.scale, 3);
   expect(size.player.w).toBeLessThan(1.4);
   expect(size.player.l).toBeLessThan(1.85);
+  // (14th round, test audit: the fixed scale also held the MINI from
+  // shrinking; with it gone, the approved size is held from below too.)
+  expect(size.player.w).toBeGreaterThan(1.2);
+  expect(size.player.l).toBeGreaterThan(1.75);
   expect(Math.abs(size.decoy.w - size.player.w)).toBeLessThan(0.05);
   expect(Math.abs(size.decoy.l - size.player.l)).toBeLessThan(0.05);
   await simWait(page, 0.2);

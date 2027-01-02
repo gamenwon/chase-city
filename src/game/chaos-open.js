@@ -38,6 +38,7 @@ import { MAJOR } from "./chaos.js";
 import { completeMission } from "./missions.js";
 import { chaosSurvivalCoins } from "./coins.js";
 import { giveReward } from "./chaos-run.js";
+import { raiseDust, dustHides } from "./dust-cloud.js";
 
 export const WANTED = Object.freeze({
   // Heat needed for level 1..5. (12th round: the top levels sooner - a
@@ -332,8 +333,7 @@ export function creditOf(sim, run, kind, byPlayer, gap) {
 function wantedEvent(sim, run, kind, depth, byPlayer = true, gap = 0, x = null, z = null) {
   const H = WANTED.heat;
   if (kind === "building" && Number.isFinite(x) && Number.isFinite(z)) {
-    run.dust = (run.dust || []).filter((d) => d.until > sim.elapsed);
-    run.dust.push({ x, z, r: WANTED.dust.radius, until: sim.elapsed + WANTED.dust.seconds });
+    raiseDust(sim, run, x, z, WANTED.dust); // (14th round: the record the picture draws too, game/dust-cloud.js)
   }
   const cls = creditOf(sim, run, kind, byPlayer, gap);
   if (cls === "own") run.ownAt = sim.elapsed;
@@ -488,16 +488,11 @@ export function openGate(sim, run = sim.chaosRun) {
 export const gatePoint = (e) => ({ x: e.anchor.x + e.dx * 16, z: e.anchor.z + e.dz * 16 });
 
 // ---- sight ----
-function segmentNear(a, b, c, r) {
-  const dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz || 1;
-  const t = Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.z - a.z) * dz) / L));
-  return Math.hypot(a.x + dx * t - c.x, a.z + dz * t - c.z) < r;
-}
 const seenBy = (sim, q, D = WANTED.decay) => {
   const p = sim.player;
   if (Math.abs(q.x - p.x) > D.seenRange || Math.abs(q.z - p.z) > D.seenRange || Math.hypot(q.x - p.x, q.z - p.z) > D.seenRange) return false;
   // (A collapse's dust cloud across the line hides the car.)
-  for (const d of sim.chaosRun?.dust || []) if (d.until > sim.elapsed && segmentNear(q, p, d, d.r)) return false;
+  if (dustHides(sim, q, p)) return false;
   const nav = sim.navigation;
   return !nav?.clear || nav.clear({ x: q.x, z: q.z, level: q.level || 0, op: q.op }, { x: p.x, z: p.z, level: p.level || 0, op: p.op }, 0.3);
 };

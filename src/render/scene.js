@@ -3,6 +3,7 @@ import { WreckRenderer, wreckPose } from "./wrecks.js";
 import { ItemEffects } from "./items.js";
 import { AbilityEffects } from "./abilities.js";
 import * as THREE from "three";
+import { DustLink } from "./dust-link.js";
 import { RoadEventsRenderer } from "./road-events.js";
 import { ChaseCamera } from "./camera.js";
 import { VehicleTrails } from "./trails.js";
@@ -76,7 +77,7 @@ export class CityRenderer {
     this.theme = theme;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: options.antialias !== false, // (14th round: render/quality.js)
       powerPreference: "high-performance",
       stencil: true, // (the player car's see-through silhouette)
     });
@@ -112,6 +113,8 @@ export class CityRenderer {
     this.scene.add(sun);
     this.sun = sun;
     this.materials = new Map();
+    // (14th round: collapse dust drawn from the rules' own clouds.)
+    this.dustLink = new DustLink();
     this.buildings = [];
     // Material test pass (pbr.js): off unless asked for (?gfx=pbr, or G).
     this.gfx = new MaterialPass(this.renderer, this.scene, theme);
@@ -567,6 +570,10 @@ export class CityRenderer {
     return car;
   }
 
+  // The collapse dust effect (render/dust-link.js): C's, when finished.
+  setDustEffect(effect) {
+    this.dustLink.setEffect(effect);
+  }
   resize() {
     const w = innerWidth,
       h = innerHeight;
@@ -794,6 +801,8 @@ export class CityRenderer {
       this.hemi.intensity = NIGHT.hemi + this.nightFlash * 1.6;
     }
     if (running) this.sampleMetrics(sim, dt);
+    this.quality?.frame(); // (14th round: shadows follow the drawn view)
+    this.dustLink.update(sim); // (14th round: the rules' dust clouds to the effect)
     this.cameraRig.withShake(dt, sim.elapsed, () => {
       this.syncCamera(); // (with the shake)
       this.renderer.render(this.scene, this.camera);
@@ -916,6 +925,7 @@ export class CityRenderer {
     });
   }
   reset() {
+    this.dustLink.reset();
     this.roadEvents.reset();
     this.wreckRenderer.reset();
     this.itemFx.reset();
